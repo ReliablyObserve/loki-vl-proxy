@@ -3311,149 +3311,179 @@ func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSer
 // encoding passes maxBytes is not refused: the series encoded so far are written to the stream, and every further
 // series is written to it as it is encoded (answer_stream.go).
 func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream, held context.Context) ([]map[string]interface{}, error) {
-	// The encoded size so far, against maxBytes (a stream is never given with a sink: the folded answer is the
-	// groups').
-	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: held}
-	var done <-chan struct{}
-	if ctx != nil {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		done = ctx.Done()
+	w, err := newHitsSeriesWriter(manualFunc, start, end, step, window, maxBytes, sink, ctx, maxPoints, stream, held)
+	if err != nil {
+		return nil, err
 	}
-	totalPoints := 0
-	windowNS := window.Nanoseconds()
-	windowSec := window.Seconds()
-	// rate_counter over one-sample series: the unwrap rate's windows, each 0.
-	manualFunc, zero := hitsWindowFunction(manualFunc)
-	mergedUnwrap := unwrapBucketAgg(manualFunc) != ""
-
 	keys := hitsSeriesKeysInOrder(series)
 	// The folded rows of a parser's series identity join each group after its series one by one: a mean over the
 	// series is NaN when a finite series follows an infinite one, and the folded series are finite.
 	keys, foldedKeys := splitFoldedKeys(keys, series)
-
-	startNS, endNS, stepNS := start.UnixNano(), end.UnixNano(), step.Nanoseconds()
-	expectedBuckets := min(int(end.Sub(start)/step)+1, 32768) // pre-size cap; appends grow beyond it
-
-	var folded []typedPoint
-	var results []map[string]interface{}
 	if sink == nil {
-		results = make([]map[string]interface{}, 0, len(keys))
+		w.results = make([]map[string]interface{}, 0, len(keys))
 	}
 	for _, key := range keys {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-		}
-		seriesEntry := series[key]
-		samples := sortedHitsSamples(seriesEntry.Samples)
-		prefix := hitsSamplePrefix(samples, mergedUnwrap)
-		present := seriesEntry.PresentBuckets // ascending; nil without presence data
-		counts := seriesEntry.Counts          // ascending; avg, stddev and stdvar over time only
-		devs := seriesEntry.Deviations        // ascending; stddev and stdvar over time only
-
-		metric, labelBytes := hitsSeriesMetric(key, seriesEntry)
-		budget.used += labelBytes
-		var points []byte
-		// A point needs a bucket in its window, and a bucket is in the window of
-		// at most window/step+2 evaluation times, so a series with few buckets
-		// (one per stream, thousands of streams before an outer fold) does not
-		// reserve the room of every step of the range.
-		holders := len(samples)
-		if present != nil {
-			holders = len(present)
-		}
-		pointHint := min(expectedBuckets, holders*(int(window/step)+2))
-		// The windows move forward with t, so each bound only moves forward:
-		// samples[lo:hi] (and counts[cLo:cHi]) are the buckets labelled in
-		// [t-window, t), present[pLo] the first present bucket from t-window.
-		var sampleWindow, countWindow, devWindow windowCursor
-		pLo := 0
-		for i, n := int64(0), stepCount(startNS, endNS, stepNS); i < n; i++ {
-			if ctx != nil {
-				// Capture the request channel once: polling every point keeps
-				// cancellation responsive without walking a WithValue chain.
-				select {
-				case <-done:
-					return nil, ctx.Err()
-				default:
-				}
-			}
-			tNS := startNS + i*stepNS
-			windowStartNS := tNS - windowNS
-			lo, hi := sampleWindow.span(samples, windowStartNS, tNS)
-			var sum float64
-			if mergedUnwrap {
-				// Unwrap values are floats: one infinity would turn every later
-				// prefix difference into NaN, and large values lose precision to
-				// cancellation, so each window is merged on its own.
-				cLo, cHi := countWindow.span(counts, windowStartNS, tNS)
-				if dLo, dHi := devWindow.span(devs, windowStartNS, tNS); lo < hi {
-					sum = mergeUnwrapBuckets(manualFunc, samples[lo:hi], counts[cLo:cHi], devs[dLo:dHi])
-				}
-			} else {
-				sum = prefix[hi] - prefix[lo]
-			}
-			hasLines, nextPresent := hitsWindowHasLines(sum, mergedUnwrap, lo, hi, present, pLo, windowStartNS, tNS)
-			pLo = nextPresent
-			if !hasLines {
-				next, more := nextHitsStep(tNS, startNS, endNS, stepNS, samples, lo, hi, present, pLo)
-				if !more {
-					break
-				}
-				// next is a step of the range at or after tNS: continue from it.
-				i = int64((uint64(next) - uint64(startNS)) / uint64(stepNS))
-				continue
-			}
-			value := sum
-			if maxPoints > 0 {
-				totalPoints++
-				if totalPoints > maxPoints {
-					return nil, fmt.Errorf("ordered JSON metric output exceeds %d samples", maxPoints)
-				}
-			}
-			if manualFunc == "rate" || manualFunc == "bytes_rate" || manualFunc == "unwrap_rate" {
-				value = sum / windowSec
-			}
-			if zero {
-				value = 0
-			}
-			if sink != nil {
-				if folded == nil {
-					// One buffer for every series' points, which the sink copies.
-					folded = make([]typedPoint, 0, pointHint)
-				}
-				folded = append(folded, typedPoint{ts: lokiSampleSeconds(tNS), v: value})
-				continue
-			}
-			var formatted int
-			points, formatted = appendHitsPoint(points, pointHint, tNS, value)
-			// `[1700000000,"<value>"],`: a timestamp of at most 20 bytes plus punctuation.
-			if err := budget.add(formatted+26, &results); err != nil {
-				return nil, err
-			}
-		}
-		if sink != nil {
-			sink.add(seriesEntry.Metric, folded)
-			folded = folded[:0]
-			continue
-		}
-		var err error
-		if results, err = stream.keep(results, metric, points); err != nil {
+		if err := w.write(key, series[key]); err != nil {
 			return nil, err
 		}
 	}
-	if err := addFoldedSeries(sink, series, foldedKeys, startNS, endNS, stepNS, windowNS); err != nil {
+	if err := addFoldedSeries(sink, series, foldedKeys, w.startNS, w.endNS, w.stepNS, w.windowNS); err != nil {
 		return nil, err
 	}
+	return w.done()
+}
+
+// hitsSeriesWriter evaluates the windows of series at the steps of a range, one series at a time in the answer's
+// order: into a sink, or as the matrix's series (kept, or written to the stream once the answer streams).
+type hitsSeriesWriter struct {
+	manualFunc                       string
+	zero, mergedUnwrap               bool
+	startNS, endNS, stepNS, windowNS int64
+	windowSec                        float64
+	step, window                     time.Duration
+	expectedBuckets                  int
+	maxPoints, totalPoints           int
+	sink                             *matrixFoldSink
+	folded                           []typedPoint
+	ctx                              context.Context
+	cancel                           <-chan struct{}
+	// budget is the encoded size so far, against maxBytes (a stream is never given with a sink: the folded answer is
+	// the groups').
+	budget  answerBudget
+	stream  *answerStream
+	results []map[string]interface{}
+}
+
+func newHitsSeriesWriter(manualFunc string, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream, held context.Context) (*hitsSeriesWriter, error) {
+	w := &hitsSeriesWriter{budget: answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: held}, stream: stream,
+		sink: sink, ctx: ctx, maxPoints: maxPoints, step: step, window: window, windowNS: window.Nanoseconds(), windowSec: window.Seconds(),
+		startNS: start.UnixNano(), endNS: end.UnixNano(), stepNS: step.Nanoseconds()}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		w.cancel = ctx.Done()
 	}
-	return results, nil
+	// rate_counter over one-sample series: the unwrap rate's windows, each 0.
+	w.manualFunc, w.zero = hitsWindowFunction(manualFunc)
+	w.mergedUnwrap = unwrapBucketAgg(w.manualFunc) != ""
+	w.expectedBuckets = min(int(end.Sub(start)/step)+1, 32768) // pre-size cap; appends grow beyond it
+	return w, nil
+}
+
+// write evaluates one series (key, seriesEntry); nothing of seriesEntry is kept after it returns.
+func (w *hitsSeriesWriter) write(key string, seriesEntry manualSeriesSamples) error {
+	if w.ctx != nil {
+		if err := w.ctx.Err(); err != nil {
+			return err
+		}
+	}
+	samples := sortedHitsSamples(seriesEntry.Samples)
+	prefix := hitsSamplePrefix(samples, w.mergedUnwrap)
+	present := seriesEntry.PresentBuckets // ascending; nil without presence data
+	counts := seriesEntry.Counts          // ascending; avg, stddev and stdvar over time only
+	devs := seriesEntry.Deviations        // ascending; stddev and stdvar over time only
+
+	metric, labelBytes := hitsSeriesMetric(key, seriesEntry)
+	w.budget.used += labelBytes
+	var points []byte
+	// A point needs a bucket in its window, and a bucket is in the window of
+	// at most window/step+2 evaluation times, so a series with few buckets
+	// (one per stream, thousands of streams before an outer fold) does not
+	// reserve the room of every step of the range.
+	holders := len(samples)
+	if present != nil {
+		holders = len(present)
+	}
+	pointHint := min(w.expectedBuckets, holders*(int(w.window/w.step)+2))
+	// The windows move forward with t, so each bound only moves forward:
+	// samples[lo:hi] (and counts[cLo:cHi]) are the buckets labelled in
+	// [t-window, t), present[pLo] the first present bucket from t-window.
+	var sampleWindow, countWindow, devWindow windowCursor
+	pLo := 0
+	startNS, endNS, stepNS := w.startNS, w.endNS, w.stepNS
+	for i, n := int64(0), stepCount(startNS, endNS, stepNS); i < n; i++ {
+		if w.cancel != nil {
+			// Capture the request channel once: polling every point keeps
+			// cancellation responsive without walking a WithValue chain.
+			select {
+			case <-w.cancel:
+				return w.ctx.Err()
+			default:
+			}
+		}
+		tNS := startNS + i*stepNS
+		windowStartNS := tNS - w.windowNS
+		lo, hi := sampleWindow.span(samples, windowStartNS, tNS)
+		var sum float64
+		if w.mergedUnwrap {
+			// Unwrap values are floats: one infinity would turn every later
+			// prefix difference into NaN, and large values lose precision to
+			// cancellation, so each window is merged on its own.
+			cLo, cHi := countWindow.span(counts, windowStartNS, tNS)
+			if dLo, dHi := devWindow.span(devs, windowStartNS, tNS); lo < hi {
+				sum = mergeUnwrapBuckets(w.manualFunc, samples[lo:hi], counts[cLo:cHi], devs[dLo:dHi])
+			}
+		} else {
+			sum = prefix[hi] - prefix[lo]
+		}
+		hasLines, nextPresent := hitsWindowHasLines(sum, w.mergedUnwrap, lo, hi, present, pLo, windowStartNS, tNS)
+		pLo = nextPresent
+		if !hasLines {
+			next, more := nextHitsStep(tNS, startNS, endNS, stepNS, samples, lo, hi, present, pLo)
+			if !more {
+				break
+			}
+			// next is a step of the range at or after tNS: continue from it.
+			i = int64((uint64(next) - uint64(startNS)) / uint64(stepNS))
+			continue
+		}
+		value := sum
+		if w.maxPoints > 0 {
+			w.totalPoints++
+			if w.totalPoints > w.maxPoints {
+				return fmt.Errorf("ordered JSON metric output exceeds %d samples", w.maxPoints)
+			}
+		}
+		if w.manualFunc == "rate" || w.manualFunc == "bytes_rate" || w.manualFunc == "unwrap_rate" {
+			value = sum / w.windowSec
+		}
+		if w.zero {
+			value = 0
+		}
+		if w.sink != nil {
+			if w.folded == nil {
+				// One buffer for every series' points, which the sink copies.
+				w.folded = make([]typedPoint, 0, pointHint)
+			}
+			w.folded = append(w.folded, typedPoint{ts: lokiSampleSeconds(tNS), v: value})
+			continue
+		}
+		var formatted int
+		points, formatted = appendHitsPoint(points, pointHint, tNS, value)
+		// `[1700000000,"<value>"],`: a timestamp of at most 20 bytes plus punctuation.
+		if err := w.budget.add(formatted+26, &w.results); err != nil {
+			return err
+		}
+	}
+	if w.sink != nil {
+		w.sink.add(seriesEntry.Metric, w.folded)
+		w.folded = w.folded[:0]
+		return nil
+	}
+	var err error
+	w.results, err = w.stream.keep(w.results, metric, points)
+	return err
+}
+
+// done is the matrix's series kept (none once the answer streams or goes to a sink).
+func (w *hitsSeriesWriter) done() ([]map[string]interface{}, error) {
+	if w.ctx != nil {
+		if err := w.ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return w.results, nil
 }
 
 func hitsWindowFunction(function string) (string, bool) {

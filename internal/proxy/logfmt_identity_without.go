@@ -68,7 +68,10 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		if typed != nil {
 			typed.streams = streams && endNs == 0
 			if typed.streams {
-				typed.hoursKey = p.queryStepsBaseKey(rr, query) // a busy sum's buckets are kept under it
+				// A busy sum's buckets are kept under it. Its line read is named by its own key (identityFoldHoursFor):
+				// the stream label names the query was translated with, known only after a selector's first answer,
+				// change no bucket, so a window's first answer is found by the next.
+				typed.hoursKey = p.queryStepsBaseKeyNamed(rr, query, false)
 			}
 		}
 		child := p.askIdentityLeaf(withIdentityLeafFold(rr, typed), leafText, instant, endNs, folded)

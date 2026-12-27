@@ -22,7 +22,10 @@ type foldHoursFixture struct {
 	front *httptest.Server
 	mu    sync.Mutex
 	reads []string
-	all   int // every request VictoriaLogs answered
+	all   int      // every request VictoriaLogs answered
+	sent  []string // every request's path and the span it reads
+	// aligned asks through Loki's step alignment (-align-queries-with-step, on by default), as the route does.
+	aligned bool
 }
 
 func newFoldHoursFixture(t *testing.T, line func(k int64) string, distinct int64) *foldHoursFixture {
@@ -38,6 +41,11 @@ func newFoldHoursFixture(t *testing.T, line func(k int64) string, distinct int64
 		form, _ := url.ParseQuery(string(body))
 		f.mu.Lock()
 		f.all++
+		q := form.Get("query")
+		if i := strings.Index(q, "|"); i >= 0 {
+			q = q[i:min(len(q), i+60)]
+		}
+		f.sent = append(f.sent, fmt.Sprintf("%s %s %s..%s", strings.TrimPrefix(r.URL.Path, "/select/logsql/"), q, form.Get("start"), form.Get("end")))
 		f.mu.Unlock()
 		if q := form.Get("query"); r.URL.Path == "/select/logsql/query" && strings.Contains(q, `_msg:~"="`) && strings.Contains(q, " limit 1 ") {
 			// The key witness, answered as VictoriaLogs does: a line with "=" and the times of the rows it found, so the
@@ -80,7 +88,7 @@ func (f *foldHoursFixture) proxy(extents bool, buffered int) *Proxy {
 func (f *foldHoursFixture) ask(p *Proxy, q, tenant string, end time.Time) (int, string, []string) {
 	f.t.Helper()
 	f.mu.Lock()
-	f.reads, f.all = nil, 0
+	f.reads, f.all, f.sent = nil, 0, nil
 	f.mu.Unlock()
 	params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
 	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil)
@@ -88,7 +96,11 @@ func (f *foldHoursFixture) ask(p *Proxy, q, tenant string, end time.Time) (int, 
 		req.Header.Set("X-Scope-OrgID", tenant)
 	}
 	rec := httptest.NewRecorder()
-	p.lowercaseQueryKeywords(p.handleQueryRange)(rec, req)
+	handler := p.lowercaseQueryKeywords(p.handleQueryRange)
+	if f.aligned {
+		handler = p.alignToStepMiddleware("query_range", handler)
+	}
+	handler(rec, req)
 	p.WaitOffRequestPathStores()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -154,6 +166,11 @@ func TestLogfmtIdentityWithoutKeepsSettledBuckets(t *testing.T) {
 				}
 				code, body, reads := f.ask(kept, q, "", step.at)
 				sent := f.all
+				if strings.HasPrefix(step.name, "moved") && sent > 5 {
+					// The new minutes' line read, its bound and hour count, and their stored-fields listing; the kept
+					// steps' missing steps are not evaluated apart (route_pinned).
+					t.Fatalf("%s: %d requests to VictoriaLogs, want at most 5\n  %s", step.name, sent, strings.Join(f.sent, "\n  "))
+				}
 				if step.reads == 0 && sent != 0 {
 					t.Fatalf("%s: %d requests to VictoriaLogs, want none", step.name, sent)
 				}
@@ -200,5 +217,165 @@ func TestLogfmtIdentityWithoutKeepsNoBucketsOfAnError(t *testing.T) {
 	}
 	if code2, again, again2 := f.ask(kept, q, "", end); code2 != code || again != first || len(again2) == 0 {
 		t.Fatalf("repeat: %d %.300s, reads %v: want the same answer read again as the first read %v", code2, again, again2, reads)
+	}
+}
+
+// A busy sum whose groups pass identityFoldRunBytes writes them as sorted runs and answers from their merge: every
+// window, cold, repeated, moved and streamed, answers to the byte as the groups held whole do, and its kept buckets,
+// stored from the runs, answer the repeats with no line read. The series limit holds on the runs' distinct groups.
+//
+// conformance: semantics/logfmt-identity-without-busy-service
+func TestLogfmtIdentityWithoutRunsAnswerAsHeldGroups(t *testing.T) {
+	distinct := int64(identityWithoutLineCeiling + 5)
+	line := func(k int64) string {
+		if k%7 == 0 {
+			return ""
+		}
+		return fmt.Sprintf("id=%d path=/x", k%distinct)
+	}
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
+	held := identityFoldRunBytes
+	t.Cleanup(func() { identityFoldRunBytes = held })
+	for _, q := range []string{
+		`sum without (app) (count_over_time({app="a"} | logfmt [5m]))`,
+		`sum without (app) (bytes_rate({app="a"} | logfmt [5m]))`,
+	} {
+		for _, buffered := range []int{0, 64 << 10} {
+			t.Run(fmt.Sprintf("%s buffered %d", q, buffered), func(t *testing.T) {
+				windows := []time.Time{end, end, end.Add(3 * time.Minute), end.Add(-2 * time.Minute), end.Add(3 * time.Minute)}
+				answers := func(runBytes int) ([]string, float64, []int) {
+					identityFoldRunBytes = runBytes
+					f := newFoldHoursFixture(t, line, distinct)
+					p := f.proxy(true, buffered)
+					var out []string
+					var reads []int
+					for _, at := range windows {
+						code, body, r := f.ask(p, q, "", at)
+						if code != http.StatusOK || !strings.Contains(body, `"id":"`) {
+							t.Fatalf("runs of %d bytes at %v: %d %.300s", runBytes, at, code, body)
+						}
+						out = append(out, body)
+						reads = append(reads, len(r))
+					}
+					return out, internalOperationCount(p, "identity_fold_runs", "written"), reads
+				}
+				whole, wroteWhole, readsWhole := answers(held)
+				inRuns, wrote, reads := answers(4 << 10)
+				if wroteWhole != 0 || wrote == 0 {
+					t.Fatalf("runs written: %v with the default bound (want none), %v with 4 KiB (want some)", wroteWhole, wrote)
+				}
+				for i := range windows {
+					if inRuns[i] != whole[i] {
+						t.Fatalf("window %d: answered from runs\n%.400s\nheld whole:\n%.400s", i, inRuns[i], whole[i])
+					}
+				}
+				if fmt.Sprint(reads) != fmt.Sprint(readsWhole) || reads[1] != 0 || reads[4] != 0 {
+					t.Fatalf("line reads %v from runs, %v held whole: want the same, none on a repeat", reads, readsWhole)
+				}
+			})
+		}
+	}
+	t.Run("series limit", func(t *testing.T) {
+		// An hour holds about 65 groups: past a limit of 20, from runs as held whole, the same Loki error to the byte.
+		const q = `sum without (app) (count_over_time({app="a"} | logfmt [5m]))`
+		f := newFoldHoursFixture(t, line, distinct)
+		limited := func() *Proxy {
+			p, err := New(Config{BackendURL: f.front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+				LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 20,
+				QueryRangeFreshness: 10 * time.Minute, QueryRangeHistoryCacheTTL: 24 * time.Hour,
+				QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { closeTestProxy(p) })
+			return p
+		}
+		identityFoldRunBytes = 4 << 10
+		code, body, _ := f.ask(limited(), q, "", end)
+		identityFoldRunBytes = held
+		code2, whole, _ := f.ask(limited(), q, "", end)
+		if code != http.StatusBadRequest || code2 != code || body != whole || !strings.Contains(body, "maximum") {
+			t.Fatalf("over the series limit from runs: %d %.300s\nheld whole: %d %.300s", code, body, code2, whole)
+		}
+	})
+}
+
+// The runs merge a group named in several runs into one, its buckets added in time order.
+func TestIdentityFoldRunsMergeGroups(t *testing.T) {
+	r := &identityFoldRuns{bytesFunc: true}
+	s := func(pairs ...int64) manualSeriesSamples {
+		var out manualSeriesSamples
+		for i := 0; i < len(pairs); i += 2 {
+			out.Samples = append(out.Samples, rangeMetricSample{ts: pairs[i], value: float64(pairs[i+1])})
+		}
+		return out
+	}
+	for _, run := range []map[string]manualSeriesSamples{
+		{"b": s(30, 1, 10, 2), "a": s(10, 5)},
+		{"b": s(20, 4, 10, 3), "c": s(40, 1)},
+		{"b": s(50, 6)},
+	} {
+		if err := r.writeRun(run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	if err := r.merge(func(key []byte, e manualSeriesSamples) error {
+		got = append(got, fmt.Sprintf("%s%v%v", key, e.Samples, e.PresentBuckets))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a[{10 5}][10]", "b[{10 5} {20 4} {30 1} {50 6}][10 20 30 50]", "c[{40 1}][40]"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("merged %v, want %v", got, want)
+	}
+	if n, err := r.count(); err != nil || n != 3 {
+		t.Fatalf("count %d %v, want 3", n, err)
+	}
+	r.runs = append(r.runs, []byte("not s2"))
+	if err := r.merge(func([]byte, manualSeriesSamples) error { return nil }); err == nil {
+		t.Fatal("a corrupt run merged without an error")
+	}
+}
+
+// A busy sum's window ending now, refreshed one step later and then off its grid (both moved onto the step grid by
+// Loki's step alignment, as served), reads only the minutes past the kept buckets: one line read from the freshness
+// horizon on, and the same few requests whatever the window's length. Without the alignment an off-grid window is a
+// window of its own: its steps' windows cross the kept buckets, so it is read whole.
+//
+// conformance: semantics/logfmt-identity-without-busy-service
+func TestLogfmtIdentityWithoutLiveRefreshReadsTheFreshPart(t *testing.T) {
+	distinct := int64(identityWithoutLineCeiling + 5)
+	line := func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%distinct) }
+	const q = `sum without (app) (count_over_time({app="a"} | logfmt [5m]))`
+	now := time.Now().Truncate(time.Minute)
+	f := newFoldHoursFixture(t, line, distinct)
+	f.aligned = true
+	p, err := New(Config{BackendURL: f.front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100000,
+		QueryRangeFreshness: 10 * time.Minute, QueryRangeHistoryCacheTTL: 24 * time.Hour,
+		QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour, AlignQueriesWithStep: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeTestProxy(p) })
+	f.ask(p, q, "", now)
+	for _, step := range []struct {
+		name string
+		at   time.Time
+	}{
+		{"one step later", now.Add(time.Minute)},
+		{"off the grid", now.Add(time.Minute + 3*time.Second)},
+		{"one step later again", now.Add(2 * time.Minute)},
+	} {
+		code, _, reads := f.ask(p, q, "", step.at)
+		horizon := step.at.Truncate(time.Minute).Add(-10*time.Minute - 2*time.Minute).UTC().Format("15:04")
+		// At most 6 requests: the line read, its bound and hour counts and the stored-fields listing. Where the
+		// window's settled steps are kept (an answer under the buffered bound), the fresh steps are not evaluated
+		// apart: a tail of few lines takes the stats route, whose steps the line route's do not merge with.
+		if code != http.StatusOK || len(reads) > 1 || len(reads) == 1 && reads[0][:5] < horizon || f.all > 6 {
+			t.Fatalf("%s: %d, %d requests, line reads %v (want at most one, from %s on)\n  %s", step.name, code, f.all, reads, horizon, strings.Join(f.sent, "\n  "))
+		}
 	}
 }

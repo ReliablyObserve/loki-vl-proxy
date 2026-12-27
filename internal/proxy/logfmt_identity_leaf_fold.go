@@ -39,6 +39,8 @@ type identityLeafFold struct {
 	// hoursKey is the query's answer key without its range (queryStepsBaseKey) for a leaf that streams: its prefolded
 	// buckets are kept per split under it (logfmt_identity_fold_hours.go).
 	hoursKey string
+	// runs: the prefolded groups were written as sorted runs (logfmt_identity_fold_runs.go), which the answer merges.
+	runs *identityFoldRuns
 }
 
 // identityLeafFoldBuild builds a folded answer, streamed through stream when it is not nil and the answer passes the
@@ -119,7 +121,11 @@ func (p *Proxy) serveFoldedIdentityLeaf(w http.ResponseWriter, r *http.Request, 
 		if fn == "" {
 			return false
 		}
+		runs := fold.runs
 		fold.pending = func(stream *answerStream, check func(series int) error) ([]byte, error) {
+			if runs != nil {
+				return writeIdentityFoldRuns(fn, runs, start, end, step, window, maxBytes, stream, check)
+			}
 			if err := check(len(series)); err != nil {
 				return nil, err
 			}

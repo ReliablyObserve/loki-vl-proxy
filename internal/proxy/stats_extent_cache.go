@@ -1361,7 +1361,19 @@ func mergeStatsExtentChunks(old, read *statsExtentChunk) *statsExtentChunk {
 // encodeStatsExtentChunk writes an entry: its range, read time, names and
 // series with their points as VictoriaLogs wrote them, s2-compressed.
 func encodeStatsExtentChunk(c *statsExtentChunk) ([]byte, error) {
-	var b []byte
+	// Sized for the encoding at once (each varint is at most binary.MaxVarintLen64): an entry of a busy window's
+	// groups is tens of megabytes, built once instead of by doubling.
+	size := 4 * binary.MaxVarintLen64
+	for _, name := range c.names {
+		size += binary.MaxVarintLen64 + len(name)
+	}
+	for _, series := range c.series {
+		size += 4*binary.MaxVarintLen64 + len(series.metric) + len(series.labelKey)
+		for _, point := range series.points {
+			size += 2*binary.MaxVarintLen64 + len(point.raw)
+		}
+	}
+	b := make([]byte, 0, size)
 	b = binary.AppendVarint(b, c.from)
 	b = binary.AppendVarint(b, c.to)
 	b = binary.AppendVarint(b, c.readAt)

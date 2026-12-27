@@ -1,12 +1,14 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"math"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -38,7 +40,9 @@ const identityFoldValueName = "v"
 type identityFoldHours struct {
 	req        *statsExtentRequest
 	lastStored int64
-	chunks     map[int64]*statsExtentChunk
+	// chunks are the stored entries of the window's splits, kept encoded: each is decoded when it is folded in or
+	// merged with, one at a time, so a window's entries are never held decoded together.
+	chunks map[int64]*identityFoldChunk
 	// first and last are the window's buckets that a step reads (non-gapped grid: every bucket from first to last).
 	first, last int64
 	// span is the buckets the line read reads: from the first bucket no entry holds to the last; read is false when
@@ -95,7 +99,7 @@ func (p *Proxy) identityFoldHoursFor(ctx context.Context, fold *identityLeafFold
 	h.lastStored = statsExtentFloorDiv(horizon+req.offset, req.step) - 1
 	if h.lastStored >= h.first {
 		p.statsExtentPending.wait(ctx, req.key)
-		h.chunks = p.loadStatsExtentChunks(ctx, &req, h.lastStored)
+		h.chunks = p.loadIdentityFoldChunks(ctx, &req, h.lastStored)
 	}
 	var covered [][2]int64
 	for _, c := range h.chunks {
@@ -129,6 +133,28 @@ func (h *identityFoldHours) heldAll() bool {
 	return h != nil && !h.read
 }
 
+// lineSpan is the span (from, to] the line read of a window reads (the buckets no entry holds), read false when the
+// entries hold every bucket, none when they hold none. Its buckets are kept here, folded, so the line read is not also
+// assembled and kept by the stats extent cache: a busy window's read is hundreds of megabytes of lines, which the
+// extent cache would hold whole before the first group is named and keep beside the folded buckets.
+func (h *identityFoldHours) lineSpan() (from, to time.Time, read bool, heldGroups int, none bool) {
+	if h == nil {
+		return from, to, false, 0, false
+	}
+	gap := [2]int64{h.req.first, h.req.last}
+	if h.read && !h.whole() {
+		gap = h.span
+		if gap[0] == h.first {
+			gap[0] = h.req.first
+		}
+		if gap[1] == h.last {
+			gap[1] = h.req.last
+		}
+	}
+	from, to = logfmtIdentityEdgeSpan(h.req, gap[0], gap[1])
+	return from, to, h.read, 0, h.whole()
+}
+
 // readParams are the line read's arguments for the span (params when it is the whole window).
 func (h *identityFoldHours) readParams(params url.Values) url.Values {
 	if h.whole() {
@@ -149,44 +175,48 @@ func (h *identityFoldHours) addStored(c *logfmtIdentityLineCollector) error {
 	if h == nil {
 		return nil
 	}
-	for _, chunk := range h.chunks {
+	for _, held := range h.chunks {
+		chunk, err := decodeStatsExtentChunk(held.raw)
+		if err != nil {
+			return err
+		}
 		for _, series := range chunk.series {
-			var s *prefoldedSeries
+			var s manualSeriesSamples
+			key, touched := "", false
 			for _, point := range series.points {
 				if point.k < h.first || point.k > h.last || h.read && point.k >= h.span[0] && point.k <= h.span[1] || len(point.raw) != 8 {
 					continue
 				}
-				if s == nil {
-					if s = c.prefolded[string(series.metric)]; s == nil {
+				if !touched {
+					key, touched = string(series.metric), true
+					var held bool
+					if s, held = c.prefolded[key]; !held {
 						if err := c.holdLimit(nil); err != nil {
 							return err
 						}
 						if c.prefolded == nil {
-							c.prefolded = make(map[string]*prefoldedSeries)
+							c.prefolded = make(map[string]manualSeriesSamples)
 						}
-						s = &prefoldedSeries{}
 						s.OrderKey = true
-						c.prefolded[string(series.metric)] = s
+						c.prefoldBytes += len(key) + identityFoldGroupBytes
 					}
 				}
-				ts := h.bucketTime(point.k)
-				if s.at != nil {
-					s.at[ts] = len(s.Samples)
+				c.appendPrefolded(&s, key, rangeMetricSample{ts: h.bucketTime(point.k), value: math.Float64frombits(binary.BigEndian.Uint64(point.raw))})
+			}
+			if touched {
+				c.prefolded[key] = s
+				if err := c.spillPrefolded(); err != nil {
+					return err
 				}
-				s.Samples = append(s.Samples, rangeMetricSample{ts: ts, value: math.Float64frombits(binary.BigEndian.Uint64(point.raw))})
-				if c.bytesFunc {
-					s.PresentBuckets = append(s.PresentBuckets, ts)
-				}
-				c.samples++
 			}
 		}
 	}
 	return nil
 }
 
-// store keeps the buckets of the span read at readAt from series (the window's folded groups), merged with the
-// entries they extend, off the request path.
-func (h *identityFoldHours) store(p *Proxy, series map[string]manualSeriesSamples, readAt int64) {
+// store keeps the buckets of the span read at readAt from series (the window's folded groups), or from runs when
+// they were written as runs, merged with the entries they extend, off the request path.
+func (h *identityFoldHours) store(p *Proxy, series map[string]manualSeriesSamples, runs *identityFoldRuns, readAt int64) {
 	if h == nil || !h.read || h.span[0] > h.lastStored {
 		return
 	}
@@ -194,33 +224,148 @@ func (h *identityFoldHours) store(p *Proxy, series map[string]manualSeriesSample
 	done := p.statsExtentPending.begin(h.req.key)
 	p.storeOffRequestPath(func() {
 		defer done()
-		f := &statsExtentFragment{from: lo, to: hi, names: []string{identityFoldValueName}, readAt: readAt}
-		for key, entry := range series {
-			if !entry.OrderKey {
-				return // not a prefolded answer: nothing to keep
+		if runs == nil {
+			for _, entry := range series {
+				if !entry.OrderKey {
+					return // not a prefolded answer: nothing to keep
+				}
+				break
 			}
-			var points []statsExtentPoint
-			var raw []byte
-			for _, sample := range entry.Samples {
-				k := h.bucketOf(sample.ts)
-				if k < lo || k > hi {
-					continue
+		}
+		// One split at a time: what is built to be encoded is one entry's groups, never the window's.
+		for j := statsExtentFloorDiv(lo, h.req.chunk); j <= statsExtentFloorDiv(hi, h.req.chunk); j++ {
+			chunks := map[int64]*statsExtentChunk{}
+			if held := h.chunks[j]; held != nil {
+				if old, err := decodeStatsExtentChunk(held.raw); err == nil {
+					chunks[j] = old
 				}
-				if raw == nil {
-					raw = make([]byte, 0, 8*len(entry.Samples))
-				}
+			}
+			f := h.fragment(series, max(lo, j*h.req.chunk), statsExtentMin(hi, (j+1)*h.req.chunk-1), readAt)
+			if runs != nil {
+				f = h.fragmentOfRuns(runs, max(lo, j*h.req.chunk), statsExtentMin(hi, (j+1)*h.req.chunk-1), readAt)
+			}
+			if f != nil {
+				p.storeStatsExtentChunks(h.req, h.lastStored, chunks, []*statsExtentFragment{f})
+			}
+		}
+		p.observeInternalOperation(context.Background(), "identity_fold_hours", "stored", time.Duration(0))
+	})
+}
+
+// fragment is the groups' buckets lo to hi as a read of them (nil when lo > hi). Its series, points, values and metric
+// texts are each one array, counted first: a split of a busy window holds tens of thousands of groups of a bucket or
+// two each, whose small arrays would cost more than their contents.
+func (h *identityFoldHours) fragment(series map[string]manualSeriesSamples, lo, hi, readAt int64) *statsExtentFragment {
+	if lo > hi {
+		return nil
+	}
+	within := func(sample rangeMetricSample) bool {
+		k := h.bucketOf(sample.ts)
+		return k >= lo && k <= hi
+	}
+	var groups, points, text int
+	for key, entry := range series {
+		n := 0
+		for _, sample := range entry.Samples {
+			if within(sample) {
+				n++
+			}
+		}
+		if n > 0 {
+			groups, points, text = groups+1, points+n, text+len(key)
+		}
+	}
+	f := &statsExtentFragment{from: lo, to: hi, names: []string{identityFoldValueName}, readAt: readAt, series: make([]*statsExtentSeries, 0, groups)}
+	held := make([]statsExtentSeries, 0, groups)
+	pointArr := make([]statsExtentPoint, 0, points)
+	raw := make([]byte, 0, 8*points)
+	metrics := make([]byte, 0, text)
+	for key, entry := range series {
+		first := len(pointArr)
+		for _, sample := range entry.Samples {
+			if within(sample) {
+				raw = binary.BigEndian.AppendUint64(raw, math.Float64bits(sample.value))
+				pointArr = append(pointArr, statsExtentPoint{k: h.bucketOf(sample.ts), raw: raw[len(raw)-8 : len(raw) : len(raw)]})
+			}
+		}
+		if len(pointArr) > first {
+			metrics = append(metrics, key...)
+			held = append(held, statsExtentSeries{name: identityFoldValueName, metric: metrics[len(metrics)-len(key) : len(metrics) : len(metrics)], points: pointArr[first:len(pointArr):len(pointArr)]})
+			f.series = append(f.series, &held[len(held)-1])
+		}
+	}
+	return f
+}
+
+// fragmentOfRuns is fragment over the groups of runs, read in one merge.
+func (h *identityFoldHours) fragmentOfRuns(runs *identityFoldRuns, lo, hi, readAt int64) *statsExtentFragment {
+	if lo > hi {
+		return nil
+	}
+	f := &statsExtentFragment{from: lo, to: hi, names: []string{identityFoldValueName}, readAt: readAt}
+	var held []*statsExtentSeries
+	err := runs.merge(func(key []byte, entry manualSeriesSamples) error {
+		n := 0
+		for _, sample := range entry.Samples {
+			if k := h.bucketOf(sample.ts); k >= lo && k <= hi {
+				n++
+			}
+		}
+		if n == 0 {
+			return nil
+		}
+		// One array for the series' points and their raw values, and its key copied (the merge reuses it).
+		points, raw := make([]statsExtentPoint, 0, n), make([]byte, 0, 8*n)
+		for _, sample := range entry.Samples {
+			if k := h.bucketOf(sample.ts); k >= lo && k <= hi {
 				raw = binary.BigEndian.AppendUint64(raw, math.Float64bits(sample.value))
 				points = append(points, statsExtentPoint{k: k, raw: raw[len(raw)-8:]})
 			}
-			if len(points) > 0 {
-				f.series = append(f.series, &statsExtentSeries{name: identityFoldValueName, metric: []byte(key), points: points})
-			}
 		}
-		chunks := make(map[int64]*statsExtentChunk, len(h.chunks))
-		for j, c := range h.chunks {
-			chunks[j] = c
-		}
-		p.storeStatsExtentChunks(h.req, h.lastStored, chunks, []*statsExtentFragment{f})
-		p.observeInternalOperation(context.Background(), "identity_fold_hours", "stored", time.Duration(0))
+		held = append(held, &statsExtentSeries{name: identityFoldValueName, metric: bytes.Clone(key), points: points})
+		return nil
 	})
+	if err != nil {
+		return nil
+	}
+	f.series = held
+	return f
+}
+
+// identityFoldChunk is a stored entry of a split: its range and read time, and its encoding.
+type identityFoldChunk struct {
+	from, to, readAt int64
+	raw              []byte
+}
+
+// loadIdentityFoldChunks reads the stored entries of req's splits up to lastStored, from every tier at once, and
+// checks them one at a time (each decoded alone, its range kept with its encoding).
+func (p *Proxy) loadIdentityFoldChunks(ctx context.Context, req *statsExtentRequest, lastStored int64) map[int64]*identityFoldChunk {
+	firstChunk := statsExtentFloorDiv(req.first, req.chunk)
+	lastChunk := statsExtentFloorDiv(statsExtentMin(req.last, lastStored), req.chunk)
+	raws := make([][]byte, lastChunk-firstChunk+1)
+	var wg sync.WaitGroup
+	for j := firstChunk; j <= lastChunk; j++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if raw, _, ok := p.cacheGetWithTier(ctx, p.cache, req.chunkKey(j)); ok {
+				raws[j-firstChunk] = raw
+			}
+		}()
+	}
+	wg.Wait()
+	chunks := make(map[int64]*identityFoldChunk, len(raws))
+	for i, raw := range raws {
+		if raw == nil {
+			continue
+		}
+		j := firstChunk + int64(i)
+		c, err := decodeStatsExtentChunk(raw)
+		if err != nil || c.from < j*req.chunk || c.to >= (j+1)*req.chunk || c.from > c.to {
+			continue
+		}
+		chunks[j] = &identityFoldChunk{from: c.from, to: c.to, readAt: c.readAt, raw: raw}
+	}
+	return chunks
 }

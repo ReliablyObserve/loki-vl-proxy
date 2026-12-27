@@ -99,8 +99,21 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	params := url.Values{}
 	params.Set("query", logfmtIdentityLineText(selector, lower.LogfmtIdentityLineStats()...))
 	setSlidingStatsRangeParams(params, fetchStart, fetchEnd, bucket)
-	// As the screened read: the listings and the bound read only what the stats extent cache does not hold.
-	from, to, read, heldGroups, none := p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
+	// A busy sum's settled buckets kept from earlier reads (logfmt_identity_fold_hours.go): only the buckets they do not
+	// hold are read.
+	var hours *identityFoldHours
+	if lim.prefold {
+		hours = p.identityFoldHoursFor(ctx, identityLeafFoldOf(ctx), params, grid, fetchStart)
+	}
+	// As the screened read: the listings and the bound read only what the stats extent cache does not hold; a sum whose
+	// buckets are kept folded reads the span they do not hold, and its line read is neither assembled nor kept by the
+	// stats extent cache (hours.lineSpan).
+	from, to, read, heldGroups, none := hours.lineSpan()
+	if hours == nil {
+		from, to, read, heldGroups, none = p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
+	} else {
+		ctx = context.WithValue(ctx, statsExtentRequestKey{}, false)
+	}
 	if !flagged && read && screened.smaller(logfmtIdentitySpan{from, to, read}) {
 		p.recordLogfmtIdentityLine("screened_held", time.Time{})
 		return nil, false, false, held, nil
@@ -114,12 +127,6 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 			return nil, true, true, held, err
 		}
 		return nil, false, flagged, held, nil
-	}
-	// A busy sum's settled buckets kept from earlier reads (logfmt_identity_fold_hours.go): only the buckets they do not
-	// hold are read.
-	var hours *identityFoldHours
-	if lim.prefold {
-		hours = p.identityFoldHoursFor(ctx, identityLeafFoldOf(ctx), params, grid, fetchStart)
 	}
 	var early *logfmtIdentityEarlyRead
 	if read && !hours.heldAll() {
@@ -310,9 +317,14 @@ func (p *Proxy) readIdentityLines(ctx context.Context, lim identityLineLimits, p
 		r = body
 	}
 	series, err := logfmtIdentityLineSeriesReadHeld(ctx, namer, rd.stage, p.newLogRowLevels(), r, rd.grid, rd.fetchStart, rd.bucket, rd.bytesFunc, lim.limit, p.limits().BufferedBackendBodyBytes, lim.level, lim.prefold, rd.hours)
-	identityLeafFoldOf(ctx).prefolded = err == nil && lim.prefold
+	fold := identityLeafFoldOf(ctx)
+	fold.prefolded = err == nil && lim.prefold
+	if err == nil && fold.runs != nil {
+		// Its groups passed identityFoldRunBytes: the answer and the kept buckets are read from the runs written.
+		p.observeInternalOperation(ctx, "identity_fold_runs", "written", 0)
+	}
 	if err == nil {
-		rd.hours.store(p, series, readAt)
+		rd.hours.store(p, series, fold.runs, readAt)
 	}
 	return series, err
 }
@@ -413,7 +425,16 @@ type logfmtIdentityLineCollector struct {
 	samples int64
 	// prefolded holds a sum's groups as the lines are folded into them (prefold), by label-order key: what is held
 	// grows with the sum's answer, not with the lines read.
-	prefolded map[string]*prefoldedSeries
+	prefolded map[string]manualSeriesSamples
+	// prefoldAt indexes the buckets of the prefolded groups past prefoldIndexed samples, by label-order key.
+	prefoldAt map[string]map[int64]int
+	// prefoldBytes estimates what the prefolded groups held cost; past identityFoldRunBytes they are written as a run
+	// to runs (logfmt_identity_fold_runs.go), which the request's fold (runsTo) answers from. runsTo is nil where the
+	// groups are always held whole: no fold to answer from, or a request that keeps a partial answer at the series
+	// limit (its groups are capped by their values, capBucketSeriesForRequest).
+	prefoldBytes int
+	runs         *identityFoldRuns
+	runsTo       *identityLeafFold
 	// prefold, when set, is a sum's without level the series are folded by as they are named: each line's labels lose
 	// the level's excluded ones, so lines whose series meet then add their buckets into one (identityLeafFold.prefolded).
 	prefold *foldLevel
@@ -506,53 +527,71 @@ func (c *logfmtIdentityLineCollector) addPrefolded(labels map[string]string, lin
 		}
 	}
 	c.orderKey, c.orderNames = appendLabelOrderKey(c.orderKey[:0], c.orderNames, labels)
-	s := c.prefolded[string(c.orderKey)]
-	if s == nil {
+	s, held := c.prefolded[string(c.orderKey)]
+	if !held {
 		if err := c.holdLimit(labels); err != nil {
 			return err
 		}
 		if c.prefolded == nil {
-			c.prefolded = make(map[string]*prefoldedSeries)
+			c.prefolded = make(map[string]manualSeriesSamples)
 		}
-		s = &prefoldedSeries{}
 		s.OrderKey = true
-		c.prefolded[string(c.orderKey)] = s
+		c.prefoldBytes += len(c.orderKey) + identityFoldGroupBytes
 	}
+	grown := !held
 	for _, b := range c.buckets {
 		if c.bytesFunc {
 			b.value *= lineBytes
 		}
-		if i := s.sampleIndex(b.ts); i >= 0 {
-			s.Samples[i].value += b.value
+		if i := c.sampleIndex(&s, b.ts); i >= 0 {
+			s.Samples[i].value += b.value // in the group's array, which the map's copy shares
 			continue
 		}
-		if s.at != nil {
-			s.at[b.ts] = len(s.Samples)
-		}
-		s.Samples = append(s.Samples, b)
-		if c.bytesFunc {
-			s.PresentBuckets = append(s.PresentBuckets, b.ts)
-		}
-		c.samples++
+		c.appendPrefolded(&s, string(c.orderKey), b)
+		grown = true
 	}
+	if grown {
+		c.prefolded[string(c.orderKey)] = s
+	}
+	return c.spillPrefolded()
+}
+
+// spillPrefolded writes the prefolded groups as a run once they pass identityFoldRunBytes.
+func (c *logfmtIdentityLineCollector) spillPrefolded() error {
+	if c.prefoldBytes <= identityFoldRunBytes || c.runsTo == nil {
+		return nil
+	}
+	if c.runs == nil {
+		c.runs = &identityFoldRuns{bytesFunc: c.bytesFunc}
+	}
+	if err := c.runs.writeRun(c.prefolded); err != nil {
+		return err
+	}
+	c.prefolded, c.prefoldAt, c.prefoldBytes = make(map[string]manualSeriesSamples), nil, 0
 	return nil
 }
 
-// prefoldedSeries is a sum's group as the line read folds lines into it: its samples, and past prefoldIndexed of them
-// an index of their buckets.
-type prefoldedSeries struct {
-	manualSeriesSamples
-	at map[int64]int
+// appendPrefolded appends a bucket the group s (kept under key) does not hold yet.
+func (c *logfmtIdentityLineCollector) appendPrefolded(s *manualSeriesSamples, key string, b rangeMetricSample) {
+	if at := c.prefoldAt[key]; at != nil {
+		at[b.ts] = len(s.Samples)
+	}
+	s.Samples = append(s.Samples, b)
+	if c.bytesFunc {
+		s.PresentBuckets = append(s.PresentBuckets, b.ts)
+	}
+	c.samples++
+	c.prefoldBytes += 24
 }
 
 // prefoldIndexed is how many samples a prefolded series holds before its buckets are indexed (at); below it a bucket
 // is found by a scan of its samples, which most groups (a line or a few of their own) never pass.
 const prefoldIndexed = 32
 
-// sampleIndex is the index of the sample of bucket ts, or -1 (the index built on the first look past
-// prefoldIndexed samples).
-func (s *prefoldedSeries) sampleIndex(ts int64) int {
-	if s.at == nil && len(s.Samples) < prefoldIndexed {
+// sampleIndex is the index of the sample of bucket ts in the group s of the current label-order key, or -1 (the
+// group's index built on the first look past prefoldIndexed samples).
+func (c *logfmtIdentityLineCollector) sampleIndex(s *manualSeriesSamples, ts int64) int {
+	if len(s.Samples) < prefoldIndexed {
 		for i := range s.Samples {
 			if s.Samples[i].ts == ts {
 				return i
@@ -560,13 +599,18 @@ func (s *prefoldedSeries) sampleIndex(ts int64) int {
 		}
 		return -1
 	}
-	if s.at == nil {
-		s.at = make(map[int64]int, 2*len(s.Samples))
+	at := c.prefoldAt[string(c.orderKey)]
+	if at == nil {
+		at = make(map[int64]int, 2*len(s.Samples))
 		for i, sample := range s.Samples {
-			s.at[sample.ts] = i
+			at[sample.ts] = i
 		}
+		if c.prefoldAt == nil {
+			c.prefoldAt = make(map[string]map[int64]int)
+		}
+		c.prefoldAt[string(c.orderKey)] = at
 	}
-	if i, held := s.at[ts]; held {
+	if i, held := at[ts]; held {
 		return i
 	}
 	return -1
@@ -602,16 +646,18 @@ func (c *logfmtIdentityLineCollector) finish() (map[string]manualSeriesSamples, 
 	if c.errored != nil {
 		return nil, lokiPipelineError(c.errored).failingAt(c.erroredAt)
 	}
+	if c.runs != nil {
+		return c.finishRuns()
+	}
 	if c.prefolded != nil {
-		// A group's samples are one per bucket (addPrefolded adds a bucket it holds into its sample).
-		series := make(map[string]manualSeriesSamples, len(c.prefolded))
-		for key, s := range c.prefolded {
-			delete(c.prefolded, key)
+		// A group's samples are one per bucket (addPrefolded adds a bucket it holds into its sample), sorted in their
+		// own arrays: the groups are the answer's series as they are held, never copied.
+		c.prefoldAt = nil
+		for _, s := range c.prefolded {
 			slices.SortFunc(s.Samples, func(a, b rangeMetricSample) int { return cmp.Compare(a.ts, b.ts) })
 			slices.Sort(s.PresentBuckets)
-			series[key] = s.manualSeriesSamples
 		}
-		return series, nil
+		return c.prefolded, nil
 	}
 	for key, s := range c.series {
 		sort.Slice(s.Samples, func(i, j int) bool { return s.Samples[i].ts < s.Samples[j].ts })
@@ -620,6 +666,28 @@ func (c *logfmtIdentityLineCollector) finish() (map[string]manualSeriesSamples, 
 		c.series[key] = s
 	}
 	return c.series, nil
+}
+
+// finishRuns writes the groups still held as the last run and holds the series limit on the runs' distinct groups:
+// the request's fold answers from the runs; the series returned are none.
+func (c *logfmtIdentityLineCollector) finishRuns() (map[string]manualSeriesSamples, error) {
+	if len(c.prefolded) > 0 {
+		if err := c.runs.writeRun(c.prefolded); err != nil {
+			return nil, err
+		}
+	}
+	c.prefolded, c.prefoldAt = nil, nil
+	groups, err := c.runs.count()
+	if err != nil {
+		return nil, err
+	}
+	if c.limit > 0 && groups > c.limit {
+		if err := seriesLimitCollecting(c.ctx, c.limit, c.limit); err != nil {
+			return nil, err
+		}
+	}
+	c.runsTo.runs = c.runs
+	return map[string]manualSeriesSamples{}, nil
 }
 
 // logfmtIdentityGrid is the evaluation grid of an identity request: steps evalStart, evalStart+step, ... evalEnd, each

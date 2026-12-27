@@ -46,6 +46,9 @@ func logfmtIdentityLineSeriesReadHeld(ctx context.Context, namer *rootNamer, sta
 	c := newLogfmtIdentityLineCollector(ctx, namer, stage, rowLevels, grid, fetchStart, bucket, bytesFunc, limit)
 	if prefold {
 		c.prefold = level
+		if fold := identityLeafFoldOf(ctx); fold != nil && !requestKeepsPartialSeries(ctx) {
+			c.runsTo = fold
+		}
 	} else {
 		c.groupsBy = level
 	}
