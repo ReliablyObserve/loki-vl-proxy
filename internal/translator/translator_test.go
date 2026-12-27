@@ -1,6 +1,7 @@
 package translator
 
 import (
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"strings"
 	"testing"
 )
@@ -317,7 +318,7 @@ func TestMetricQueryTranslation(t *testing.T) {
 		{
 			name:  "quantile_over_time",
 			logql: `quantile_over_time(0.95, {app="nginx"} | unwrap duration [5m])`,
-			want:  `app:="nginx"` + UnwrapGateForStored("duration", "") + ` | stats quantile(0.95, __lvp_v)`,
+			want:  `app:="nginx" ` + translate.UnwrapStreamLabelDrop("duration") + UnwrapGateForStored("duration", "") + ` | stats quantile(0.95, __lvp_v)`,
 		},
 		{
 			name:  "quantile_over_time with by",
@@ -332,12 +333,12 @@ func TestMetricQueryTranslation(t *testing.T) {
 		{
 			name:  "avg_over_time with unwrap",
 			logql: `avg_over_time({app="nginx"} | unwrap response_time [5m])`,
-			want:  `app:="nginx"` + UnwrapGateForStored("response_time", "") + ` | stats avg(__lvp_v)`,
+			want:  `app:="nginx" ` + translate.UnwrapStreamLabelDrop("response_time") + UnwrapGateForStored("response_time", "") + ` | stats avg(__lvp_v)`,
 		},
 		{
 			name:  "rate_counter with unwrap",
 			logql: `rate_counter({app="nginx"} | unwrap requests_total [5m])`,
-			want:  `app:="nginx"` + UnwrapGateForStored("requests_total", "") + ` | stats __rate_counter__(__lvp_v)`,
+			want:  `app:="nginx" ` + translate.UnwrapStreamLabelDrop("requests_total") + UnwrapGateForStored("requests_total", "") + ` | stats __rate_counter__(__lvp_v)`,
 		},
 	}
 
