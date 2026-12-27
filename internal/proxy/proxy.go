@@ -3374,6 +3374,11 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
+		// A nest of levels the proxy evaluates: the deepest one asked alone, the levels above applied to its answer.
+		if status, served := p.serveNestedEvaluated(w, r, logqlQuery, false); served {
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
 		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
 		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
 		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, false); served {
@@ -3442,6 +3447,10 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// Skip inner p.cache when compatCacheMiddleware is active — it handles the
 	// outer response capture and store, making a nested inner cache redundant.
 	cacheable := !p.streamResponse && !compatCacheIsActive(r.Context()) && stepsRun == nil && !queryCallsNow(logqlQuery)
+	if cacheable && reducedOperand(r.Context()) && isGrafanaDrilldownRequest(r) {
+		// Logs Drilldown's answer over the series limit is kept cut under this key: an operand is read whole.
+		cacheable = false
+	}
 	if cacheable {
 		cacheKey = p.queryRangeCacheKey(r, logqlQuery)
 		if cached, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.cache, cacheKey); ok {
@@ -3568,7 +3577,9 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// answer byte for byte.
 	storeRangeAnswer := func(body []byte) {
 		rangeRewriter.storeAnswer(body, seriesScope, func(answer []byte) {
-			p.setLocalReadCacheWithTTL(cacheKey, answer, queryRangeResponseCacheTTL)
+			if p.answerKeepsPlainKey(r.Context(), answer) {
+				p.setLocalReadCacheWithTTL(cacheKey, answer, queryRangeResponseCacheTTL)
+			}
 		})
 	}
 
@@ -4007,6 +4018,11 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	if !multiTenantRequest(r) {
 		// Vector aggregations over a label_replace call: the call is asked alone, then aggregated.
 		if status, served := p.serveAggregatedLabelReplace(w, r, logqlQuery, true); served {
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
+		}
+		// A nest of levels the proxy evaluates: the deepest one asked alone, the levels above applied to its answer.
+		if status, served := p.serveNestedEvaluated(w, r, logqlQuery, true); served {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}

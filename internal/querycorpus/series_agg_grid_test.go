@@ -267,10 +267,10 @@ func TestSeriesAggGridShadow(t *testing.T) {
 
 // The registry case semantics/stddev-stdvar-nested-or-binary lists the shapes of its difference in
 // corpus.dimensions.shapes, which become corpus rows: the shadows and the route-parity digests see them. Ten are a
-// level the proxy sends as the translator's text (lowered to the chain Loki evaluates, a known divergence of the
-// shadow), two are the controls the proxy answers right (a stddev routed as one evaluation, a ranking), and three
-// have a binary operation at the top (a stddev under it is a request of its own; the plan leaves it to the
-// translator).
+// nest of evaluated levels the proxy serves level by level (lower.NestedEvaluated; lowered to the chain Loki
+// evaluates, which the shadow holds to that route), two are the controls the proxy answers as one evaluation (a
+// stddev, a ranking), and three have a binary operation at the top (each operand is a request of its own, a nest
+// served by the nested route; the plan leaves the operation to the translator).
 // conformance: semantics/stddev-stdvar-nested-or-binary
 func TestNestedEvaluationCaseRowsAreInTheCorpus(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
@@ -311,13 +311,14 @@ func TestNestedEvaluationCaseRowsAreInTheCorpus(t *testing.T) {
 			t.Fatalf("%q: %v", q, err)
 		}
 		queryplan.Resolve(plan)
-		routed, divergence := evaluatedRoot(plan)
+		routed, _ := evaluatedRoot(plan)
+		_, nest := lower.NestedEvaluated(plan.Root)
 		_, lerr := lower.PlanQuery(q, plan, prof)
 		switch {
-		case divergence == knownNestedEvaluation:
+		case nest:
 			nested++
 			if lerr != nil {
-				t.Errorf("%q: a known divergence must lower to the chain Loki evaluates: %v", q, lerr)
+				t.Errorf("%q: a nest the proxy serves level by level must lower to the chain Loki evaluates: %v", q, lerr)
 			}
 		case routed:
 			routedRows++

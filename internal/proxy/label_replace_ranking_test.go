@@ -19,8 +19,9 @@ import (
 )
 
 // The post-aggregation route reads label_replace calls at the root around a ranking from the query's plan: the
-// ranking the route takes for the query under the calls, and the calls innermost first. Calls around anything else,
-// and around a ranking nested with a stddev or stdvar (semantics/stddev-stdvar-nested-or-binary), keep their routes.
+// ranking the route takes for the query under the calls, and the calls innermost first. Calls around anything else keep
+// their routes, and calls around a ranking nested with a stddev or stdvar take the nested route
+// (serveNestedEvaluated, semantics/stddev-stdvar-nested-or-binary).
 //
 // conformance: semantics/label-replace-around-ranking-and-vector
 func TestLabelReplaceAroundRankingRoute(t *testing.T) {

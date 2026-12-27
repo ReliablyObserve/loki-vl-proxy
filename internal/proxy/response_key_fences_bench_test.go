@@ -34,6 +34,8 @@ func BenchmarkResponseKeyFences(b *testing.B) {
 		{"reserved_metric", `sum(count_over_time({app="a"} | _time="10" [5m]))`},
 		{"logfmt_presence", `sum(count_over_time({app="a"} | logfmt | msg != "" [5m]))`},
 		{"topk_json", `topk(3, sum by (x) (count_over_time({app="a"} | json x="x" [5m])))`},
+		{"stddev_root", `stddev by (app) (count_over_time({app="a"}[5m]))`},
+		{"stddev_nest", `sum(stddev by (app) (count_over_time({app="a"}[5m])))`},
 		{"unwrap_dynamic", `sum by (app) (avg_over_time({app="x"} | json | unwrap n [5m]))`},
 		{"listed_logfmt_grouped", `sum by (app) (avg_over_time({app="x"} | logfmt d="duration_ms" | unwrap d [5m]))`},
 		{"listed_logfmt_root", `avg_over_time({app="x"} | logfmt d="duration_ms" | unwrap d [5m])`},

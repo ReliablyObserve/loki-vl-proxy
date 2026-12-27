@@ -160,8 +160,10 @@ var loweringParityQueries = []struct {
 	{"binary with a vector operand", `vector(1) + sum(rate({app="a"}[5m]))`, false, "", "VectorAgg"},
 	// Metric queries no flip serves: the proxy sends the string translator's text for the whole query, and the plan
 	// holds an evaluated level, or writes Loki's reading where the translator writes another text
-	// (writesTranslatorText).
-	{"sum over a stddev", `sum(stddev by (app) (count_over_time({app="a"}[5m])))`, false, "", ""},
+	// (writesTranslatorText). A nest of evaluated levels the lowering serves level by level is not here: its answer is
+	// Loki's with the flag on (TestNestedEvaluatedLevelsMatchLoki); a stddev by a parsed label under a sum is not such
+	// a nest.
+	{"sum over a stddev by a parsed label", `sum(stddev by (level) (count_over_time({app="a"} | json [5m])))`, false, "", ""},
 	{"unwrap of a reserved field in another case", `sum(sum_over_time({app="a"} | logfmt | unwrap _TIME [5m]))`, false, "", ""},
 	{"vector", `vector(1)`, false, "", ""},
 	{"invalid", `{app="a"} |= `, false, "", ""},

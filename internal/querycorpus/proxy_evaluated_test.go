@@ -34,8 +34,8 @@ const knownLabelReplaceAroundRanking = "semantics/label-replace-around-ranking-a
 const knownNestedEvaluation = "semantics/stddev-stdvar-nested-or-binary"
 
 // evaluatedRoot reads the plan, not the lowering, for a chain of rankings and vector aggregations that holds a level
-// the proxy evaluates (a ranking, stddev or stdvar). routed says the proxy routes the whole chain as one evaluation,
-// so the lowering is held to its route. Otherwise divergence names the registry case of the shapes the proxy sends as
+// the proxy evaluates (a ranking, stddev or stdvar). routed says the proxy routes the whole chain, as one evaluation
+// or as a nest of evaluated levels (lower.NestedEvaluated), so the lowering is held to its route. Otherwise divergence names the registry case of the shapes the proxy sends as
 // the translator's text, which drops a level (a level below the first one the route evaluates, a level under an
 // aggregation or a label_replace the route does not take): the plan is right, the shape is not served from it yet.
 // Both are zero for a plan with no such level.
@@ -44,6 +44,11 @@ const knownNestedEvaluation = "semantics/stddev-stdvar-nested-or-binary"
 // rankings above the deepest ranking (a stddev or stdvar above it is not taken), the ranking at the top, and a
 // stddev or stdvar at the top; whatever lies under the level it takes is translated as text.
 func evaluatedRoot(p *queryplan.Plan) (routed bool, divergence string) {
+	if _, nest := lower.NestedEvaluated(p.Root); nest {
+		// A nest of evaluated levels the proxy serves level by level (serveNestedEvaluated, under the query-plan
+		// lowering): held to that route (proxy.NestedEvaluatedPhysical).
+		return true, ""
+	}
 	n := p.Root
 	underLabelReplace := false
 	for {
@@ -162,6 +167,11 @@ func routedQuery(q string) string { return handlerText(q) }
 // proxyReference is the proxy's route for q under the profile: the operators, the operand's request, and whether
 // the proxy routes the query at all.
 func proxyReference(q string, prof planProfile) (want physical.Op, operand string, routed bool, err error) {
+	// The handlers take a nest of evaluated levels before the post-aggregation route, which reads some nests as one
+	// evaluation and drops a level.
+	if want, operand, routed, err = proxy.NestedEvaluatedPhysical(routedQuery(q), prof.operandTranslate); routed {
+		return want, operand, routed, err
+	}
 	return proxy.PostAggregationPhysical(routedQuery(q), prof.operandTranslate)
 }
 

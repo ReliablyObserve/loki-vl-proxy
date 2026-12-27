@@ -130,7 +130,7 @@ func validStepRoute(route string) bool {
 	switch route {
 	case "ordered-json-raw", mixedRawStepsRoute, "ordered-json-split", "unpack-split",
 		"root-buckets", "root-chunks", "quantile", "raw", "coalesced", "sliding-stats", "mixed",
-		"template-pipeline", "template-pipeline-label-replace", "template-pipeline-binary", "aggregated-label-replace":
+		"template-pipeline", "template-pipeline-label-replace", "template-pipeline-binary", "aggregated-label-replace", nestedEvaluatedRoute:
 		return true
 	}
 	for _, prefix := range []string{"buckets-", "counter-one-sample-"} {

@@ -513,6 +513,9 @@ type metricLokiAnswer struct {
 	FirstStep   *metricFirstStep               `json:"first_step,omitempty"`
 	Operand     json.RawMessage                `json:"operand,omitempty"`
 	Draws       int                            `json:"draws,omitempty"`
+	// Steps are, per timestamp, the distinct answers of Draws identical requests to a nest Loki answers by chance
+	// (nested_evaluated_random_loki_diff_test.go), each as nestVector.key.
+	Steps map[string][]string `json:"steps,omitempty"`
 }
 
 type metricRecord struct {

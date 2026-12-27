@@ -445,7 +445,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(body)
-	if _, ranked := parseInstantMetricPostAggQuery(logqlQuery); responseKey != "" && !ranked {
+	if _, ranked := parseInstantMetricPostAggQuery(logqlQuery); responseKey != "" && !ranked && p.answerKeepsPlainKey(r.Context(), body) {
 		// As the evaluation of the whole window would (handleQueryRange keeps
 		// the answers of its main dispatch, not of the ranked one). The body was written for this request alone and is
 		// not changed after this: the entry keeps it as it is.
@@ -846,7 +846,7 @@ func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh 
 	if !ok || !queryStepsMergeable(names, len(order)) {
 		return nil, false
 	}
-	if limit := p.requestQueryLimits(ctx).MaxQuerySeries; limit > 0 && len(order) > limit {
+	if limit := p.requestQueryLimits(ctx).MaxQuerySeries; limit > 0 && len(order) > limit && !p.withinOperandBudget(ctx, len(order)) {
 		return nil, false // Loki's series limit applies to the whole window
 	}
 	if names[2] == mixedRawStepsRoute {

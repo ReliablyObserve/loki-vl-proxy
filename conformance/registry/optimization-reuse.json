@@ -857,6 +857,12 @@
         "status": "excluded",
         "reason": "topk, bottomk, sort and sort_desc keep whole series and stddev and stdvar fold by Welford's update in their own pass (applyMatrixStddevAgg); only the foldByGrouping operators fold in the builder.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      },
+      {
+        "family": "levels above a nest of evaluated levels (serveNestedEvaluated)",
+        "status": "candidate",
+        "reason": "The levels above the deepest one fold the nested request's buffered answer with applyTemplateAggregation. A sum, avg, min, max or count level could fold it with the matrix fold sink while the nested handler writes it, in one pass with no buffered matrix. Not done: the deepest answer is already per group of a stddev, stdvar or ranking, so it is small; measure a stddev by a high-cardinality label first.",
+        "case": "semantics/stddev-stdvar-nested-or-binary"
       }
     ]
   },
