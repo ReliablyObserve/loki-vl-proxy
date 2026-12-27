@@ -46,7 +46,7 @@ def _stop(proc):
         try:
             pipe.close()
         except OSError:
-            pass
+            pass  # the process is gone already; wait() below reads its exit
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:

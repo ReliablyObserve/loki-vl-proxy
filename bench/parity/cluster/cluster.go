@@ -236,11 +236,11 @@ func detailOf(item Facet) string {
 // sides splits a status or error-text facet's example, "loki <text> | proxy <text>", into its two texts (the
 // whole example is the proxy's when it has no " | proxy ").
 func sides(example string) (loki, proxy string) {
-	i := strings.Index(example, " | proxy ")
-	if i < 0 {
+	loki, proxy, found := strings.Cut(example, " | proxy ")
+	if !found {
 		return "", example
 	}
-	return strings.TrimPrefix(example[:i], "loki "), example[i+len(" | proxy "):]
+	return strings.TrimPrefix(loki, "loki "), proxy
 }
 
 // seriesMarker opens the series a pipeline error names: "pipeline error: '<type>' for series: '{...}'".
@@ -251,9 +251,9 @@ const seriesMarker = "for series: '{"
 // one series of those that fail, chosen at random (quality/pipeline-error-series-chosen-at-random), so that part
 // says nothing about the proxy; any other difference keeps its own cluster.
 func sameApartFromSeries(loki, proxy string) bool {
-	l, p := pyLower(loki), pyLower(proxy)
-	i, j := strings.Index(l, seriesMarker), strings.Index(p, seriesMarker)
-	return i >= 0 && j >= 0 && l[:i] == p[:j]
+	l, _, lokiNames := strings.Cut(pyLower(loki), seriesMarker)
+	p, _, proxyNames := strings.Cut(pyLower(proxy), seriesMarker)
+	return lokiNames && proxyNames && l == p
 }
 
 var wordRun = regexp.MustCompile(pyWord + `+`)
@@ -275,8 +275,8 @@ func maskHex(text string) string {
 // sides' texts differ in. The sweep corpus groups texts by ErrorTemplate, which stays as it was.
 func detailTemplate(text string, maskSeries bool) string {
 	t := pyLower(text)
-	if maskSeries {
-		t = t[:strings.Index(t, seriesMarker)] + "for series: S"
+	if before, _, named := strings.Cut(t, seriesMarker); maskSeries && named {
+		t = before + "for series: S"
 	}
 	t = quoted.ReplaceAllLiteralString(maskHex(t), "Q")
 	t = number.ReplaceAllLiteralString(t, "N")
