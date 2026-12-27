@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
 - Log and metric queries with a pattern line filter (`|>`, `!>`) after a `line_format` or `label_format` template that calls a function now answer as Loki instead of HTTP 500. A line filter with `or` alternatives in the same place now keeps a line any alternative matches, as Loki does; before, only the first alternative was applied. The query plan now declares these stages as evaluated by the proxy, so plan counts and route reports name them. Cached answers of the changed `or` queries are keyed apart from earlier ones.
-- `avg by (level) (first_over_time(... | json | label_format code="{{.status}}" | unwrap ... [5m]))` and other unwrap queries whose template reads a missing label now keep the empty label as Loki does, so the series Loki keeps apart are no longer merged.
+- `avg by (level) (first_over_time(... | json | label_format code="{{.status}}" | unwrap ... [5m]))` and other unwrap queries whose template reads a missing label now keep the empty label as Loki does, so the series Loki keeps apart are no longer merged. Cached answers of these queries are keyed apart from earlier ones.
 
 ## [2.498.0] - 2026-12-26
 

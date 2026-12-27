@@ -13,6 +13,11 @@ why: |
   function template runs in the proxy's template evaluator as Loki runs it, so the
   log query answers 200 with Loki's lines. An ip() line filter after a template is a
   separate open case (semantics/template-ip-line-filter-internal-error).
+  The linked shapes (a parser, drop, keep-empty logfmt or a label filter before or
+  after the template; a pattern filter then an `or` filter) are compared with Loki
+  over the differential's lines as the case-* requests of
+  TestTemplateLineFiltersMatchLoki. An unpack before the template on lines that are
+  not JSON still lacks Loki's error labels: semantics/template-prefix-unpack-error-labels.
 request:
   method: GET
   path: /loki/api/v1/query_range
