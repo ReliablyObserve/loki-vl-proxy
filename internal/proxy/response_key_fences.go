@@ -153,6 +153,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
+	b.add(templateLineFiltersResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
@@ -175,6 +176,24 @@ func templateFunctionResponseKeyVersion(query string) string {
 		return ""
 	}
 	return templateFunctionResponseVersion
+}
+
+// templateLineFiltersResponseVersion fences a query whose template stages the proxy evaluates and that holds a line
+// filter with `or` alternatives (registry semantics/template-metric-internal-error): the evaluator ran only the first
+// alternative of such a filter after the split before the plan declared it, so an answer cached before counts other
+// lines. A query with a pattern filter after the split was answered 500 before and never cached.
+const templateLineFiltersResponseVersion = "@template-line-filters-v1:"
+
+// templateLineFiltersResponseKeyVersion reads the memoised parsed tree, as templateFunctionResponseKeyVersion does.
+func templateLineFiltersResponseKeyVersion(query string) string {
+	if !containsFormatKeyword(query) {
+		return ""
+	}
+	facts := queryTemplateFacts(fenceVariablesResolved(query))
+	if !facts.orLineFilter || !facts.answerChanged {
+		return ""
+	}
+	return templateLineFiltersResponseVersion
 }
 
 // jsonLineErrorLabelsResponseKeyVersion fences a log query whose | json stage now marks the lines it cannot parse

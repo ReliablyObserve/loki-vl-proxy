@@ -488,7 +488,13 @@ func routeRows(t *testing.T, root string, limit int) []routeRow {
 			continue
 		}
 		queryplan.Resolve(p)
-		rows = append(rows, routeRow{q: q, plan: p, construct: lower.Construct(p.Root), rangeDur: firstRange(p.Root)})
+		construct := lower.Construct(p.Root)
+		if _, ok := lower.DeclareTemplateStages(p); ok && lower.TemplateStagesReach(p) {
+			// The plan's own class: the handlers evaluate the template stages (lower.TemplateStagesError), so its
+			// runs, digests and VictoriaLogs calls are held apart from the routes of the root's construct.
+			construct = lower.TemplateStagesConstruct
+		}
+		rows = append(rows, routeRow{q: q, plan: p, construct: construct, rangeDur: firstRange(p.Root)})
 		if limit > 0 && len(rows) == limit {
 			break
 		}

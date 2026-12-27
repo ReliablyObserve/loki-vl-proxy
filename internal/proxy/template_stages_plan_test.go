@@ -89,7 +89,7 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 		queries = append(queries, r.query)
 	}
 	queries = append(queries, templateStagesGrid()...)
-	declared, compared := 0, 0
+	declared, compared, widened := 0, 0, 0
 	var problems []string
 	for _, raw := range queries {
 		if _, msg := logqlpkg.ValidateLogQLExpr(raw); msg != "" {
@@ -108,6 +108,9 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 				declared++
 			}
 			switch {
+			case before == nil && after != nil && widenedLineFilter(after.stages):
+				// The evaluator runs a pattern filter or the alternatives of an `or` since the plan declares them.
+				widened++
 			case (before == nil) != (after == nil):
 				problems = append(problems, fmt.Sprintf("instant=%v %q: before %v, declared %v", instant, raw, before != nil, after != nil))
 			case before != nil && (before.prefix != after.prefix || len(before.stages) != len(after.stages) ||
@@ -117,7 +120,10 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d query requests compared, %d declared", compared, declared)
+	t.Logf("%d query requests compared, %d declared, %d of them for a pattern filter or `or` alternatives", compared, declared, widened)
+	if widened == 0 {
+		t.Error("no request declares a pattern filter or `or` alternatives: the grid lost them")
+	}
 	if declared < 1000 {
 		t.Errorf("only %d declared requests: the grid lost its template shapes", declared)
 	}
@@ -209,5 +215,39 @@ func TestTemplateStagesDecisionMatchesTheHandlers(t *testing.T) {
 	}
 	if len(problems) > 0 {
 		t.Errorf("%d differences, first ones:\n%s", len(problems), strings.Join(problems[:min(len(problems), 60)], "\n"))
+	}
+}
+
+// widenedLineFilter is whether stages hold a line filter the evaluator runs only since the plan declares pattern
+// filters and `or` alternatives.
+func widenedLineFilter(stages []logqlpkg.Stage) bool {
+	return slices.ContainsFunc(stages, func(stage logqlpkg.Stage) bool {
+		s, ok := stage.(*logqlpkg.LineFilterStage)
+		return ok && (len(s.Or) > 0 || s.Op == logqlpkg.LineFilterContainsPat || s.Op == logqlpkg.LineFilterExcludePat)
+	})
+}
+
+// A query whose template stages hold a line filter with `or` alternatives gets a new response key: the evaluator ran
+// only the first alternative before. Its spellings (a keyword in upper case, a comment) read the same tree; a query the
+// change does not move keeps its key.
+//
+// conformance: semantics/template-metric-internal-error
+func TestTemplateLineFiltersFence(t *testing.T) {
+	for _, tc := range []struct {
+		q     string
+		fence bool
+	}{
+		{`sum by (a) (count_over_time({app="x"} | label_format a="{{ .b | upper }}" |= "x" or "y" [5m]))`, true},
+		{`sum by (a) (count_over_time({app="x"} | label_format a="{{ .b | upper }}" |= "x" OR "y" [5m]))`, true},
+		{`sum by (a) (count_over_time({app="x"} # c
+ | label_format a="{{ .b | upper }}" != "x" or "y" [5m]))`, true},
+		{`{app="x"} | label_format a="{{ .b | upper }}" |~ "x" or "y"`, true},
+		{`sum by (a) (count_over_time({app="x"} | label_format a="{{ .b | upper }}" |> "<_>x" [5m]))`, false},
+		{`sum by (a) (count_over_time({app="x"} |= "x" or "y" | json [5m]))`, false},
+		{`sum(count_over_time({app="x"} | label_format a="{{ .b | upper }}" |= "x" or "y" [5m]))`, false},
+	} {
+		if got := templateLineFiltersResponseKeyVersion(tc.q) != ""; got != tc.fence {
+			t.Errorf("%s: fenced %v, want %v", tc.q, got, tc.fence)
+		}
 	}
 }

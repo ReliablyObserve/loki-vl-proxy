@@ -90,7 +90,9 @@ func TestPlanDelegatesMetricStages(t *testing.T) {
 		if p == nil {
 			t.Fatalf("%s: does not parse", q)
 		}
-		_, err := Plan(p, Profile{})
+		// The lowering's own reason, before the template stages decision (Plan answers TemplateStagesError for a
+		// template stage the proxy evaluates).
+		_, err := planOp(p, Profile{})
 		var nl *NotLoweredError
 		switch {
 		case construct == "" && err != nil:

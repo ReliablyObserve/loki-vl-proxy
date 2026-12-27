@@ -77,10 +77,42 @@ func templateStagesDecision(p *queryplan.Plan, err error) error {
 	if _, ok := err.(*TemplateStagesError); ok || !asNotLowered(err, &nl) {
 		return err
 	}
+	if !holdsFormatStage(p.Root) {
+		return err
+	}
 	if d, ok := DeclareTemplateStages(p); ok && TemplateStagesReach(p) {
 		return &TemplateStagesError{Stages: d}
 	}
 	return err
+}
+
+// holdsFormatStage is whether the pipeline of root (under vector aggregations and rankings, a range aggregation's or
+// a log query's) holds a line_format or label_format stage: the declaration names none otherwise, and the check
+// allocates nothing.
+func holdsFormatStage(root queryplan.Node) bool {
+	for {
+		switch v := root.(type) {
+		case *queryplan.VectorAgg:
+			root = v.In
+		case *queryplan.Rank:
+			root = v.In
+		case *queryplan.RangeAgg:
+			if v.In == nil {
+				return false
+			}
+			root = v.In
+		case *queryplan.LogSelect:
+			return slices.ContainsFunc(v.Stages, func(s queryplan.Stage) bool {
+				switch s.(type) {
+				case *queryplan.LineFormat, *queryplan.LabelFormat:
+					return true
+				}
+				return false
+			})
+		default:
+			return false
+		}
+	}
 }
 
 // asNotLowered is errors.As for a NotLoweredError without the reflection errors.As pays.
@@ -292,20 +324,34 @@ func dropMatchersCompile(matchers []logql.DropMatcher) bool {
 	return true
 }
 
-// TemplateLineFilterRuns is whether the proxy runs a line filter stage over each line: contains, a regexp that
-// compiles and their negations. An ip() filter is not run.
+// TemplateLineFilterRuns is whether the proxy runs a line filter stage over each line, with its `or` alternatives:
+// contains, a regexp that compiles, a pattern (|>, as Loki's pattern matcher keeps a line:
+// logql.PatternLineFilterKeeps) and their negations. An ip() filter, or an alternative that is one, is not run.
 func TemplateLineFilterRuns(s *queryplan.LineFilter) bool {
-	if s.IP {
+	if s.IP || slices.ContainsFunc(s.Or, func(a logql.LineFilterAlt) bool { return a.IP }) {
 		return false
 	}
 	switch s.Op {
-	case logql.LineFilterContains, logql.LineFilterExcludes:
+	case logql.LineFilterContains, logql.LineFilterExcludes, logql.LineFilterContainsPat, logql.LineFilterExcludePat:
 		return true
 	case logql.LineFilterMatchRe, logql.LineFilterExcludeRe:
-		_, err := regexp.Compile("(?s)" + s.Value)
-		return err == nil
+		for _, v := range append([]string{s.Value}, alternativeValues(s)...) {
+			if _, err := regexp.Compile("(?s)" + v); err != nil {
+				return false
+			}
+		}
+		return true
 	}
 	return false
+}
+
+// alternativeValues are the texts of a line filter's `or` alternatives.
+func alternativeValues(s *queryplan.LineFilter) []string {
+	out := make([]string, len(s.Or))
+	for i, a := range s.Or {
+		out[i] = a.Value
+	}
+	return out
 }
 
 // TemplateParserRuns is whether the proxy runs a parser stage: json with no parameters or with expressions it reads

@@ -1263,6 +1263,9 @@ type templateFacts struct {
 	// seriesLabelFormat is labelFormatSeriesReaches of the text as it is: what the template pipeline evaluator
 	// answers when it runs the query (the native routes leave the label out of the series).
 	seriesLabelFormat bool
+	// orLineFilter is whether a line filter of the query has `or` alternatives, which the evaluator runs all of since
+	// the plan declares them (templateLineFiltersResponseVersion).
+	orLineFilter bool
 }
 
 // queryTemplateFacts is the template facts of query, computed once per memoised parse (the plan memo entry keeps
@@ -1286,6 +1289,7 @@ func queryTemplateFacts(query string) templateFacts {
 		reaches:       templateOutputReaches(e.expr, keepAll),
 		// Metric queries only: a log query's entries carry every label VictoriaLogs' format pipe writes.
 		seriesLabelFormat: labelFormatSeriesReaches(e.expr, keepAll, true),
+		orLineFilter:      exprHasOrLineFilter(e.expr),
 	}
 	e.templates.Store(f)
 	return *f
@@ -1386,6 +1390,26 @@ func logQueryTemplateRefused(lq *logqlpkg.LogQuery) bool {
 				}
 			}
 		}
+	}
+	return false
+}
+
+// exprHasOrLineFilter is whether a line filter of e has `or` alternatives.
+func exprHasOrLineFilter(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.LogQuery:
+		return slices.ContainsFunc(v.Pipeline, func(stage logqlpkg.Stage) bool {
+			s, ok := stage.(*logqlpkg.LineFilterStage)
+			return ok && len(s.Or) > 0
+		})
+	case *logqlpkg.RangeAggregation:
+		return exprHasOrLineFilter(v.Inner)
+	case *logqlpkg.VectorAggregation:
+		return exprHasOrLineFilter(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		return exprHasOrLineFilter(v.Left) || exprHasOrLineFilter(v.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && exprHasOrLineFilter(v.Inner)
 	}
 	return false
 }

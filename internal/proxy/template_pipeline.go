@@ -352,6 +352,34 @@ func readsLineForOptimizer(stage logqlpkg.Stage) bool {
 	return false
 }
 
+// templateLineFilter is a line filter stage the evaluator runs over each line (lower.TemplateLineFilterRuns), with
+// its `or` alternatives: contains, a regexp and their negations (orderedJSONLineFilter; a positive chain keeps a line
+// one alternative keeps, a negative one a line every alternative keeps), and a pattern filter, |> or !>, as Loki's
+// pattern matcher keeps a line (logql.PatternLineFilterKeeps).
+func templateLineFilter(s *logqlpkg.LineFilterStage) (func(string) bool, bool) {
+	if !lower.TemplateLineFilterRuns(s) {
+		return nil, false
+	}
+	if s.Op == logqlpkg.LineFilterContainsPat || s.Op == logqlpkg.LineFilterExcludePat {
+		patterns := make([]string, 0, 1+len(s.Or))
+		patterns = append(patterns, s.Value)
+		for _, alt := range s.Or {
+			patterns = append(patterns, alt.Value)
+		}
+		negative := s.Op == logqlpkg.LineFilterExcludePat
+		return func(line string) bool { return logqlpkg.PatternLineFilterKeeps(patterns, negative, line) }, true
+	}
+	first, err := orderedJSONLineFilter(s)
+	if err != nil {
+		return nil, false
+	}
+	if len(s.Or) == 0 {
+		return first, true
+	}
+	keeps, err := orderedMixedLineAlternatives(s, first)
+	return keeps, err == nil
+}
+
 // templateStageRuns is whether the evaluator runs stage: a line_format, a label_format, a line filter, a label filter
 // (string, ip(), number, duration or byte size comparisons, with and and or), a drop, a keep, a decolorize, or a json
 // or logfmt parser with no parameters.
@@ -557,8 +585,7 @@ func (run *templatePipelineRun) compile(stage logqlpkg.Stage) (templateStageRun,
 			out.formats = append(out.formats, templateLabelFormat{name: f.Name, tmpl: tmpl})
 		}
 	case *logqlpkg.LineFilterStage:
-		compiled, _ := compileOrderedJSONStage(stage)
-		out.filter = compiled.line
+		out.filter, _ = templateLineFilter(s)
 	case *logqlpkg.LabelFilterStage:
 		out.label, _ = compileTemplateLabelFilter(s)
 	case *logqlpkg.DropStage, *logqlpkg.KeepStage:

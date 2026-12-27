@@ -391,6 +391,9 @@ func fenceWants(query string) map[string]bool {
 	want["unpack-metric"] = metricOverUnpack(expr)
 	// A template that calls a function or reads ._line, read from the printed tree's templates.
 	want["template-functions"] = treeTemplateChanged(fenceVariablesResolved(query), expr)
+	// A log query whose line_format calls a function and whose later line filter has `or` alternatives, read from
+	// the tree: the template stages the proxy evaluates with a filter the evaluator now runs whole.
+	want["template-line-filters"] = logTemplateThenOrFilter(expr)
 	want["two-parser-metric"] = metricOverBothParsers(expr)
 	// A regexp line filter the outbound regexp guard rewrites, a pattern line filter with two captures, a selector
 	// regexp on a reserved name of such a shape, read from the tree.
@@ -902,7 +905,8 @@ func fenceFires(name, query string) bool {
 		"ordered-logfmt-evaluator": func() string {
 			return orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 		},
-		"template-functions": func() string { return templateFunctionResponseKeyVersion(query) },
+		"template-functions":    func() string { return templateFunctionResponseKeyVersion(query) },
+		"template-line-filters": func() string { return templateLineFiltersResponseKeyVersion(query) },
 	}[name]() != ""
 }
 
@@ -934,6 +938,15 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"template-functions", `{a="b"} | line_format "{{ .a }}"`, false},
 		{"template-functions", `{a="b"} | label_format x="{{ .y }}", z=y`, false},
 		{"template-functions", `{a="b"} |= "{{ default 0 .a }} _format"`, false},
+		{"template-line-filters", `{a="b"} | line_format "{{ .y | upper }}" |= "A" or "B"`, true},
+		{"template-line-filters", `{a="b"} | LINE_FORMAT "{{ .y | upper }}" |= "A" OR "B"`, true},
+		{"template-line-filters", "{a=\"b\"} | line_format \"{{ .y | upper }}\" # c \"\n |~ \"A\" Or \"B\"", true},
+		{"template-line-filters", `{a="b"} | Line_Format "{{ .y | trunc 3 }}" != "A" or "B"`, true},
+		{"template-line-filters", `sum by (x) (count_over_time({a="b"} | label_format x="{{ .y | upper }}" |= "A" or "B" [1m]))`, true},
+		{"template-line-filters", `{a="b"} | line_format "{{ .y | upper }}" |> "<_>A"`, false},
+		{"template-line-filters", `{a="b"} |= "A" or "B" | line_format "{{ .y | upper }}"`, false},
+		{"template-line-filters", `{a="b"} | json |= "A" or "B"`, false},
+		{"template-line-filters", `sum(count_over_time({a="b"} | label_format x="{{ .y | upper }}" |= "A" or "B" [1m]))`, false},
 		{"ordered-json-evaluator", `sum by(k)(count_over_time({a="b"}|json|drop __error__,__error_details__|k!=""[1m]))`, true},
 		{"ordered-json-evaluator", "SUM BY(k)(COUNT_OVER_TIME({a=\"b\"}| # parser\n JSON|DROP __error__,__error_details__|k!=\"\"[1m]))", true},
 		{"ordered-json-evaluator", `sum by(k)(rate({a="b"}|JSON[1m] offset 1h))`, true},
@@ -1541,4 +1554,27 @@ func treeTemplateChanged(query string, e logqlpkg.Expr) bool {
 		}
 	}
 	return templateOutputReaches(e, keepAll)
+}
+
+// logTemplateThenOrFilter is whether a log query's pipeline holds a line_format whose template calls a function and,
+// after it, a line filter with `or` alternatives.
+func logTemplateThenOrFilter(e logqlpkg.Expr) bool {
+	q, ok := e.(*logqlpkg.LogQuery)
+	if !ok {
+		return false
+	}
+	template := false
+	for _, stage := range q.Pipeline {
+		switch s := stage.(type) {
+		case *logqlpkg.LineFormatStage:
+			if t := logqlpkg.ParseLineTemplate(s.Template); t != nil && len(t.Funcs) > 0 {
+				template = true
+			}
+		case *logqlpkg.LineFilterStage:
+			if template && len(s.Or) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }

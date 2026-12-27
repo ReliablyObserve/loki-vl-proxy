@@ -25,6 +25,10 @@ why: |
   semantics/unwrap-conversion-error-keep-and-pattern) joined the plan corpus in #2345 as one more parser row the
   plan delegates, as "VectorAgg route unwrap pipeline"; its answers equal Loki's, and the plan's delegated count grew
   by one for this case.
+  The row `avg by (level) (first_over_time({service_name="api-gateway"} | json | label_format code="{{.status}}" |
+  unwrap duration_ms [5m]))` (semantics/average-first-by-level) joined the plan corpus with that case's fix as one
+  more parser row the plan delegates, as "VectorAgg route unwrap pipeline"; its answers equal Loki's, and the plan's
+  delegated count grew by one for this case.
   The first parser route in the plan closes this case: the route must write the handler's requests for the class
   (the existence read and the copy pipes of a stored spelling included) and hold them to Loki through the
   differential.

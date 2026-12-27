@@ -1,8 +1,12 @@
 package translate
 
-import "testing"
+import (
+	"testing"
 
-// PatternLineFilterKeeps is held to the same recorded Loki verdicts as the LogsQL text of the filter: every case of
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+)
+
+// logql.PatternLineFilterKeeps is held to the same recorded Loki verdicts as the LogsQL text of the filter: every case of
 // every grid (TestPatternLineFilterKeepsLokiLines).
 func TestPatternLineFilterKeepsMatchesLoki(t *testing.T) {
 	grids := patternGrids()
@@ -15,7 +19,7 @@ func TestPatternLineFilterKeepsMatchesLoki(t *testing.T) {
 				continue
 			}
 			checked++
-			if got := PatternLineFilterKeeps(c.patterns, c.op == "!>", c.line); got != (v == '1') {
+			if got := logql.PatternLineFilterKeeps(c.patterns, c.op == "!>", c.line); got != (v == '1') {
 				if wrong++; wrong <= 5 {
 					t.Errorf("%s: %s on %q: kept %v, Loki %c", g.name, c.query(), c.line, got, v)
 				}

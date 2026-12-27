@@ -852,7 +852,9 @@ case a pull request touches is checked through it.
   points as `lower.TemplateStagesError` when the answer reads what they write (`lower.TemplateStagesReach`), and the
   handlers read the split from it. The error unwraps to `NotLoweredError{"proxy-evaluated template stages"}` for code
   that only asks whether the plan writes the query; the metric differential counts such rows in `plan_proxy_evaluated`,
-  apart from `plan_delegated`, and `plan_routed` plus `plan_proxy_evaluated` may only rise. The declaration is held to
+  apart from `plan_delegated` (per request kind `proxy_evaluated_runs`, apart from `not_plan`), `plan_routed` plus
+  `plan_proxy_evaluated` and `plan_runs` plus `proxy_evaluated_runs` may only rise, and route parity keys the rows'
+  digests and VictoriaLogs calls under the construct "proxy-evaluated template stages". The declaration is held to
   the handlers by `TestTemplateStagesDecisionMatchesTheHandlers` (no request declared that the handlers do not
   evaluate, none evaluated whose lowering delegates it undeclared).
 

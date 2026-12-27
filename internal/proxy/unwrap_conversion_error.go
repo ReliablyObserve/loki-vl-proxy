@@ -2044,9 +2044,14 @@ func unwrapLabelFormat(stage *logqlpkg.LabelFormatStage, labels map[string]strin
 			}
 			source = m[1]
 		}
-		if v := before[source]; v != "" {
+		switch v := before[source]; {
+		case !f.Rename:
+			// A template writes its text, empty when the label it reads is missing: Loki's series names the label
+			// with an empty value (recorded: semantics/average-first-by-level).
 			labels[f.Name] = v
-		} else {
+		case v != "":
+			labels[f.Name] = v
+		default:
 			delete(labels, f.Name)
 		}
 		if f.Rename && source != f.Name {

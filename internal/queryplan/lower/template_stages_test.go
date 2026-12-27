@@ -37,6 +37,13 @@ func TestTemplateStagesDecision(t *testing.T) {
 		{q: `{app="x"} | line_format "{{ .a | upper }}"`},
 		// A stage the evaluator does not run after the split.
 		{q: `sum by (a) (count_over_time({app="x"} | label_format a="{{ .b | upper }}" |= ip("1.2.3.4") [5m]))`},
+		{q: `{app="x"} | line_format "{{ .a | upper }}" |= "A" or ip("1.2.3.4")`},
+		{q: `{app="x"} | line_format "{{ .a | upper }}" |~ "a" or "("`},
+		// Pattern filters and `or` alternatives after the split run in the evaluator.
+		{q: `{app="x"} | line_format "{{ .a | upper }}" |> "<_> A <_>" or "B<_>"`, declared: true, split: 0},
+		{q: `{app="x"} | label_format a="{{ .b | trim }}" !> "<_> <_>"`, declared: true, split: 0},
+		{q: `{app="x"} | line_format "{{ .a | upper }}" != "A" or "B"`, declared: true, split: 0},
+		{q: `sum by (a) (count_over_time({app="x"} | label_format a="{{ .b | upper }}" !~ "x" or "y" [5m]))`, declared: true, split: 0},
 		// No template.
 		{q: `sum by (a) (count_over_time({app="x"} | json [5m]))`},
 	} {
@@ -116,7 +123,7 @@ func TestTemplateStagesOverTheCorpus(t *testing.T) {
 				t.Errorf("%s: declares a stage the evaluator does not run: %s", q, stage)
 			}
 		}
-		if first := d.Pipeline[d.Split]; !StageCallsTemplateFunction(first) && !(d.Range != nil && IsLabelFormatStage(first)) {
+		if first := d.Pipeline[d.Split]; !StageCallsTemplateFunction(first) && (d.Range == nil || !IsLabelFormatStage(first)) {
 			t.Errorf("%s: splits at %s", q, first)
 		}
 	}

@@ -380,13 +380,14 @@ func TestUnpackLowering(t *testing.T) {
 	}
 	// delegated, by construct.
 	for q, construct := range map[string]string{
-		`{app="x"} | unpack`:                                              unpackLineConstruct,
-		`{app="x"} | unpack | drop a`:                                     unpackLineConstruct,
-		`{app="x"} |= "k" | unpack | a="1"`:                               unpackLineConstruct,
-		`count_over_time({app="x"} | unpack | a="1" [5m])`:                "RangeAgg LogSelect " + unpackLabelReadConstruct,
-		`count_over_time({app="x"} | unpack | a=~"1|2" [5m])`:             "RangeAgg LogSelect " + unpackLabelReadConstruct,
-		`count_over_time({app="x"} | unpack | __error__="" [5m])`:         "RangeAgg LogSelect " + unpackLabelReadConstruct,
-		`count_over_time({app="x"} | unpack | label_format b=a [5m])`:     "RangeAgg LogSelect " + unpackLabelReadConstruct,
+		`{app="x"} | unpack`:                                      unpackLineConstruct,
+		`{app="x"} | unpack | drop a`:                             unpackLineConstruct,
+		`{app="x"} |= "k" | unpack | a="1"`:                       unpackLineConstruct,
+		`count_over_time({app="x"} | unpack | a="1" [5m])`:        "RangeAgg LogSelect " + unpackLabelReadConstruct,
+		`count_over_time({app="x"} | unpack | a=~"1|2" [5m])`:     "RangeAgg LogSelect " + unpackLabelReadConstruct,
+		`count_over_time({app="x"} | unpack | __error__="" [5m])`: "RangeAgg LogSelect " + unpackLabelReadConstruct,
+		// A label_format writes a series label of the range aggregation: the proxy evaluates its template stages.
+		`count_over_time({app="x"} | unpack | label_format b=a [5m])`:     TemplateStagesConstruct,
 		`count_over_time({app="x"} | unpack |= "k" [5m])`:                 "RangeAgg LogSelect " + unpackLineReadConstruct,
 		`count_over_time({app="x"} | unpack | line_format "{{.a}}" [5m])`: "RangeAgg LogSelect " + unpackLineReadConstruct,
 		`count_over_time({app="x"} | unpack | decolorize [5m])`:           "RangeAgg LogSelect " + unpackLineReadConstruct,

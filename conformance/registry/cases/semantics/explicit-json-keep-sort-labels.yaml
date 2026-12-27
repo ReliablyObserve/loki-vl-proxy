@@ -15,6 +15,12 @@ why: |
   whose delegated answer differs from Loki's is refused (the plan coverage
   ratchet, delegated_differ_rows). Put it back with the fix:
   sort(count_over_time({service_name="api-gateway"} | json a="b.c", d="e[0]" | keep a | label_format a="{{ .b | repeat 2 }}" [5m]))
+  Measured cause (replay of the recorded rows, lowering on and off): the series
+  label comes from the native parser prefix, not from the template stage. The
+  same difference shows without a template: a `json` with expressions answers 200
+  where Loki fails the query on lines that are not JSON (JSONParserErr), rows
+  q-985e252df28b and q-457d6e8790a6 of the metric differential. The fix belongs to
+  the plan's lowering of `json` with expressions, for every query with it.
 request:
   method: GET
   path: /loki/api/v1/query_range

@@ -74,6 +74,7 @@ func metricCoverageViolations(base, head metricSection, allowGrowth bool) []stri
 			}
 			where := prof + " " + kind
 			rise(where+": plan_runs", b.PlanRuns, h.PlanRuns)
+			rise(where+": plan_runs + proxy_evaluated_runs", b.PlanRuns+b.ProxyEvaluatedRuns, h.PlanRuns+h.ProxyEvaluatedRuns)
 			rise(where+": plan_matches_loki", b.PlanMatchesLoki, h.PlanMatchesLoki)
 			if !allowGrowth {
 				fall(where+": not_plan", sum(b.NotPlan), sum(h.NotPlan))

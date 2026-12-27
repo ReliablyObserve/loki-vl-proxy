@@ -1,7 +1,6 @@
 id: semantics/template-log-internal-error
 title: Composed log templates fail on accepted pipelines
 pending: true
-evidence: needs recording
 proves:
   - loki_api_v1_query_range
 consumer: explore
@@ -9,6 +8,11 @@ why: |
   The proxy returns HTTP 500 for a log pipeline accepted by Loki.
   The discovery run at ea15cb2c records excerpts. Replay each linked shape
   against identical seeded rows before claiming equality.
+  The plan now declares these template stages (proxy-evaluated template stages):
+  a pattern line filter (|> or !>) or a line filter with `or` alternatives after a
+  function template runs in the proxy's template evaluator as Loki runs it, so the
+  log query answers 200 with Loki's lines. An ip() line filter after a template is a
+  separate open case (semantics/template-ip-line-filter-internal-error).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -26,19 +30,20 @@ compare:
   fields: [status, data.result]
   expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
 gap:
-  status: open
+  status: fixed
+  fixed_by: 'this branch (fix/template-stages-plan); the PR number once it is opened'
   impact: explore-visible
   effort: M
-  area: /loki/api/v1/query_range
+  area: 'internal/queryplan/lower template_stages.go (TemplateLineFilterRuns, TemplateStagesError), internal/proxy/template_pipeline.go templateLineFilter, internal/logql/pattern_filter.go PatternLineFilterKeeps'
   loki: HTTP 200 and the complete ordered result
-  proxy: The proxy returns HTTP 500 for a log pipeline accepted by Loki.
-  planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
+  proxy: 'HTTP 200 and the same lines, labels and order as Loki for each limit, direction and encoding'
+  planned_test: 'TestTemplateLineFiltersMatchLoki (internal/proxy)'
+  visual: none
+  visual_reason: 'the stack lines carry no field the templates read (a, b), so the pattern filters after them keep or drop every line alike; proven by the recorded Loki engine differential'
   clusters:
     - '41437fb1'
-    - 'e6715d1c'
     - '5a6a6799'
     - 'e6b084e0'
-    - '7a5b98ab'
     - '40136feb'
     - 'd63894f7'
     - '320fe25c'
