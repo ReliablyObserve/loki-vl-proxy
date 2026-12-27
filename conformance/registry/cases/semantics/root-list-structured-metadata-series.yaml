@@ -1,0 +1,44 @@
+id: semantics/root-list-structured-metadata-series
+title: a root sum, max or min over an extraction list answers one series per stream where Loki answers one per label set, when the listed labels are structured metadata
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  Condition: sum_over_time, max_over_time or min_over_time at the root over `| json a,b | unwrap a` or
+  `| logfmt a,b | unwrap a`, on a stream whose line carries no such fields but whose listed labels are structured
+  metadata (pushed as metadata, not parsed at ingest). Loki answers one series per stream and set of extracted
+  values (2 on the measured fixture); the proxy answers one per stream (1), as main does. VictoriaLogs stores
+  structured metadata and fields parsed at ingest alike, so the proxy cannot tell them apart; for the second kind
+  (JSON parsed at ingest) the one-series answer equals Loki's, and routing it the other way gave 56 series where
+  Loki and main answer 1.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="api-gateway",env="production"} | json duration_ms,status | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '10'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs the data described above; measured on a local Loki and VictoriaLogs"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Series labels and every point equal to Loki's.
+gap:
+  status: open
+  visual: differs
+  visual_reason: 'one line where Loki draws two'
+  impact: explore-visible
+  effort: L
+  area: 'internal/proxy/bare_root_chunks.go (rootListUnproven)'
+  loki: 'one series per stream and set of structured-metadata values'
+  proxy: 'one series per stream (main answers the same)'
+  planned_test: 'a recorded Loki engine answer over structured-metadata rows, once VictoriaLogs marks which fields were pushed as metadata'
+  note: 'Follow-up of #2085.'
+  clusters: []

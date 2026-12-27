@@ -1,0 +1,50 @@
+id: semantics/sum-over-time-bucket-fold-digits
+title: sum_over_time over an unwrapped label at the root answers Loki's digits, adding the samples one by one
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  Loki's sum_over_time adds the samples of a window one by one in time order and parses each value's text with a
+  correctly rounded parser. The root merge added each bucket's VictoriaLogs sum: another order of additions, and
+  VictoriaLogs' decimal parse is not correctly rounded (1.89 reads as 1.8900000000000001), so even a bucket of one
+  sample differed. The root merge now reads each sample's time and value text (json_values) and the proxy parses
+  (unit conversions too) and adds them (exact_sample_read.go). A window of whole numbers only, with totals below
+  2^53, keeps VictoriaLogs' one sum where it is large enough for the second call to pay. Samples of one series with
+  the same timestamp are a separate case (semantics/sum-over-time-same-timestamp-order); sums under an outer
+  aggregation and the other shapes that still add in VictoriaLogs are in semantics/unwrap-exact-digits-other-shapes.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="payment-service"} | logfmt currency,provider,amount | unwrap amount [5m])'
+    start: 'now-6h'
+    end: 'now'
+    step: '14'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs decimal values several to a bucket; held by the engine recording of TestSumAndListAverageMatchLokiDigits"
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum_over_time({app="payment-service"} | logfmt currency,provider,amount | unwrap amount [5m])'
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Every point equal to Loki's text.
+gap:
+  status: fixed
+  fixed_by: '#2085'
+  visual: none
+  visual_reason: 'the values differed in the last digits only; a panel draws them alike'
+  impact: api-only
+  effort: M
+  area: 'internal/proxy/exact_sample_read.go'
+  loki: 'the running float sum of the window samples in time order'
+  proxy: 'the sum of the bucket sums in time order, over VictoriaLogs'' parse of the values'
+  planned_test: 'TestSumAndListAverageMatchLokiDigits (internal/proxy: Loki engine answers as text over recorded VictoriaLogs v1.49.0 and v1.54.0 answers)'
+  note: 'Found by the bounded comparison of the A/B runtime proof; the cause was read on a local Loki and VictoriaLogs.'
+  clusters: []

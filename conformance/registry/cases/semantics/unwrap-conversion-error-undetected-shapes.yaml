@@ -24,6 +24,9 @@ why: |
     second `| line_format`): a counted row is not confirmed and the query
     answers 200. `| pattern` and a keep stage before the unwrap are confirmed
     since semantics/unwrap-conversion-error-keep-and-pattern.
+    A direct sum_over_time over a list of plain JSON or logfmt keys
+    that includes the unwrapped label is confirmed too
+    (semantics/unwrap-bare-root-sum-series).
 
   `sum(quantile_over_time(0.5, {app="payment-service"} | logfmt | unwrap tx_id [5m]))`,
   `max(quantile_over_time(...))` and

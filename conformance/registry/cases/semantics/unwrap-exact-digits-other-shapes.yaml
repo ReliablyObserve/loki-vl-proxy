@@ -1,0 +1,52 @@
+id: semantics/unwrap-exact-digits-other-shapes
+title: other unwrap shapes answer inexact last digits (VictoriaLogs decimal parse and bucket sums)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  VictoriaLogs' decimal parse is not correctly rounded and its bucket sums add in another order than Loki. Measured
+  as text against Loki over values 0.7, 1.89, 5.00, 1.755, 12.34, 0.07 (one line every 37 s, range query at a 10 s
+  step, 181 points unless said): differing points, with a pair as Loki / proxy.
+    sum_over_time, no parser (structured metadata): 59/181, 22.525 / 22.525000000000002
+    sum by (app) and sum of sum_over_time, every parser: 59/181, the same pair
+    avg_over_time, full json or logfmt, per series: 735/1468, 0.7 / 0.7000000000000001
+    avg_over_time, no parser: 34/181, 4.48125 / 4.481249999999999
+    avg_over_time with by (app), every parser: 38/181, 3.580625 / 3.5806250000000004
+    rate of an unwrapped label, no parser, and sum or sum by (app) of it with any parser: 32/181, 0.08115 / 0.08115000000000001
+    stddev_over_time, extraction list: 99/181, 4.731879086314443 / 4.731879086314442
+    stdvar_over_time, extraction list: 124/181, 22.390679687500004 / 22.3906796875
+    stddev_over_time and stdvar_over_time, no parser or by (app): 98 and 102 of 181
+  Sums of many series (sum of max, min, first or last over time) differ in the last digit too (80 to 99 of 181),
+  where the order of the outer additions can take part and is not shown to come from the parse.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'avg_over_time({app="uw"} | logfmt | unwrap amount [30s] offset 3m)'
+    start: 'now-1h'
+    end: 'now'
+    step: '10'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs the data described above; measured on a local Loki and VictoriaLogs"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Every point equal to Loki's text.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'the values differ in the last digits only; a panel draws them alike'
+  impact: api-only
+  effort: L
+  area: 'internal/proxy/unwrap_samples.go, internal/proxy/range_metric_compat.go, internal/proxy/exact_sample_read.go (the reusable read)'
+  loki: 'values parsed correctly rounded and added sample by sample'
+  proxy: 'VictoriaLogs parses and adds them per bucket'
+  planned_test: 'the same text comparison over a recorded Loki engine answer, per shape as it takes the exact read; TestListDeviationAnswersAsMain holds the extraction-list deviations as they are'
+  note: 'Follow-up of #2085.'
+  clusters: []

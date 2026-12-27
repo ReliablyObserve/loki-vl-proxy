@@ -55,13 +55,9 @@ func negativeZeroRows(end int64) []vlemu.Row {
 
 // negativeZeroOtherDifferences are the answers of the recorded set that differ from Loki for a reason other than a
 // zero's sign, the same on main (a ratchet: a new difference fails, and so does one that no longer differs):
-//   - sum_over_time without by on a range names its series without the parsed label kind that Loki keeps (seen on
-//     the stack too);
-//   - with lowering off (emulator only, not checked on a stack), max by (spelling) (first_over_time(...)) takes a window's
+//   - with lowering off, max by (spelling) (first_over_time(...)) takes a window's
 //     first sample from its start where Loki's window leaves it out (semantics/unwrap-range-last-point).
 var negativeZeroOtherDifferences = map[string]bool{
-	"lowering=true sum_over_time range series":   true,
-	"lowering=false sum_over_time range series":  true,
 	"lowering=false max of first range values":   true,
 	"lowering=false max of first instant values": true,
 }
