@@ -416,6 +416,8 @@ func BenchmarkTemplatePipeline(b *testing.B) {
 			"start": {"1767225600"}, "end": {"1767229200"}, "limit": {"1000"}}.Encode()},
 		{"logs-pattern", "/loki/api/v1/query_range?" + url.Values{"query": {`{app=~".+"} | line_format "{{ __line__ | upper }}" |> "DELETE <_> 404 <_>"`},
 			"start": {"1767225600"}, "end": {"1767229200"}, "limit": {"1000"}}.Encode()},
+		{"logs-unpack", "/loki/api/v1/query_range?" + url.Values{"query": {`{app=~".+"} | unpack | line_format "{{ __line__ | upper }}" |= "DELETE /API/ITEMS 404 2MS REQ=2"`},
+			"start": {"1767225600"}, "end": {"1767229200"}, "limit": {"1000"}}.Encode()},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
 			p, err := New(Config{BackendURL: backend.URL, LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})

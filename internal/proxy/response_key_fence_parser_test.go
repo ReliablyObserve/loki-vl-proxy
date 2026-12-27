@@ -394,6 +394,9 @@ func fenceWants(query string) map[string]bool {
 	// A log query whose line_format calls a function and whose later line filter has `or` alternatives, read from
 	// the tree: the template stages the proxy evaluates with a filter the evaluator now runs whole.
 	want["template-line-filters"] = logTemplateThenOrFilter(expr)
+	// A log query whose unpack runs before a line_format that calls a function and a later line filter, read from the
+	// tree: the evaluator now runs the unpack.
+	want["template-unpack-prefix"] = logUnpackThenTemplateFilter(expr)
 	// An unwrap after a label_format that writes one label reference, read from the tree.
 	want["unwrap-label-format-template"] = unwrapReadsLabelFormatTemplate(expr)
 	want["two-parser-metric"] = metricOverBothParsers(expr)
@@ -910,6 +913,7 @@ func fenceFires(name, query string) bool {
 		"template-functions":           func() string { return templateFunctionResponseKeyVersion(query) },
 		"template-line-filters":        func() string { return templateLineFiltersResponseKeyVersion(query) },
 		"unwrap-label-format-template": func() string { return unwrapLabelFormatTemplateResponseKeyVersion(query) },
+		"template-unpack-prefix":       func() string { return templateUnpackPrefixResponseKeyVersion(query) },
 	}[name]() != ""
 }
 
@@ -957,6 +961,13 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		// The numeric equality filter's conversion check reads no pipeline with a label_format (numericEqualityPipeline).
 		{"unwrap-label-format-template", `count_over_time({a="b"} | json | label_format code="{{.status}}" | n == 2 [5m])`, false},
 		// A label_format with one label reference and no function: the native route answers it.
+		{"template-unpack-prefix", `{a="b"} | unpack | line_format "{{ .y | upper }}" |= "A"`, true},
+		{"template-unpack-prefix", `{a="b"} | UNPACK | Line_Format "{{ .y | upper }}" != "A"`, true},
+		{"template-unpack-prefix", "{a=\"b\"} | unpack # c \"\n | label_format x=\"{{ .y | trim }}\" !> \"<_> <_>\"", true},
+		{"template-unpack-prefix", `sum by (a) (count_over_time({a="b"} | unpack | label_format a="{{ .y | trim }}" [1m]))`, true},
+		{"template-unpack-prefix", `{a="b"} | json | line_format "{{ .y | upper }}" |= "A"`, false},
+		{"template-unpack-prefix", `{a="b"} | line_format "{{ .y | upper }}" |= "A" | unpack`, false},
+		{"template-unpack-prefix", `{a="b"} | unpack | line_format "{{ .y }}" |= "A"`, false},
 		{"template-line-filters", `sum by (foo) (rate({a="b"} | label_format foo="{{ .y }}" |~ "A" or "B" [1m]))`, false},
 		{"template-line-filters", `{a="b"} | line_format "{{ .y | upper }}" |> "<_>A"`, false},
 		{"template-line-filters", `{a="b"} |= "A" or "B" | line_format "{{ .y | upper }}"`, false},
@@ -1573,6 +1584,29 @@ func treeTemplateChanged(query string, e logqlpkg.Expr) bool {
 
 // logTemplateThenOrFilter is whether a log query's pipeline holds a line_format whose template calls a function and,
 // after it, a line filter with `or` alternatives.
+func logUnpackThenTemplateFilter(e logqlpkg.Expr) bool {
+	q, ok := e.(*logqlpkg.LogQuery)
+	if !ok {
+		return false
+	}
+	unpack, template := false, false
+	for _, stage := range q.Pipeline {
+		switch s := stage.(type) {
+		case *logqlpkg.ParserStage:
+			unpack = unpack || s.Type == logqlpkg.ParserUnpack
+		case *logqlpkg.LineFormatStage:
+			if t := logqlpkg.ParseLineTemplate(s.Template); unpack && t != nil && len(t.Funcs) > 0 {
+				template = true
+			}
+		case *logqlpkg.LineFilterStage:
+			if template {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func logTemplateThenOrFilter(e logqlpkg.Expr) bool {
 	q, ok := e.(*logqlpkg.LogQuery)
 	if !ok {

@@ -1266,6 +1266,9 @@ type templateFacts struct {
 	// orLineFilter is whether a line filter of the query has `or` alternatives, which the evaluator runs all of since
 	// the plan declares them (templateLineFiltersResponseVersion).
 	orLineFilter bool
+	// unpackBeforeTemplate is whether an unpack runs before a template that calls a function, which the evaluator runs
+	// since the plan splits at it (templateUnpackPrefixResponseVersion).
+	unpackBeforeTemplate bool
 }
 
 // queryTemplateFacts is the template facts of query, computed once per memoised parse (the plan memo entry keeps
@@ -1288,8 +1291,9 @@ func queryTemplateFacts(query string) templateFacts {
 		answerChanged: templateAnswerChanged(query, e.expr),
 		reaches:       templateOutputReaches(e.expr, keepAll),
 		// Metric queries only: a log query's entries carry every label VictoriaLogs' format pipe writes.
-		seriesLabelFormat: labelFormatSeriesReaches(e.expr, keepAll, true),
-		orLineFilter:      exprHasOrLineFilter(e.expr),
+		seriesLabelFormat:    labelFormatSeriesReaches(e.expr, keepAll, true),
+		orLineFilter:         exprHasOrLineFilter(e.expr),
+		unpackBeforeTemplate: exprUnpacksBeforeTemplate(e.expr),
 	}
 	e.templates.Store(f)
 	return *f
@@ -1410,6 +1414,50 @@ func exprHasOrLineFilter(e logqlpkg.Expr) bool {
 		return exprHasOrLineFilter(v.Left) || exprHasOrLineFilter(v.Right)
 	case *logqlpkg.OpaqueMetricExpr:
 		return v.Inner != nil && exprHasOrLineFilter(v.Inner)
+	}
+	return false
+}
+
+// exprUnpacksBeforeTemplate is whether a log query of e runs an unpack before a line_format or label_format whose
+// template calls a function.
+func exprUnpacksBeforeTemplate(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.LogQuery:
+		unpack := false
+		for _, stage := range v.Pipeline {
+			switch s := stage.(type) {
+			case *logqlpkg.ParserStage:
+				unpack = unpack || s.Type == logqlpkg.ParserUnpack
+			case *logqlpkg.LineFormatStage, *logqlpkg.LabelFormatStage:
+				if unpack && stageCallsFunction(s) {
+					return true
+				}
+			}
+		}
+	case *logqlpkg.RangeAggregation:
+		return exprUnpacksBeforeTemplate(v.Inner)
+	case *logqlpkg.VectorAggregation:
+		return exprUnpacksBeforeTemplate(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		return exprUnpacksBeforeTemplate(v.Left) || exprUnpacksBeforeTemplate(v.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && exprUnpacksBeforeTemplate(v.Inner)
+	}
+	return false
+}
+
+// stageCallsFunction is whether a line_format or label_format stage's template calls a function.
+func stageCallsFunction(stage logqlpkg.Stage) bool {
+	switch s := stage.(type) {
+	case *logqlpkg.LineFormatStage:
+		t := logqlpkg.ParseLineTemplate(s.Template)
+		return t != nil && len(t.Funcs) > 0
+	case *logqlpkg.LabelFormatStage:
+		for _, f := range s.Formats {
+			if t := logqlpkg.ParseLineTemplate(f.Value); !f.Rename && t != nil && len(t.Funcs) > 0 {
+				return true
+			}
+		}
 	}
 	return false
 }

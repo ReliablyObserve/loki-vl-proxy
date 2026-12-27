@@ -155,6 +155,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(templateLineFiltersResponseKeyVersion(query))
 	b.add(unwrapLabelFormatTemplateResponseKeyVersion(query))
+	b.add(templateUnpackPrefixResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
@@ -195,6 +196,23 @@ func templateLineFiltersResponseKeyVersion(query string) string {
 		return ""
 	}
 	return templateLineFiltersResponseVersion
+}
+
+// templateUnpackPrefixResponseVersion fences a query whose unpack runs before a template that calls a function
+// (registry semantics/template-prefix-unpack-error-labels): VictoriaLogs ran that unpack before the plan split at it,
+// and the lines it failed on lacked Loki's error labels, so an answer cached before holds them in other streams.
+const templateUnpackPrefixResponseVersion = "@template-unpack-prefix-v1:"
+
+// templateUnpackPrefixResponseKeyVersion reads the memoised parsed tree, as templateFunctionResponseKeyVersion does.
+func templateUnpackPrefixResponseKeyVersion(query string) string {
+	if !containsFormatKeyword(query) {
+		return ""
+	}
+	facts := queryTemplateFacts(fenceVariablesResolved(query))
+	if !facts.unpackBeforeTemplate || !facts.answerChanged {
+		return ""
+	}
+	return templateUnpackPrefixResponseVersion
 }
 
 // unwrapLabelFormatTemplateResponseVersion fences a metric over an unwrapped label whose label_format before the unwrap

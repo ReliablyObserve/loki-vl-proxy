@@ -255,7 +255,8 @@ func readsLineForOptimizer(stage queryplan.Stage) bool {
 // TemplateSplit is where the proxy splits pipeline, -1 when it does not run it: before the first template stage that
 // calls a function, or, in a metric (metric), before an earlier label_format, whose labels the native routes leave
 // out of the series of the prefix's metric; every stage from the split must be one TemplateStageRuns accepts. A
-// metric with no template function splits before its first label_format.
+// metric with no template function splits before its first label_format. An unpack before the split moves the split
+// to it when every stage from there runs.
 func TemplateSplit(pipeline []queryplan.Stage, metric bool) int {
 	runs := func(from int) bool {
 		return from >= 0 && !slices.ContainsFunc(pipeline[from:], func(s queryplan.Stage) bool { return !TemplateStageRuns(s) })
@@ -269,7 +270,30 @@ func TemplateSplit(pipeline []queryplan.Stage, metric bool) int {
 	if !runs(split) {
 		return -1
 	}
+	// An unpack before the split runs in the proxy too: VictoriaLogs' unpack marks no line it fails on, the proxy's
+	// sets Loki's JSONParserErr labels, and a metric over such a line is Loki's pipeline error
+	// (semantics/template-prefix-unpack-error-labels).
+	if u := slices.IndexFunc(pipeline[:split], isUnpackStage); u >= 0 {
+		if runs(u) {
+			return u
+		}
+		if slices.ContainsFunc(pipeline[split:], newTemplateLineFilter) {
+			return -1
+		}
+	}
 	return split
+}
+
+func isUnpackStage(s queryplan.Stage) bool {
+	p, ok := s.(*queryplan.Parse)
+	return ok && p.Type == logql.ParserUnpack
+}
+
+// newTemplateLineFilter is a pattern filter or a filter with `or` alternatives: after an unpack the proxy cannot run
+// (a stage between it and the split does not run), they are not declared.
+func newTemplateLineFilter(s queryplan.Stage) bool {
+	f, ok := s.(*queryplan.LineFilter)
+	return ok && (len(f.Or) > 0 || f.Op == logql.LineFilterContainsPat || f.Op == logql.LineFilterExcludePat)
 }
 
 // IsLabelFormatStage is whether s is a label_format.

@@ -89,7 +89,7 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 		queries = append(queries, r.query)
 	}
 	queries = append(queries, templateStagesGrid()...)
-	declared, compared, widened, fenced := 0, 0, 0, 0
+	declared, compared, widened, fenced, movedToUnpack := 0, 0, 0, 0, 0
 	var problems []string
 	for _, raw := range queries {
 		if _, msg := logqlpkg.ValidateLogQLExpr(raw); msg != "" {
@@ -120,6 +120,14 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 			case before == nil && after != nil && widenedLineFilter(after.stages):
 				// The evaluator runs a pattern filter or the alternatives of an `or` since the plan declares them.
 				widened++
+			case before != nil && after != nil && len(after.stages) > len(before.stages) && unpackFirst(after.stages) &&
+				strings.HasPrefix(before.prefix, after.prefix):
+				// The split moved to an unpack before the template: the proxy runs the unpack, which marks the lines it
+				// fails on as Loki does (semantics/template-prefix-unpack-error-labels).
+				movedToUnpack++
+				if lower.TemplateStagesReach(resolvedPlan(q)) && templateUnpackPrefixResponseKeyVersion(q) == "" {
+					problems = append(problems, fmt.Sprintf("instant=%v %q: an unpack the evaluator now runs, not fenced", instant, raw))
+				}
 			case (before == nil) != (after == nil):
 				problems = append(problems, fmt.Sprintf("instant=%v %q: before %v, declared %v", instant, raw, before != nil, after != nil))
 			case before != nil && (before.prefix != after.prefix || len(before.stages) != len(after.stages) ||
@@ -129,7 +137,10 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d query requests compared, %d declared, %d of them for a pattern filter or `or` alternatives, %d evaluated `or` filters fenced", compared, declared, widened, fenced)
+	t.Logf("%d query requests compared, %d declared, %d of them for a pattern filter or `or` alternatives, %d evaluated `or` filters fenced, %d split at an unpack", compared, declared, widened, fenced, movedToUnpack)
+	if movedToUnpack == 0 {
+		t.Error("no request splits at an unpack before its template: the grid lost them")
+	}
 	if fenced == 0 {
 		t.Error("no request the evaluator answers holds an `or` filter: the fence check checks nothing")
 	}
@@ -237,6 +248,12 @@ func widenedLineFilter(stages []logqlpkg.Stage) bool {
 		s, ok := stage.(*logqlpkg.LineFilterStage)
 		return ok && (len(s.Or) > 0 || s.Op == logqlpkg.LineFilterContainsPat || s.Op == logqlpkg.LineFilterExcludePat)
 	})
+}
+
+// unpackFirst is whether the evaluator's stages start with an unpack.
+func unpackFirst(stages []logqlpkg.Stage) bool {
+	p, ok := stages[0].(*logqlpkg.ParserStage)
+	return ok && p.Type == logqlpkg.ParserUnpack
 }
 
 // orAlternatives is whether stages hold a line filter with `or` alternatives.

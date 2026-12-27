@@ -17,8 +17,7 @@ why: |
   after the template; a pattern filter then an `or` filter) are compared with Loki
   over the differential's lines as the case-* requests of
   TestTemplateLineFiltersMatchLoki. An unpack before the template on lines that are
-  not JSON still lacks Loki's error labels: semantics/template-prefix-unpack-error-labels
-  (cluster 320fe25c moved there).
+  not JSON (cluster 320fe25c) is semantics/template-prefix-unpack-error-labels.
   The detected_level shape (cluster 565a0356) is compared there with a stream label
   filter in its place: the engine's lines carry no level Loki writes at ingest, so
   the level filter itself waits for the stack comparison against Loki.

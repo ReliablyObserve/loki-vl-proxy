@@ -45,6 +45,17 @@ func TestTemplateStagesDecision(t *testing.T) {
 		{q: `{app="x"} | label_format a="{{ .b | trim }}" !> "<_> <_>"`, declared: true, split: 0},
 		{q: `{app="x"} | line_format "{{ .a | upper }}" != "A" or "B"`, declared: true, split: 0},
 		{q: `sum by (a) (count_over_time({app="x"} | label_format a="{{ .b | upper }}" !~ "x" or "y" [5m]))`, declared: true, split: 0},
+		// An unpack before the template runs in the proxy, which marks the lines it fails on as Loki does.
+		{q: `{app="x"} | unpack | label_format a="{{ .b | trim }}" !> "<_> <_>"`, declared: true, split: 0},
+		{q: `{app="x"} |= "x" | unpack | line_format "{{ .a | upper }}" != "A" or "B"`, declared: true, split: 1},
+		{q: `sum by (a) (count_over_time({app="x"} | unpack | label_format a="{{ .b | trim }}" |> "<_> <_>" [5m]))`, declared: true, split: 0},
+		{q: `{app="x"} | json | unpack | label_format a="{{ .b | trim }}" != "A"`, declared: true, split: 1},
+		// A stage between the unpack and the template the proxy does not run: the prefix keeps the unpack, and no
+		// pattern or `or` filter after it is declared.
+		{q: `{app="x"} | unpack |= ip("1.2.3.4") | label_format a="{{ .b | trim }}" != "A"`, declared: true, split: 2},
+		{q: `{app="x"} | unpack |= ip("1.2.3.4") | label_format a="{{ .b | trim }}" !> "<_> <_>"`},
+		{q: `{app="x"} | unpack |= ip("1.2.3.4") | label_format a="{{ .b | trim }}" != "A" or "B"`},
+		{q: `{app="x"} | json | label_format a="{{ .b | trim }}" !> "<_> <_>"`, declared: true, split: 1},
 		// No template.
 		{q: `sum by (a) (count_over_time({app="x"} | json [5m]))`},
 	} {
@@ -78,7 +89,7 @@ func TestTemplateStagesDecision(t *testing.T) {
 }
 
 // Every corpus query reads through the declaration and its readers without a panic, and the declaration only names
-// pipelines whose stages from the split each run (TemplateStageRuns), with the split on a template stage or a
+// pipelines whose stages from the split each run (TemplateStageRuns), with the split on a template stage, an unpack before one, or a
 // label_format of a metric.
 //
 // conformance: semantics/line-format-template-functions-on-victorialogs
@@ -124,7 +135,8 @@ func TestTemplateStagesOverTheCorpus(t *testing.T) {
 				t.Errorf("%s: declares a stage the evaluator does not run: %s", q, stage)
 			}
 		}
-		if first := d.Pipeline[d.Split]; !StageCallsTemplateFunction(first) && (d.Range == nil || !IsLabelFormatStage(first)) {
+		// The split is a template stage, a metric's label_format, or an unpack the proxy runs before one.
+		if first := d.Pipeline[d.Split]; !StageCallsTemplateFunction(first) && (d.Range == nil || !IsLabelFormatStage(first)) && !isUnpackStage(first) {
 			t.Errorf("%s: splits at %s", q, first)
 		}
 	}
