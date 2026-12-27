@@ -327,7 +327,7 @@ func orderedJSONEvaluatorRange(group *logqlpkg.Grouping, bare bool, ra *logqlpkg
 				return false
 			}
 		case *logqlpkg.LabelFilterStage:
-			if _, ok := orderedLabelFilterExpr(s); !ok {
+			if _, ok := lower.OrderedLabelFilterExpr(s); !ok {
 				return false
 			}
 		case *logqlpkg.LineFilterStage:

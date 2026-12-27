@@ -140,6 +140,11 @@ var routeUnwrapOps = map[logql.RangeOp]bool{
 // Route decides the route of a plan whose root is a range aggregation, or vector aggregations over one, for req.
 // A plan outside the rule keeps the lowering's own delegation when the lowering does not write it.
 func Route(p *queryplan.Plan, prof Profile, req RouteRequest) (MetricRoute, error) {
+	r, err := route(p, prof, req)
+	return r, templateStagesDecision(p, err)
+}
+
+func route(p *queryplan.Plan, prof Profile, req RouteRequest) (MetricRoute, error) {
 	prof = prof.withAliasReads(p.Root)
 	if ra, ok := p.Root.(*queryplan.RangeAgg); ok && prof.RootMerge && rootMergeRange(ra) {
 		return rootMergeRoute(ra, prof, req)
@@ -161,7 +166,7 @@ func routeStats(p *queryplan.Plan, prof Profile, req RouteRequest) (MetricRoute,
 	}
 	rng, err := routeRange(p.Root, kind)
 	if err != nil {
-		if _, lerr := Plan(p, prof); lerr != nil {
+		if _, lerr := planOp(p, prof); lerr != nil {
 			return MetricRoute{}, lerr
 		}
 		return MetricRoute{}, err
@@ -255,19 +260,24 @@ func (q *QueryRoute) Operands() []MetricRoute { return q.operands[:q.n] }
 // operands are lowered once, by the routes of their own; Plan lowers every operation the rule routes
 // (TestRouteQueryIsWhatTheLoweringLowers).
 func RouteQuery(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRoute, error) {
+	q, err := routeQuery(p, prof, req)
+	return q, templateStagesDecision(p, err)
+}
+
+func routeQuery(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRoute, error) {
 	prof = prof.withAliasReads(p.Root)
 	var out QueryRoute
 	switch p.Root.(type) {
 	case *queryplan.Rank, *queryplan.LabelReplace:
 		// The lowering's own delegation of the whole query comes first, as for the other roots.
-		if _, err := Plan(p, prof); err != nil {
+		if _, err := planOp(p, prof); err != nil {
 			return out, err
 		}
 		return routeEvaluated(p, prof, req)
 	}
 	b, ok := p.Root.(*queryplan.BinOp)
 	if !ok {
-		r, err := Route(p, prof, req)
+		r, err := route(p, prof, req)
 		out.operands[0], out.n = r, 1
 		return out, err
 	}
@@ -312,7 +322,8 @@ func RouteQuery(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRoute, 
 		// The operand is routed as the query it is: the aggregation under the plan's inputs.
 		operand := *p
 		operand.Root = n
-		r, err := Route(&operand, prof, req)
+		// The operand's own delegation names it (route, not Route: the plan's template decision is the root's).
+		r, err := route(&operand, prof, req)
 		if err != nil {
 			var nl *NotLoweredError
 			if errors.As(err, &nl) {

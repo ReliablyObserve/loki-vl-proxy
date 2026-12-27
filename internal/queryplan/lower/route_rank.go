@@ -91,7 +91,7 @@ func routeEvaluated(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRou
 	sub.Root = operand
 	// The handlers serve the operand from the translator's stats, not from the root's bucket merge (Profile RootMerge).
 	prof.RootMerge = false
-	out, err := RouteQuery(&sub, prof, req)
+	out, err := routeQuery(&sub, prof, req) // the plan's template decision is the root's (RouteQuery)
 	if err != nil {
 		var nl *NotLoweredError
 		if errors.As(err, &nl) {

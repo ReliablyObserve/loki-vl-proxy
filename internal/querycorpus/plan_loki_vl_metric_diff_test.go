@@ -238,6 +238,9 @@ type metricScope struct {
 	// (compared through the handler alone), by the plan's delegation reason.
 	routed    int
 	delegated map[string]int
+	// proxyEvaluated counts the rows whose template stages the plan declares for the proxy to evaluate
+	// (lower.TemplateStagesError): a plan route, not a delegation.
+	proxyEvaluated int
 }
 
 // metricDiffQueries are the plan-corpus metric rows: each is compared with Loki through the handler, the plan's
@@ -291,9 +294,13 @@ func metricDiffQueries(t *testing.T) metricScope {
 			sc.excluded["the query selects no line, so its fixture compares nothing"]++
 			continue
 		}
-		if native {
+		switch {
+		case native:
 			sc.routed++
-		} else {
+		case reason == lower.TemplateStagesConstruct:
+			mq.delegated = reason
+			sc.proxyEvaluated++
+		default:
 			mq.delegated = reason
 			sc.delegated[reason]++
 		}
@@ -1453,11 +1460,13 @@ type metricSection struct {
 	// Excluded counts the metric corpus rows not compared with Loki, by reason.
 	Excluded map[string]int `json:"excluded"`
 	// Compared are the rows compared with Loki; PlanRouted those the plan routes natively for at least one request
-	// of the first profile (the plan's answer is held to Loki's); PlanDelegated the others, compared through the
-	// handler alone, with the plan's delegation reasons. A row of the known-differences set
+	// of the first profile (the plan's answer is held to Loki's); PlanProxyEvaluated those whose template stages the
+	// plan declares for the proxy to evaluate (lower.TemplateStagesConstruct), compared through the handler that runs
+	// them; PlanDelegated the others, compared through the handler alone, with the plan's delegation reasons. A row of the known-differences set
 	// (loki-metric-differential-delegated-known.json) answers otherwise than Loki: an open item.
 	Compared              int            `json:"compared"`
 	PlanRouted            int            `json:"plan_routed"`
+	PlanProxyEvaluated    int            `json:"plan_proxy_evaluated"`
 	PlanDelegated         int            `json:"plan_delegated"`
 	PlanDelegatedByReason map[string]int `json:"plan_delegated_by_reason"`
 	// DelegatedDifferRows are the rows with a run the plan does not answer whose handler answer differs from Loki's.
@@ -1535,7 +1544,8 @@ func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 	sec.Excluded = scope.excluded
 	sec.Compared = len(queries)
 	sec.PlanRouted = scope.routed
-	sec.PlanDelegated = len(queries) - scope.routed
+	sec.PlanProxyEvaluated = scope.proxyEvaluated
+	sec.PlanDelegated = len(queries) - scope.routed - scope.proxyEvaluated
 	sec.PlanDelegatedByReason = scope.delegated
 	if len(stale) > 1 {
 		t.Logf("every stale answer (LVP_METRIC_DIFF_RERECORD takes the queries after the last \" of \"):\n%s", strings.Join(stale, "\n"))

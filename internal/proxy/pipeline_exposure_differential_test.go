@@ -16,6 +16,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // mainPipelineAddsLabels and mainExposureBefore are pipelineAddsLabels and
@@ -38,7 +39,7 @@ func mainPipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 			for _, f := range s.Fields {
 				x := lineExtraction{name: f.Name, path: []string{f.Expression}, logfmt: s.Type == logqlpkg.ParserLogfmt}
 				if !x.logfmt {
-					x.path = lokiJSONExpressionPath(f.Expression)
+					x.path = lower.JSONExpressionPath(f.Expression)
 				}
 				if x.path != nil {
 					exposure.extractions = append(exposure.extractions, x)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -75,8 +76,8 @@ func TestCompileOrderedJSONLabelFilterShapes(t *testing.T) {
 				return
 			}
 			got := *compiled.filter
-			// A literal regexp is the exact matcher it spells (literalRegexpMatcher): it matches the same values.
-			op, value := literalRegexpMatcher(oldCond.Op, oldCond.Value)
+			// A literal regexp is the exact matcher it spells (lower.LiteralRegexpMatcher): it matches the same values.
+			op, value := lower.LiteralRegexpMatcher(oldCond.Op, oldCond.Value)
 			if got.Field != oldCond.Field || got.Op != op || got.Value != value {
 				t.Fatalf("condition %+v, before %+v", got, oldCond)
 			}

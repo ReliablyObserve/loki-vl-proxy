@@ -20,6 +20,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -739,13 +740,13 @@ func TestLokiJSONExpressionPath(t *testing.T) {
 		`bad[x]`:           "<nil>",
 		`unterminated["a"`: "<nil>",
 	} {
-		path := lokiJSONExpressionPath(expr)
+		path := lower.JSONExpressionPath(expr)
 		got := strings.Join(path, "|")
 		if path == nil {
 			got = "<nil>"
 		}
 		if got != want {
-			t.Errorf("lokiJSONExpressionPath(%s) = %s, want %s", expr, got, want)
+			t.Errorf("lower.JSONExpressionPath(%s) = %s, want %s", expr, got, want)
 		}
 	}
 }

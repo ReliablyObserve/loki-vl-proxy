@@ -118,8 +118,15 @@ func (e *NotLoweredError) Is(target error) bool { return target == ErrNotLowered
 // construct is lowered natively once its lowering lands, and the shadow
 // harness holds it to the string translator's operators on the whole corpus
 // under every profile (internal/querycorpus TestPlanShadow); until then Plan
-// answers ErrNotLowered naming the construct.
+// answers ErrNotLowered naming the construct. A plan whose template stages the proxy evaluates answers the
+// declaration instead (TemplateStagesError, still ErrNotLowered).
 func Plan(p *queryplan.Plan, prof Profile) (physical.Op, error) {
+	op, err := planOp(p, prof)
+	return op, templateStagesDecision(p, err)
+}
+
+// planOp is Plan before the template stages decision.
+func planOp(p *queryplan.Plan, prof Profile) (physical.Op, error) {
 	if prof.spent() {
 		return nil, ErrBudgetExhausted
 	}
@@ -171,6 +178,11 @@ func logSelectText(sel *queryplan.LogSelect, prof Profile) (string, error) {
 // PlanLogText is physical.Encode(Plan(p, prof)) for a plan of a log query, written with no operator in between: the
 // text of the log query, or Plan's error. A plan that is not a log query answers NotLoweredError.
 func PlanLogText(p *queryplan.Plan, prof Profile) (string, error) {
+	text, err := planLogText(p, prof)
+	return text, templateStagesDecision(p, err)
+}
+
+func planLogText(p *queryplan.Plan, prof Profile) (string, error) {
 	if prof.spent() {
 		return "", ErrBudgetExhausted
 	}

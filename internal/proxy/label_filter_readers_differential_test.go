@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -314,7 +315,7 @@ func readLabelFilters(query string, typed bool) (labelFilterReading, bool) {
 		var errEmpty bool
 		if typed {
 			sr.Conds = labelFilterConditions(st.Expr, lineFieldExposure{})
-			label, cmp, literal, ok := unwrapComparison(st)
+			label, cmp, literal, ok := lower.UnwrapComparison(st)
 			sr.Cmp = fmt.Sprint(label, cmp, literal, ok)
 			errEmpty = isErrorEmptyFilter(st.Expr)
 		} else {
@@ -611,7 +612,7 @@ func TestLabelFilterReadersNumericLiterals(t *testing.T) {
 		if len(stages) != 1 {
 			t.Fatalf("%q: %d label filter stages", query, len(stages))
 		}
-		_, _, literal, ok := unwrapComparison(stages[0])
+		_, _, literal, ok := lower.UnwrapComparison(stages[0])
 		if !ok || literal != tc.literal {
 			t.Errorf("%q: literal %q ok=%v, want %q", tc.text, literal, ok, tc.literal)
 			continue

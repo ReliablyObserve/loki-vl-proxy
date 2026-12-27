@@ -23,6 +23,8 @@ import (
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -114,26 +116,46 @@ var templateUnwrapFuncs = map[logqlpkg.RangeOp]string{
 	logqlpkg.RangeQuantileOverTime: "quantile", logqlpkg.RangeRate: "unwrap_rate", logqlpkg.RangeRateCounter: "rate_counter",
 }
 
-// templatePipelinePlanOf is the plan of query, nil when the evaluator does not answer it: a log query (instant false),
-// or count_over_time, rate, bytes_over_time or bytes_rate of a log query, with a positive offset or none and without a
-// grouping of its own,
-// under sum, avg, min, max, count, topk, bottomk, sort or sort_desc, whose stages from the split are ones the evaluator runs
-// (templateStageRuns).
+// templatePipelinePlanOf is the plan of query, nil when the evaluator does not answer it: the query's plan declares
+// its template stages (lower.DeclareTemplateStages: where the pipeline splits and the stages the proxy runs from
+// there), and the evaluator reads the split from the declaration. An instant log query is not answered (Loki's
+// instant query error).
 func templatePipelinePlanOf(query string, instant bool) *templatePipelinePlan {
 	expr, ok := sharedLogQLExpr(query)
 	if !ok {
 		return nil
 	}
-	return templatePipelinePlanOfExpr(expr, instant)
+	return templateDeclaredPlan(expr, resolvedPlan(query), instant)
 }
 
-// templatePipelinePlanOfExpr is templatePipelinePlanOf of a parsed expression.
+// templatePipelinePlanOfExpr is templatePipelinePlanOf of a parsed expression (a binary operation's operand asked
+// alone), planned on its own.
 func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipelinePlan {
-	return templatePipelinePlanSplit(expr, instant, templatePipelineSplit)
+	p, err := queryplan.Build(expr, queryplan.Inputs{})
+	if err != nil {
+		return nil
+	}
+	return templateDeclaredPlan(expr, p, instant)
+}
+
+// templateDeclaredPlan is the evaluator's plan of expr at the split p declares (lower.DeclareTemplateStages), nil
+// when p declares no template stages. The evaluator reads expr's own tree for the aggregations and stages it runs:
+// p is built from expr, so its stages are expr's.
+func templateDeclaredPlan(expr logqlpkg.Expr, p *queryplan.Plan, instant bool) *templatePipelinePlan {
+	d, ok := lower.DeclareTemplateStages(p)
+	if !ok {
+		return nil
+	}
+	return templatePipelinePlanSplit(expr, instant, func(pipeline []logqlpkg.Stage, _ bool) int {
+		if len(pipeline) != len(d.Pipeline) {
+			return -1
+		}
+		return d.Split
+	})
 }
 
 // templatePipelinePlanSplit is templatePipelinePlanOfExpr with the stage the evaluator runs the pipeline from chosen
-// by splitOf (templatePipelineSplit's signature: the pipeline, whether it is a metric's; -1 for none).
+// by splitOf (lower.TemplateSplit's signature: the pipeline, whether it is a metric's; -1 for none).
 func templatePipelinePlanSplit(expr logqlpkg.Expr, instant bool, splitOf func([]logqlpkg.Stage, bool) int) *templatePipelinePlan {
 	plan := &templatePipelinePlan{expr: expr}
 	for {
@@ -227,26 +249,6 @@ func templateUnwrapPlan(plan *templatePipelinePlan, v *logqlpkg.RangeAggregation
 		plan.post = append(plan.post, f)
 	}
 	return &logqlpkg.LogQuery{Selector: inner.Selector, Pipeline: inner.Pipeline[:u]}
-}
-
-// templatePipelineSplit is where the evaluator splits pipeline, -1 when it does not run it: before the first template
-// stage that calls a function, or, in a metric (metric), before an earlier label_format, whose labels the native
-// routes leave out of the series of the prefix's metric (labelFormatSeriesReaches); every stage from the split must be
-// one the evaluator runs. A metric with no template function splits before its first label_format.
-func templatePipelineSplit(pipeline []logqlpkg.Stage, metric bool) int {
-	runs := func(from int) bool {
-		return from >= 0 && !slices.ContainsFunc(pipeline[from:], func(s logqlpkg.Stage) bool { return !templateStageRuns(s) })
-	}
-	split := slices.IndexFunc(pipeline, stageCallsTemplateFunction)
-	if metric {
-		if first := slices.IndexFunc(pipeline, isLabelFormatStage); first >= 0 && (split < 0 || first < split) && runs(first) {
-			return first
-		}
-	}
-	if !runs(split) {
-		return -1
-	}
-	return split
 }
 
 func isLabelFormatStage(s logqlpkg.Stage) bool {
@@ -350,22 +352,6 @@ func readsLineForOptimizer(stage logqlpkg.Stage) bool {
 	return false
 }
 
-// stageCallsTemplateFunction is whether stage is a line_format or label_format whose template calls a function.
-func stageCallsTemplateFunction(stage logqlpkg.Stage) bool {
-	switch s := stage.(type) {
-	case *logqlpkg.LineFormatStage:
-		t := logqlpkg.ParseLineTemplate(s.Template)
-		return t != nil && len(t.Funcs) > 0
-	case *logqlpkg.LabelFormatStage:
-		for _, f := range s.Formats {
-			if t := logqlpkg.ParseLineTemplate(f.Value); !f.Rename && t != nil && len(t.Funcs) > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // templateStageRuns is whether the evaluator runs stage: a line_format, a label_format, a line filter, a label filter
 // (string, ip(), number, duration or byte size comparisons, with and and or), a drop, a keep, a decolorize, or a json
 // or logfmt parser with no parameters.
@@ -386,7 +372,7 @@ func templateStageRuns(stage logqlpkg.Stage) bool {
 }
 
 // templateParserRuns is whether the evaluator runs a parser stage: json with no parameters or with expressions it
-// reads (lokiJSONExpressionPath), logfmt with or without keys and flags, a regexp, a pattern or an unpack.
+// reads (lower.JSONExpressionPath), logfmt with or without keys and flags, a regexp, a pattern or an unpack.
 func templateParserRuns(s *logqlpkg.ParserStage) bool {
 	switch s.Type {
 	case logqlpkg.ParserRegexp, logqlpkg.ParserPattern:
@@ -396,7 +382,7 @@ func templateParserRuns(s *logqlpkg.ParserStage) bool {
 	case logqlpkg.ParserJSON:
 		// Param holds the expressions' text when the stage lists some.
 		return (s.Param == "" || len(s.Fields) > 0) && !s.Strict && !s.KeepEmpty &&
-			!slices.ContainsFunc(s.Fields, func(f logqlpkg.ExtractionField) bool { return len(lokiJSONExpressionPath(f.Expression)) == 0 })
+			!slices.ContainsFunc(s.Fields, func(f logqlpkg.ExtractionField) bool { return len(lower.JSONExpressionPath(f.Expression)) == 0 })
 	case logqlpkg.ParserLogfmt:
 		return s.Param == "" || len(s.Fields) > 0 || s.Strict || s.KeepEmpty
 	}
@@ -432,11 +418,11 @@ func compileTemplateLabelFilterExpr(expr *logqlpkg.LabelFilterExpr) (templateLab
 		return f, lok && rok && (f.and || f.or)
 	}
 	leaf := &logqlpkg.LabelFilterStage{Raw: expr.Leaf, Expr: expr}
-	if e, ok := orderedLabelFilterExpr(leaf); ok {
+	if e, ok := lower.OrderedLabelFilterExpr(leaf); ok {
 		condition, valid := compileOrderedJSONLabelFilter(leaf)
 		return templateLabelFilter{match: &condition, ip: e.Kind == logqlpkg.LabelFilterValueIP}, valid
 	}
-	_, _, literal, ok := unwrapComparison(leaf)
+	_, _, literal, ok := lower.UnwrapComparison(leaf)
 	if !ok {
 		return templateLabelFilter{}, false
 	}
@@ -817,7 +803,7 @@ func templateExpressionParse(stage *logqlpkg.ParserStage, line string, labels ma
 	if stage.Type == logqlpkg.ParserJSON {
 		paths := make([][]string, len(stage.Fields))
 		for i, f := range stage.Fields {
-			paths[i] = lokiJSONExpressionPath(f.Expression)
+			paths[i] = lower.JSONExpressionPath(f.Expression)
 		}
 		if err := jsonExpressionLineError(line, paths); err != nil {
 			labels[errorLabel] = "JSONParserErr"
