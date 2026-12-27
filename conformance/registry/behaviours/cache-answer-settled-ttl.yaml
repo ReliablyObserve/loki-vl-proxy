@@ -24,6 +24,11 @@ victorialogs: |
   read the retention, so the operator keeps the settled TTL at or below it.
 
 proxy: |
+  Concurrent storage misses that observed the same empty tenant memo can
+  share a fresh generation installed by another local miss. Never extend
+  the lifetime of a lost generation or recover it from an older replica.
+  A delete remains authoritative. This local observation is not serialized.
+
   -cache-answer-settled-ttl-<class> (env CACHE_ANSWER_SETTLED_TTL_<CLASS>, the
   flag wins) sets the TTL of the settled answers of one of the eleven Loki
   answer classes. A request is settled when its window ended more than the

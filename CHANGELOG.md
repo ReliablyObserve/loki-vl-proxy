@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Concurrent first and last queries for a cold tenant can now share one verified read when both miss the tenant cache generation.
+
 - First and last JSON metrics can verify a complete tied group from a configured writer position in the message without an archive.
 - Direct JSON first and last range queries use the selected Loki profile's last evaluation step. Concurrent archive checks for the same field share a bounded read on one replica.
 - Instant `first_over_time` and `last_over_time` grouped by labels return stats groups in label order before applying a partial response limit.

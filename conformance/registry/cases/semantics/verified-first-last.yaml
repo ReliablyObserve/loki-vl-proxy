@@ -7,6 +7,14 @@ proves:
   - loki_api_v1_query
 consumer: explore
 why: |
+  TestLogOrderMetricCalendarHTTP replays 828 Loki 3.7.10 requests from
+  internal/proxy/testdata/log_order_metric_calendar_http.json with both
+  lowering modes. Check cold and warm ordered results for a month of tied
+  JSON samples, including UTF-8 groups, absent labels, offsets above 2^53,
+  shifted grids, open window starts and long-window row admission.
+  TestLogOrderMetricReuseScopes checks isolation across selectors, times,
+  range widths and endpoint types up to 365 days back. It checks refusal
+  to claim order for multiple timestamps, not parity of the fallback.
   TestLogOrderMetricPositionHTTP replays both grid profiles from
   internal/proxy/testdata/log_order_metric_position_http.json without an
   archive. TestLogOrderMetricPositionPair checks distinct endpoints,
@@ -52,6 +60,6 @@ gap:
   area: internal/proxy/log_order_metric.go
   loki: Ordered values follow the source publication.
   proxy: Multiple timestamps and missing source evidence use the existing evaluator.
-  planned_test: TestLogOrderMetricAbsentWindow, TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
+  planned_test: TestLogOrderMetricCalendarHTTP, TestLogOrderMetricReuseScopes, TestLogOrderMetricAbsentWindow, TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
   note: The archive is optional and cannot be inferred from equal timestamps.
   clusters: []

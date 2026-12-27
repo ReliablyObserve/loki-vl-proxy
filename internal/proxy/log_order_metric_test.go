@@ -329,3 +329,65 @@ func TestLogOrderMetricAbsentWindow(t *testing.T) {
 		check("last", tenant, "", 1, false)
 	}
 }
+
+// Exercise only the decision to use a verified metric. A declined request
+// must continue to ordinary evaluation, whose answer needs its own oracle.
+//
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricReuseScopes(t *testing.T) {
+	var reads atomic.Int32
+	var page atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.FormValue("query"), " | stats count() as rows") {
+			_, _ = fmt.Fprintf(w, `{"rows":"%d"}`, strings.Count(page.Load().(string), "\n"))
+			return
+		}
+		reads.Add(1)
+		_, _ = io.WriteString(w, page.Load().(string))
+	}))
+	defer srv.Close()
+	p := newGuardTestProxy(t, Config{BackendURL: srv.URL, IndexStore: openTestIndexCache(t, filepath.Join(t.TempDir(), "index")), LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 5, EmitStructuredMetadata: true})
+	now := time.Now().UTC().Truncate(time.Minute)
+	row := func(at time.Time, msg string) string {
+		return strings.Replace(orderFixture("fixed", msg), "2026-12-24T05:30:00.000000001Z", at.Format(time.RFC3339Nano), 1)
+	}
+	for _, age := range []int{365, 90, 30, 7, 2} {
+		end := now.AddDate(0, 0, -age)
+		at := end.Add(-time.Second)
+		missing := row(at, `{"ms":8,"other":3}`) + row(at, `{"ms":2,"other":9}`)
+		positioned := row(at, `{"ms":2,"seq":12}`) + row(at, `{"ms":8,"seq":3}`)
+		check := func(expr string, ts time.Time, instant bool, delta int32, expected string) {
+			t.Helper()
+			params := url.Values{"query": {expr}}
+			if instant {
+				params.Set("time", fmt.Sprint(ts.Unix()))
+			} else {
+				params.Set("start", fmt.Sprint(ts.Add(-time.Minute).Unix()))
+				params.Set("end", fmt.Sprint(ts.Unix()))
+				params.Set("step", "60")
+			}
+			r := httptest.NewRequest(http.MethodGet, "/?"+params.Encode(), nil)
+			w := httptest.NewRecorder()
+			before := reads.Load()
+			ok := p.serveOrderMetric(w, r, expr, instant)
+			if reads.Load()-before != delta || ok != (expected != "") || ok && (w.Code != 200 || !strings.Contains(w.Body.String(), expected)) {
+				t.Fatalf("age=%d instant=%v %s reads=%d served=%v body=%s", age, instant, expr, reads.Load()-before, ok, w.Body.String())
+			}
+		}
+		first := tiedMetricRequest("first").FormValue("query")
+		last := tiedMetricRequest("last").FormValue("query")
+		page.Store(missing)
+		check(first, end, true, 1, "")
+		check(strings.Replace(last, "(app)", "(other)", 1), end, true, 0, "")
+		check(last, end, false, 1, "")
+		check(first, end, false, 0, "")
+		page.Store(positioned)
+		check(last, end.Add(time.Minute), true, 1, `,"2"]`)
+		check(strings.Replace(first, "[5m]", "[1h]", 1), end, true, 1, `,"8"]`)
+		check(strings.Replace(first, "| json", `|= "ms" | json`, 1), end, true, 1, `,"8"]`)
+		page.Store(missing + row(at.Add(-time.Hour), `{"ms":42,"seq":4}`))
+		for _, q := range []string{first, last} {
+			check(strings.Replace(q, "[5m]", "[7d]", 1), end, true, 1, "")
+		}
+	}
+}

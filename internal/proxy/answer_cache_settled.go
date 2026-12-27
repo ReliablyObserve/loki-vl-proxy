@@ -412,6 +412,9 @@ type answerEpochs struct {
 type answerEpoch struct {
 	gen, deleted int64
 	readAt       int64
+	// Process-local only. A generation recovered from storage must never
+	// serve as the replacement for a lost entry.
+	fromMiss bool
 }
 
 // newerThan reports whether e is a later epoch than o: a later delete, or the
@@ -473,8 +476,19 @@ func (e *answerEpochs) epoch(org string) answerEpoch {
 		return cur
 	}
 	stored, found := e.stored(org)
+	return e.finishEpochRead(org, now, cur.gen, stored, found)
+}
+
+func (e *answerEpochs) finishEpochRead(org string, now, observedGen int64, stored answerEpoch, found bool) answerEpoch {
 	e.mu.Lock()
-	cur = e.m[org] // a delete may have moved it meanwhile
+	cur := e.m[org] // a delete may have moved it meanwhile
+	// Two cold readers can both miss storage before either publishes.
+	// Reuse only a generation installed during this lookup, never the
+	// expired generation we saw on entry. A newer stored delete still wins.
+	if !found && cur.fromMiss && cur.gen != observedGen && cache.Now().UnixNano()-cur.readAt < int64(answerSettledEpochRecheck) {
+		e.mu.Unlock()
+		return cur
+	}
 	next := cur
 	switch {
 	case !found:
@@ -486,6 +500,7 @@ func (e *answerEpochs) epoch(org string) answerEpoch {
 		next = stored
 	}
 	next.readAt = now
+	next.fromMiss = !found
 	if len(e.m) >= answerSettledEpochMemoMax {
 		for tenant, known := range e.m {
 			if known.deleted == 0 {

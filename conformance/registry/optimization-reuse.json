@@ -1135,7 +1135,7 @@
         "test": "TestLogOrderMessagePosition"
       },
       {
-        "family": "first and last metric projections without JSON positions",
+        "family": "first and last projections without JSON positions, scoped to selector, filter, endpoint and window",
         "callers": [
           "log_order_metric.go#positionsAbsent"
         ],

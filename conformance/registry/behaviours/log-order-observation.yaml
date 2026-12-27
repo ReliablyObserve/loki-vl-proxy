@@ -103,6 +103,10 @@ proxy: |
   across projections of the same historical window for at most one second
   in local memory. Reject mixed, invalid and truncated input. A tenant delete
   or expiry forces verification again. This observation never orders samples.
+  Reuse across first and last with different projections of the same window.
+  Changing the endpoint, filter, evaluation time or lookback must not suppress
+  a fresh check. Exercise cold and cached HTTP answers under both alignment
+  and lowering settings. Require the admission count for long reads.
 
   Store only confirmed forward positions in the tiered index. Bind them to
   the tenant, authorization, source profile and current ordered row digests.

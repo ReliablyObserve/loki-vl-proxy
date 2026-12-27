@@ -822,3 +822,33 @@ func TestAnswerCacheSettledTTLDrilldownChartLooksUpTheFencedKey(t *testing.T) {
 		t.Fatalf("settled answer counts %v, want one miss_settled and one hit", got)
 	}
 }
+
+// conformance: cache-answer-settled-ttl, log-order-observation
+func TestAnswerCacheOverlappingEpochMiss(t *testing.T) {
+	c := cache.New(time.Minute, 100)
+	defer c.Close()
+	e := newAnswerEpochs(c)
+	// Two lookups have already observed the same empty memo and storage.
+	now := cache.Now().UnixNano()
+	first := e.finishEpochRead("a", now, 0, answerEpoch{}, false)
+	if other := e.finishEpochRead("a", now+1, 0, answerEpoch{}, false); other.gen != first.gen {
+		t.Fatalf("concurrent misses split the generation: %v vs %v", first, other)
+	}
+	// A later loss must rotate even if the earlier generation was local.
+	lost := e.finishEpochRead("a", now+2, first.gen, answerEpoch{}, false)
+	if lost.gen <= first.gen {
+		t.Fatal("reused lost epoch")
+	}
+	// Another reader may have recovered an older replica's entry while
+	// this request found storage empty. That entry cannot prove freshness.
+	remote := e.finishEpochRead("b", now, 0, answerEpoch{gen: 1}, true)
+	if replacement := e.finishEpochRead("b", now+1, 0, answerEpoch{}, false); replacement.gen <= remote.gen {
+		t.Fatal("revived a lost stored generation")
+	}
+	e.bump("a")
+	deleted := e.epoch("a")
+	after := e.finishEpochRead("a", now, lost.gen, answerEpoch{}, false)
+	if deleted.deleted == 0 || after.deleted != deleted.deleted || after.gen < deleted.gen {
+		t.Fatalf("miss crossed deletion: %v vs %v", deleted, after)
+	}
+}

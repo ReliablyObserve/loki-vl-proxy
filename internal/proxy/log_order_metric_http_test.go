@@ -163,7 +163,49 @@ func TestLogOrderMetricInstantBuckets(t *testing.T) {
 //
 // conformance: semantics/verified-first-last, log-order-observation
 func TestLogOrderMetricPositionHTTP(t *testing.T) {
-	raw, err := os.ReadFile("testdata/log_order_metric_position_http.json")
+	stamp := time.Unix(1798376785, 1).UTC()
+	var lines []string
+	for i, v := range []int{41, 64, 87, 13, 36} {
+		msg := fmt.Sprintf(`{"ms":%d,"bucket":%d,"seq":"%d"}`, v, i%3, 10000000000000001+7*i)
+		lines = append(lines, fmt.Sprintf(`{"_time":"%s","_stream":"{app=\"tie1\"}","_stream_id":"stream-1","_msg":%q,"key":"fixed"}`, stamp.Format(time.RFC3339Nano), msg))
+	}
+	slices.Reverse(lines)
+	replayPositionHTTP(t, "log_order_metric_position_http.json", 80, 6, []positionBatch{{stamp, lines}})
+}
+
+type positionBatch struct {
+	at    time.Time
+	lines []string
+}
+
+// Loki 3.7.10, one publication over a month. Each selected window
+// contains at most one timestamp. The selector stays constant across days.
+// The paired instant points include the first nanosecond after the open
+// lower bound. Replay each VL group in reverse, including UTF-8 labels.
+//
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricCalendarHTTP(t *testing.T) {
+	var batches []positionBatch
+	for _, spec := range [][2]int{{30, 5}, {14, 13}, {7, 2}, {5, 12}, {2, 30}, {1, 64}} {
+		age, n := spec[0], spec[1]
+		at := time.Unix(1798329600-int64(age)*86400, 1).UTC()
+		batch := positionBatch{at: at}
+		for j := n - 1; j >= 0; j-- {
+			seq := fmt.Sprint(j)
+			if age%2 != 0 {
+				seq = fmt.Sprintf(`"%d"`, int64(1)<<53+int64(age*100+j))
+			}
+			msg := fmt.Sprintf(`{"ms":%d,"bucket":"%s","zone":"%s","seq":%s}`, (41+23*j+age)%97, []string{"a", "b", "c"}[j%3], []string{"東京", "Łódź"}[j%2], seq)
+			batch.lines = append(batch.lines, fmt.Sprintf(`{"_time":"%s","_stream":"{app=\"calendar\"}","_stream_id":"stream-1","_msg":%q,"key":"fixed"}`, at.Format(time.RFC3339Nano), msg))
+		}
+		batches = append(batches, batch)
+	}
+	replayPositionHTTP(t, "log_order_metric_calendar_http.json", 828, 65, batches)
+}
+
+func replayPositionHTTP(t *testing.T, file string, count, limit int, batches []positionBatch) {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,20 +215,14 @@ func TestLogOrderMetricPositionHTTP(t *testing.T) {
 		Status  int
 		Result  []any
 	}
-	if err = json.Unmarshal(raw, &cases); err != nil || len(cases) != 80 {
+	if err = json.Unmarshal(raw, &cases); err != nil || len(cases) != count {
 		t.Fatalf("position cases %d: %v", len(cases), err)
 	}
-	stamp := time.Unix(1798376785, 1).UTC()
-	var lines []string
-	for i, v := range []int{41, 64, 87, 13, 36} {
-		msg := fmt.Sprintf(`{"ms":%d,"bucket":%d,"seq":"%d"}`, v, i%3, 10000000000000001+7*i)
-		lines = append(lines, fmt.Sprintf(`{"_time":"%s","_stream":"{app=\"tie1\"}","_stream_id":"stream-1","_msg":%q,"key":"fixed"}`, stamp.Format(time.RFC3339Nano), msg))
-	}
-	slices.Reverse(lines)
 	var reads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reads.Add(1)
-		if r.URL.Path != "/select/logsql/query" || r.FormValue("limit") != "6" {
+		estimate := strings.HasSuffix(r.FormValue("query"), " | stats count() as rows")
+		if r.URL.Path != "/select/logsql/query" || !estimate && r.FormValue("limit") != fmt.Sprint(limit) {
 			t.Errorf("unexpected %s limit %s", r.URL.Path, r.FormValue("limit"))
 		}
 		start, e1 := time.Parse(time.RFC3339Nano, r.FormValue("start"))
@@ -194,14 +230,23 @@ func TestLogOrderMetricPositionHTTP(t *testing.T) {
 		if e1 != nil || e2 != nil {
 			t.Errorf("bounds %v %v", e1, e2)
 		}
-		if !stamp.Before(start) && stamp.Before(end) {
-			_, _ = fmt.Fprintln(w, strings.Join(lines, "\n"))
+		rows := 0
+		for _, batch := range batches {
+			if !batch.at.Before(start) && batch.at.Before(end) {
+				rows += len(batch.lines)
+				if !estimate {
+					_, _ = fmt.Fprintln(w, strings.Join(batch.lines, "\n"))
+				}
+			}
+		}
+		if estimate {
+			_, _ = fmt.Fprintf(w, `{"rows":"%d"}`, rows)
 		}
 	}))
 	defer server.Close()
 	for _, aligned := range []bool{false, true} {
 		for _, off := range []bool{false, true} {
-			p := newGuardTestProxy(t, Config{BackendURL: server.URL, StreamFields: []string{"app"}, EmitStructuredMetadata: true, DisableQueryPlanLowering: off, AlignQueriesWithStep: aligned, LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 6})
+			p := newGuardTestProxy(t, Config{BackendURL: server.URL, StreamFields: []string{"app"}, EmitStructuredMetadata: true, DisableQueryPlanLowering: off, AlignQueriesWithStep: aligned, LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: limit, CompatCache: cache.New(time.Minute, 128)})
 			p.backendHeavyQueryMinRange = 24 * time.Hour
 			mux := http.NewServeMux()
 			p.RegisterProxyRoutes(mux)
@@ -209,15 +254,24 @@ func TestLogOrderMetricPositionHTTP(t *testing.T) {
 				if tc.Aligned != aligned {
 					continue
 				}
-				r := httptest.NewRequest(http.MethodGet, tc.Path, nil)
-				r.Header.Set("X-Scope-OrgID", "1")
-				r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
-				w := httptest.NewRecorder()
-				before := reads.Load()
-				mux.ServeHTTP(w, r)
-				var got struct{ Data struct{ Result []any } }
-				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != tc.Status || !reflect.DeepEqual(got.Data.Result, tc.Result) || reads.Load() != before+1 {
-					t.Fatalf("aligned=%t off=%t %s: %d %v want %v reads %d", aligned, off, tc.Path, w.Code, got.Data.Result, tc.Result, reads.Load()-before)
+				for _, warm := range []bool{false, true} {
+					r := httptest.NewRequest(http.MethodGet, tc.Path, nil)
+					r.Header.Set("X-Scope-OrgID", "1")
+					r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+					w := httptest.NewRecorder()
+					before := reads.Load()
+					mux.ServeHTTP(w, r)
+					var got struct{ Data struct{ Result []any } }
+					wantReads := int32(1)
+					if q := r.FormValue("query"); strings.Contains(q, "[24h]") || strings.Contains(q, "[7d]") {
+						wantReads++
+					}
+					if warm {
+						wantReads = 0
+					}
+					if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != tc.Status || !reflect.DeepEqual(got.Data.Result, tc.Result) || reads.Load() != before+wantReads {
+						t.Fatalf("warm=%t aligned=%t off=%t %s: %d %v want %v reads %d", warm, aligned, off, tc.Path, w.Code, got.Data.Result, tc.Result, reads.Load()-before)
+					}
 				}
 			}
 		}
