@@ -74,8 +74,6 @@ gap:
   status: fixed
   fixed_by: "#PENDING-PR-NUMBER"
   impact: explore-visible
-  visual: none
-  visual_reason: 'series labels of a metric query; the API answer is compared series by series, the panel legend follows it'
   effort: L
   area: 'internal/proxy/logfmt_identity_without.go (identityWithoutWitnessed), internal/proxy/logfmt_identity_line_stream.go, internal/proxy/logfmt_identity_lines.go, internal/proxy/logfmt_identity_leaf_fold.go, internal/proxy/logfmt_identity_fold_hours.go, internal/proxy/label_order_key.go; internal/queryplan/lower/logfmt_identity_screen.go (LogfmtKeyWitness)'
   loki: 'groups by every operand label but the excluded ones, the parsed keys included (payment-service 6h: 131,586 series)'
