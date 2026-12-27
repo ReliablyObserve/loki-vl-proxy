@@ -42,12 +42,10 @@ gap:
   fixed_by: '#2494'
   impact: explore-visible
   effort: M
-  area: 'internal/queryplan/lower template_stages.go (TemplateLineFilterRuns, TemplateStagesError), internal/proxy/template_pipeline.go templateLineFilter, internal/logql/pattern_filter.go PatternLineFilterKeeps'
+  area: 'internal/queryplan/lower/template_stages.go (TemplateLineFilterRuns, TemplateStagesError), internal/queryplan/lower/template_reach.go and internal/queryplan/lower/template_stages_labels.go (what the template stages reach), internal/proxy/template_pipeline.go templateLineFilter, internal/logql/pattern_filter.go PatternLineFilterKeeps'
   loki: HTTP 200 and the complete ordered result
   proxy: 'HTTP 200 and the same series and values as Loki on every request kind and VictoriaLogs version'
   planned_test: 'TestTemplateStageCasesMatchLoki, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus); TestTemplateLineFiltersMatchLoki (internal/proxy)'
-  visual: none
-  visual_reason: 'the stack lines carry no field the templates read (a, b), so the pattern filters after them keep or drop every line alike; proven by the recorded Loki and VictoriaLogs differentials'
   clusters:
     - '045fc096'
     - 'ae292732'
@@ -59,3 +57,10 @@ gap:
     - 'e3fe89b3'
     - 'd82b86f6'
     - '9ef723c5'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

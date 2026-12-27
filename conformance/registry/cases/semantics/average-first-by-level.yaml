@@ -40,3 +40,10 @@ gap:
   visual_reason: 'proven by the recorded Loki and VictoriaLogs metric differential on the discovery rows; the panel needs rows without the status field under the same level, which the stack data may not hold'
   clusters:
     - 'a27408af'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

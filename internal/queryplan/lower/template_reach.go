@@ -55,7 +55,7 @@ func templateOutputReaches(n queryplan.Node, kept labelKept) bool {
 	case *queryplan.Rank:
 		return templateOutputReaches(v.In, kept) // a ranking keeps every label of the series it keeps
 	case *queryplan.BinOp:
-		join := !scalarNode(v.L, 0) && !scalarNode(v.R, 0)
+		join := !scalarNode(v.L) && !scalarNode(v.R)
 		return operandTemplateReaches(v.L, kept, join, v.Match) || operandTemplateReaches(v.R, kept, join, v.Match)
 	case *queryplan.LabelReplace:
 		return templateOutputReaches(v.In, kept)
@@ -98,15 +98,13 @@ func matchedLabels(kept labelKept, vm *queryplan.Matching) labelKept {
 }
 
 // scalarNode is whether n folds to a number (no vector(n) in it): a literal, or arithmetic of literals.
-func scalarNode(n queryplan.Node, depth int) bool {
-	_, isVector, ok := constantNode(n, depth)
+func scalarNode(n queryplan.Node) bool {
+	_, isVector, ok := constantNode(n)
 	return ok && !isVector
 }
 
-func constantNode(n queryplan.Node, depth int) (value float64, isVector, ok bool) {
-	if depth >= 64 {
-		return 0, false, false
-	}
+// Its recursion is as deep as the plan, which Build bounds.
+func constantNode(n queryplan.Node) (value float64, isVector, ok bool) {
 	switch v := n.(type) {
 	case *queryplan.Scalar:
 		return v.V, false, true
@@ -116,8 +114,8 @@ func constantNode(n queryplan.Node, depth int) (value float64, isVector, ok bool
 		if v.Match != nil || v.Op == "and" || v.Op == "or" || v.Op == "unless" {
 			return 0, false, false
 		}
-		_, lv, lok := constantNode(v.L, depth+1)
-		_, rv, rok := constantNode(v.R, depth+1)
+		_, lv, lok := constantNode(v.L)
+		_, rv, rok := constantNode(v.R)
 		if !lok || !rok || (lv || rv) && comparisonOp(v.Op) {
 			return 0, false, false
 		}
@@ -177,7 +175,7 @@ func labelFormatSeriesReaches(n queryplan.Node, kept labelKept, identity bool) b
 		return labelFormatSeriesReaches(v.In, kept, identity)
 	case *queryplan.BinOp:
 		read := kept
-		if !scalarNode(v.L, 0) && !scalarNode(v.R, 0) {
+		if !scalarNode(v.L) && !scalarNode(v.R) {
 			read = matchedLabels(kept, v.Match)
 		}
 		return labelFormatSeriesReaches(v.L, read, true) && templateOperandRuns(v.L) ||

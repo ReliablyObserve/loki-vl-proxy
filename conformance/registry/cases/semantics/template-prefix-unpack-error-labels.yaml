@@ -48,11 +48,16 @@ gap:
   fixed_by: '#2494'
   impact: explore-visible
   effort: M
-  area: 'internal/queryplan/lower template_stages.go (TemplateSplit)'
+  area: 'internal/queryplan/lower/template_stages.go (TemplateSplit), internal/proxy/template_pipeline.go (the unpack stage the proxy runs)'
   loki: 'lines that are not a JSON object carry __error__="JSONParserErr" and __error_details__; a metric over them is HTTP 400'
   proxy: 'the same labels on the same lines, and the same HTTP 400 body for a metric'
   planned_test: 'TestTemplateLineFiltersMatchLoki (internal/proxy)'
-  visual: none
-  visual_reason: 'proven by the recorded Loki engine differential over lines that are not JSON; the stack shape is in the stack A/B list of the PR'
   clusters:
     - '320fe25c'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
