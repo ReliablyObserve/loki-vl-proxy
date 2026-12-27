@@ -456,7 +456,7 @@
      "query": "sum by (status) (count_over_time({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "e4fdf6d3",
+   "id": "e4e397d6",
    "impact": "explore-visible",
    "queries": 4,
    "requests": 8,
@@ -467,7 +467,7 @@
     "query_range",
     "sum[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 4,
@@ -5053,7 +5053,7 @@
      "query": "count by (level) (count_over_time({service_name=\"api-gateway\"} | drop __error__ | line_format \"{{ .a | mod 2 }}\" | json a [5m]))"
     }
    ],
-   "id": "202ed14c",
+   "id": "ca6651a9",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -5064,7 +5064,7 @@
     "query_range",
     "count[json,line_format,drop]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qline\\\" at <mod N"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "sweep": 2
@@ -5998,7 +5998,7 @@
      "query": "sort(count_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | line_format \"{{ .a | float64 }}\" | unpack [5m]))"
     }
    ],
-   "id": "20299eaa",
+   "id": "5b73721f",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -6009,7 +6009,7 @@
     "query_range",
     "sort[pattern,unpack,line_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Q, app=Q, cl..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "sweep": 2
@@ -10885,7 +10885,7 @@
      "query": "rate({env=\"production\"} | json | __error__!=\"\" [5m])"
     }
    ],
-   "id": "15273179",
+   "id": "1d9fb292",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -10896,7 +10896,7 @@
     "query_range",
     "rate[json,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -10939,7 +10939,7 @@
      "query": "sum by (level) (count_over_time({namespace=\"prod\"}|json|level!=\"\"[2m]))"
     }
    ],
-   "id": "9e2e6496",
+   "id": "4dd03dc7",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -10950,7 +10950,7 @@
     "query_range",
     "sum[json,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11047,7 +11047,7 @@
      "query": "topk(3, rate({cluster=\"us-east-1\"} | json [5m]))"
     }
    ],
-   "id": "7fc3e71e",
+   "id": "05edff89",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11058,7 +11058,7 @@
     "query_range",
     "topk[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11101,7 +11101,7 @@
      "query": "rate({app=\"payment-service\",env=\"production\"} | json [5m])"
     }
    ],
-   "id": "7d313786",
+   "id": "c8511849",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11112,7 +11112,7 @@
     "query_range",
     "rate[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11263,7 +11263,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))"
     }
    ],
-   "id": "8a28e9cd",
+   "id": "cb3477ef",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11274,7 +11274,7 @@
     "query_range",
     "max[logfmt,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNs\\\": invalid sy"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11290,7 +11290,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
     }
    ],
-   "id": "685c7fd3",
+   "id": "018b8e6e",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11301,7 +11301,7 @@
     "query_range",
     "max[json,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QeeNfNfNaN\\\": inv"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11317,7 +11317,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
     }
    ],
-   "id": "e5fd3c55",
+   "id": "e5cc5246",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11328,7 +11328,7 @@
     "query_range",
     "max[json,keep,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QeeNfNfNaN\\\": inv"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11452,7 +11452,7 @@
      "query": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))"
     }
    ],
-   "id": "0c1cfe6d",
+   "id": "45028ac5",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11463,7 +11463,7 @@
     "query_range",
     "sum[json,line_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11479,7 +11479,7 @@
      "query": "sum by (x) (bytes_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" [5m]))"
     }
    ],
-   "id": "a858bec7",
+   "id": "b7e9b25f",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11490,7 +11490,7 @@
     "query_range",
     "sum[json,label_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11506,7 +11506,7 @@
      "query": "stddev(count_over_time({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "a6b7cd98",
+   "id": "635ef618",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11517,7 +11517,7 @@
     "query_range",
     "stddev[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11641,7 +11641,7 @@
      "query": "sort(rate({service_name=\"payment-service\"} | json [1m]))"
     }
    ],
-   "id": "88232a18",
+   "id": "f213757e",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11652,7 +11652,7 @@
     "query_range",
     "sort[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -11857,7 +11857,7 @@
      "query": "sum by (x) (count_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" | x=\"db-postgres\" [5m]))"
     }
    ],
-   "id": "bebc9927",
+   "id": "3d77fea7",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -11868,7 +11868,7 @@
     "query_range",
     "sum[json,label_format,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -12046,7 +12046,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
     }
    ],
-   "id": "3d2ffb47",
+   "id": "c42055d6",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -12057,7 +12057,7 @@
     "query_range",
     "sum_over_time[logfmt,unwrap,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qpayment processe"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -12073,7 +12073,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg [5m])"
     }
    ],
-   "id": "c7a6974a",
+   "id": "58612108",
    "impact": "explore-visible",
    "queries": 1,
    "requests": 2,
@@ -12084,7 +12084,7 @@
     "query_range",
     "sum_over_time[logfmt,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qpayment retry\\\":"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -12607,6 +12607,60 @@
    "documented": null,
    "examples": [
     {
+     "encoding": "categorize",
+     "endpoint": "ds_query",
+     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"46c375f4a0f4\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat:...",
+     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
+    }
+   ],
+   "id": "b52e32a4",
+   "impact": "explore-visible",
+   "queries": 1,
+   "requests": 2,
+   "shapes": {
+    "max[json,keep,unwrap]": 2
+   },
+   "signature": [
+    "grafana:ds_query",
+    "max[json,keep,unwrap]",
+    "error-text",
+    "400 with different text: pipeline error: Q for series: S"
+   ],
+   "sources": {
+    "grafana": 2
+   }
+  },
+  {
+   "documented": null,
+   "examples": [
+    {
+     "encoding": "categorize",
+     "endpoint": "ds_query",
+     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"30eb49fc3ad5\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat:...",
+     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
+    }
+   ],
+   "id": "4b286b36",
+   "impact": "explore-visible",
+   "queries": 1,
+   "requests": 2,
+   "shapes": {
+    "max[json,unwrap]": 2
+   },
+   "signature": [
+    "grafana:ds_query",
+    "max[json,unwrap]",
+    "error-text",
+    "400 with different text: pipeline error: Q for series: S"
+   ],
+   "sources": {
+    "grafana": 2
+   }
+  },
+  {
+   "documented": null,
+   "examples": [
+    {
      "encoding": "plain",
      "endpoint": "query_range",
      "excerpt": "loki 4 entries, proxy 2",
@@ -12760,114 +12814,6 @@
     "topk[line-filter]",
     "points",
     "timestamps differ in matched series"
-   ],
-   "sources": {
-    "grafana": 1
-   }
-  },
-  {
-   "documented": null,
-   "examples": [
-    {
-     "encoding": "categorize",
-     "endpoint": "ds_query",
-     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"46c375f4a0f4\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat:...",
-     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
-    }
-   ],
-   "id": "2f752395",
-   "impact": "explore-visible",
-   "queries": 1,
-   "requests": 1,
-   "shapes": {
-    "max[json,keep,unwrap]": 1
-   },
-   "signature": [
-    "grafana:ds_query",
-    "max[json,keep,unwrap]",
-    "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNaNcNdNafN\\\": in"
-   ],
-   "sources": {
-    "grafana": 1
-   }
-  },
-  {
-   "documented": null,
-   "examples": [
-    {
-     "encoding": "categorize",
-     "endpoint": "ds_query",
-     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"a5358e73c7ed\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat:...",
-     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
-    }
-   ],
-   "id": "31587418",
-   "impact": "explore-visible",
-   "queries": 1,
-   "requests": 1,
-   "shapes": {
-    "max[json,keep,unwrap]": 1
-   },
-   "signature": [
-    "grafana:ds_query",
-    "max[json,keep,unwrap]",
-    "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNeNeNbe\\\": inval"
-   ],
-   "sources": {
-    "grafana": 1
-   }
-  },
-  {
-   "documented": null,
-   "examples": [
-    {
-     "encoding": "categorize",
-     "endpoint": "ds_query",
-     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"30eb49fc3ad5\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat:...",
-     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
-    }
-   ],
-   "id": "77bf8dd5",
-   "impact": "explore-visible",
-   "queries": 1,
-   "requests": 1,
-   "shapes": {
-    "max[json,unwrap]": 1
-   },
-   "signature": [
-    "grafana:ds_query",
-    "max[json,unwrap]",
-    "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNaNcNdNafN\\\": in"
-   ],
-   "sources": {
-    "grafana": 1
-   }
-  },
-  {
-   "documented": null,
-   "examples": [
-    {
-     "encoding": "categorize",
-     "endpoint": "ds_query",
-     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"dd2bb54aa21b\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat:...",
-     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
-    }
-   ],
-   "id": "5a3d1be5",
-   "impact": "explore-visible",
-   "queries": 1,
-   "requests": 1,
-   "shapes": {
-    "max[json,unwrap]": 1
-   },
-   "signature": [
-    "grafana:ds_query",
-    "max[json,unwrap]",
-    "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNeNeNbe\\\": inval"
    ],
    "sources": {
     "grafana": 1
@@ -13876,7 +13822,7 @@
      "query": "sum by (status) (count_over_time({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "19bb4804",
+   "id": "21ae399e",
    "impact": "grafana-datasource",
    "queries": 4,
    "requests": 8,
@@ -13887,7 +13833,7 @@
     "query",
     "sum[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 4,
@@ -15238,7 +15184,7 @@
      "query": "count by (level) (count_over_time({service_name=\"api-gateway\"} | drop __error__ | line_format \"{{ .a | mod 2 }}\" | json a [5m]))"
     }
    ],
-   "id": "73deb137",
+   "id": "4faf37b9",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -15249,7 +15195,7 @@
     "query",
     "count[json,line_format,drop]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qline\\\" at <mod N"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "sweep": 2
@@ -16210,7 +16156,7 @@
      "query": "sort(count_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | line_format \"{{ .a | float64 }}\" | unpack [5m]))"
     }
    ],
-   "id": "9071625a",
+   "id": "bdfa90bc",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -16221,7 +16167,7 @@
     "query",
     "sort[pattern,unpack,line_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Q, app=Q, cl..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "sweep": 2
@@ -20827,7 +20773,7 @@
      "query": "rate({env=\"production\"} | json | __error__!=\"\" [5m])"
     }
    ],
-   "id": "c44d6ae3",
+   "id": "5771cf4d",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -20838,7 +20784,7 @@
     "query",
     "rate[json,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -20881,7 +20827,7 @@
      "query": "sum by (level) (count_over_time({namespace=\"prod\"}|json|level!=\"\"[2m]))"
     }
    ],
-   "id": "1597db8f",
+   "id": "7685e76f",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -20892,7 +20838,7 @@
     "query",
     "sum[json,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -20935,7 +20881,7 @@
      "query": "topk(3, rate({cluster=\"us-east-1\"} | json [5m]))"
     }
    ],
-   "id": "d86f9503",
+   "id": "09882861",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -20946,7 +20892,7 @@
     "query",
     "topk[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -20962,7 +20908,7 @@
      "query": "rate({app=\"payment-service\",env=\"production\"} | json [5m])"
     }
    ],
-   "id": "74f704b7",
+   "id": "ce0663e5",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -20973,7 +20919,7 @@
     "query",
     "rate[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21124,7 +21070,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))"
     }
    ],
-   "id": "ee58e663",
+   "id": "6990d80c",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21135,7 +21081,7 @@
     "query",
     "max[logfmt,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNs\\\": invalid sy"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21151,7 +21097,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
     }
    ],
-   "id": "8687ac7e",
+   "id": "789ba698",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21162,7 +21108,7 @@
     "query",
     "max[json,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNeNaN\\\": invalid"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21178,7 +21124,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
     }
    ],
-   "id": "ba125e32",
+   "id": "e0d23d40",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21189,7 +21135,7 @@
     "query",
     "max[json,keep,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNeNaN\\\": invalid"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21313,7 +21259,7 @@
      "query": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))"
     }
    ],
-   "id": "2d2e2fdc",
+   "id": "8e85461b",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21324,7 +21270,7 @@
     "query",
     "sum[json,line_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21340,7 +21286,7 @@
      "query": "sum by (x) (bytes_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" [5m]))"
     }
    ],
-   "id": "d63105ca",
+   "id": "eed805c3",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21351,7 +21297,7 @@
     "query",
     "sum[json,label_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21367,7 +21313,7 @@
      "query": "stddev(count_over_time({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "a3a6f6ca",
+   "id": "3f97656a",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21378,7 +21324,7 @@
     "query",
     "stddev[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21475,7 +21421,7 @@
      "query": "sort(rate({service_name=\"payment-service\"} | json [1m]))"
     }
    ],
-   "id": "a84865e8",
+   "id": "7f8ea6f4",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21486,7 +21432,7 @@
     "query",
     "sort[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21637,7 +21583,7 @@
      "query": "sum by (x) (count_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" | x=\"db-postgres\" [5m]))"
     }
    ],
-   "id": "4bd0a4da",
+   "id": "4af67d5b",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21648,7 +21594,7 @@
     "query",
     "sum[json,label_format,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21718,7 +21664,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
     }
    ],
-   "id": "d85fadaf",
+   "id": "a6cc2b83",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21729,7 +21675,7 @@
     "query",
     "sum_over_time[logfmt,unwrap,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qpayment retry\\\":"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -21745,7 +21691,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg [5m])"
     }
    ],
-   "id": "f30a63d2",
+   "id": "c2284cfe",
    "impact": "grafana-datasource",
    "queries": 1,
    "requests": 2,
@@ -21756,7 +21702,7 @@
     "query",
     "sum_over_time[logfmt,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qpayment processe"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
