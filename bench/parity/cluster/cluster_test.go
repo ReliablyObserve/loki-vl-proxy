@@ -3,6 +3,7 @@ package cluster
 import (
 	"bytes"
 	"encoding/json"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -329,14 +330,28 @@ func TestMarkdownOfAnAdapterRoundTrip(t *testing.T) {
 	}
 }
 
-func FuzzErrorTemplateAndShape(f *testing.F) {
-	for _, s := range []string{`pipeline error: 'X' for series: '{a="b"}'`, "İΣ\u00a0٣", `sum(x | json | a="1")`, "\xff"} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		tmpl := ErrorTemplate(s)
-		if len([]rune(tmpl)) > 80 || strings.Contains(tmpl, "  ") {
-			t.Errorf("ErrorTemplate(%q) = %q", s, tmpl)
+// The fuzz-smoke job runs the root module's targets only, and bench is a module of its own, so the property runs here
+// over 50000 seeded inputs on every test run: arbitrary bytes, and texts assembled from the parts the templates read.
+func TestErrorTemplateAndShapeOnGeneratedTexts(t *testing.T) {
+	parts := []string{`pipeline error: 'X' `, `for series: '{a="b"}'`, "for series: '{", " | proxy ", "loki ", "İΣ", "\u00a0", "٣",
+		"\xff", "\xf0\x9f", "\U0001f600", "\x00", "\x1c", "4bf92f3577b34da6", "123456", "'", "`", `"`, `\`, " ", "\n", "| json",
+		"sum(x", `| a="1"`, "|~", "|>"}
+	r := rand.New(rand.NewSource(1)) // #nosec G404 -- a seeded test generator
+	for range 50000 {
+		var in strings.Builder
+		for n := r.Intn(12); n > 0; n-- {
+			if r.Intn(4) == 0 {
+				in.WriteByte(byte(r.Intn(256)))
+			} else {
+				in.WriteString(parts[r.Intn(len(parts))])
+			}
+		}
+		s := in.String()
+		loki, proxy := sides(s)
+		for _, tmpl := range []string{ErrorTemplate(s), detailTemplate(s, true), detailTemplate(proxy, sameApartFromSeries(loki, proxy))} {
+			if len([]rune(tmpl)) > 80 || strings.Contains(tmpl, "  ") {
+				t.Fatalf("the template of %q is %q", s, tmpl)
+			}
 		}
 		_ = Shape(s)
 		var b strings.Builder
@@ -346,7 +361,7 @@ func FuzzErrorTemplateAndShape(f *testing.F) {
 				t.Fatalf("quotePy(%q) is not ASCII: %q", s, b.String())
 			}
 		}
-	})
+	}
 }
 
 func TestGrafanaRowsAndPythonValues(t *testing.T) {
