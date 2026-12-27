@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
 
+- A push the peer-cache replay takes from the push buffer now enters the pending count as the buffer gives it up, and
+  one it puts back leaves the count as the buffer holds it again, both under the buffer's lock. For a moment a replayed
+  push was counted nowhere, so a fleet waiting for the count to reach 0 could go on while it was still being sent.
+
 ## [2.498.0] - 2026-12-26
 
 ### Fixed
@@ -19,10 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
   own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was
   still counted as pending.
-
-- A push the peer-cache replay takes from the push buffer now enters the pending count as the buffer gives it up, and
-  one it puts back leaves the count as the buffer holds it again, both under the buffer's lock. For a moment a replayed
-  push was counted nowhere, so a fleet waiting for the count to reach 0 could go on while it was still being sent.
 
 - A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
   in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
