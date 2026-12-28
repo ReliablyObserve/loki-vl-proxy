@@ -13,7 +13,7 @@ import (
 // pushes wait on a loaded host). A push that went to the push buffer is counted by the buffer instead, and a replayed
 // one again while it is being sent.
 //
-// conformance: peer-cache-replication, peer-cache-push-replay
+// conformance: quality/fleet-rf2-query-steps-reach-peers, peer-cache-replication, peer-cache-push-replay
 func TestPeerPushPending_CountsQueuedAndInFlightPushes(t *testing.T) {
 	f := newReplFleet(t, 3, 2, true, 5*time.Second)
 	writer, peer := 0, 1

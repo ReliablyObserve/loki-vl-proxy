@@ -1,0 +1,34 @@
+id: quality/fleet-rf2-query-steps-reach-peers
+title: 'At a replication factor of 2 the settled steps one replica kept answer the moved window on another, with no VictoriaLogs stats read (fixed)'
+pending: true
+proves:
+  - peer-cache-replication
+  - peer-cache-fleet-recovery
+consumer: operator
+why: |
+  The query_steps parts of the fleet proof failed at a replication factor of 2, in a different place on each run: a moved
+  unwrap sum read VictoriaLogs again on the second replica, or on a restarted one, although the first had kept its steps.
+  The proof read the next replica while pushes to it were still queued on a loaded host; twice as many are sent at a
+  factor of 2. The proxy now counts the pushes it has queued or is sending
+  (loki_vl_proxy_peer_cache_push_pending), and the proof waits for that count to reach 0 on every replica first.
+request:
+  scope: build
+  entry: 'go test -tags=e2e -run "^TestFleetPeerCacheProof$" ./test/e2e-fleet/ with FLEET_PROXY_EXTRA_ARG=-peer-replication-factor=2'
+compare:
+  mode: exact
+  expect: |
+    On a three-proxy fleet at a replication factor of 1 and of 2: cross_peer_read/query_steps,
+    memory_lost_disk_kept/query_steps, disk_lost_refill_from_peers/query_steps and all_lost_rebuild_equals_loki pass,
+    with the exact unwrap sums by app and their windows moved by 10 and 90 minutes answered from the kept steps.
+gap:
+  status: fixed
+  fixed_by: "#2160"
+  impact: edge
+  effort: S
+  area: 'peer cache, fleet proof'
+  loki: 'n/a (the fleet cache is the proxy''s own)'
+  proxy: 'the proof read a replica before the pushes to it had been delivered, and that replica asked VictoriaLogs again'
+  planned_test: 'TestFleetPeerCacheProof (e2e-fleet rf1 and rf2 jobs), TestPeerPushPending_CountsQueuedAndInFlightPushes (internal/cache)'
+  note: |
+    Reported in issue #2144. No answer was wrong; the extra read was the difference.
+  clusters: []

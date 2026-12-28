@@ -56,7 +56,9 @@ examples out (and a corpus source with none refuses pruning). The result goes to
 `bench/parity-refresh` as a pull request (never to `main`): the recorded run, the registry cases that lost cluster
 ids, the regenerated reports, and a summary with every cluster no registry case claims yet. A run that cannot
 prove both sides healthy, or whose corpus sources did not all send requests, fails the job and opens nothing. New
-signatures need a registry case by hand: the pull request is opened anyway and the job ends red.
+signatures need a registry case by hand: the pull request is opened anyway, as a draft, and the job ends red. It
+stays a draft (an open one is turned back into a draft) until a run the conformance gate passes marks it ready
+for review (`TestParityRefreshDraftsAPullRequestTheGateDoesNotPass`, `test/ciworkflows`).
 
 A pull request that edits the pipeline runs `refresh.py --mode validate`: an evenly spaced slice of every corpus
 source (25 each) through the same steps, recorded as partial. Pruning refuses a partial run, and the result is only
@@ -86,7 +88,7 @@ The corpus is the same size or larger than the one that read Loki's test files (
 | Loki's test files (retired) | 3,592 | 0 |
 | Loki's documentation examples | 0 | 162 (81 entries) |
 | grammar sweep | 0 | 4,946 (2,473 entries) |
-| repository cases | 3,362 | 5,078 (2,539 entries) |
+| repository cases | 3,362 | 5,082 (2,541 entries) |
 | seeded sweep from Loki's own labels, fields and metadata | 5,484 | built live, the same code |
 | Grafana's own requests | 493 | captured live, the same code |
 

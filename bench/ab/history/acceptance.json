@@ -1081,6 +1081,57 @@
      }
     }
    }
+  },
+  {
+   "commits": [
+    "577c12b418"
+   ],
+   "date": "2026-12-28",
+   "measured_at": "2026-12-28T03:27:18Z",
+   "profiles": {
+    "aligned": {
+     "cold": {
+      "above": 14,
+      "below": 369,
+      "between": 47,
+      "close": 180,
+      "rows": 610,
+      "share_below": 60.5,
+      "share_green": 90.0
+     },
+     "sets": 63,
+     "warm": {
+      "above": 4,
+      "below": 44,
+      "between": 4,
+      "close": 755,
+      "rows": 807,
+      "share_below": 5.5,
+      "share_green": 99.0
+     }
+    },
+    "loki-defaults": {
+     "cold": {
+      "above": 12,
+      "below": 414,
+      "between": 40,
+      "close": 312,
+      "rows": 778,
+      "share_below": 53.2,
+      "share_green": 93.3
+     },
+     "sets": 66,
+     "warm": {
+      "above": 5,
+      "below": 123,
+      "between": 4,
+      "close": 1008,
+      "rows": 1140,
+      "share_below": 10.8,
+      "share_green": 99.2
+     }
+    }
+   }
   }
  ],
  "targets": {
