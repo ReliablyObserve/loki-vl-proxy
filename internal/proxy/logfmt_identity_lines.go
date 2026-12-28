@@ -446,6 +446,15 @@ func uniqueSortedBuckets(buckets []int64) []int64 {
 // (rateCounterStatsRow: the window's start is read too, which can only count more); known is false when the count
 // could not be read.
 func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text, byHour string, from, to time.Time, budget int) (within, known bool) {
+	return p.logfmtIdentityLinesWithinFirst(ctx, func() {}, text, byHour, from, to, budget)
+}
+
+// logfmtIdentityLinesWithinFirst is logfmtIdentityLinesWithin for a count another part of the request is asked beside:
+// registered runs once a count of the same lines finds this one (held, or in flight before it is sent), so the part
+// that starts after it waits for this count (lineBoundCounts.awaitRead) and never sends a count of its own first. A
+// narrower count sent first does not tell for this window, and VictoriaLogs would count the lines twice.
+func (p *Proxy) logfmtIdentityLinesWithinFirst(ctx context.Context, registered func(), text, byHour string, from, to time.Time, budget int) (within, known bool) {
+	defer registered()
 	counts, key := lineBoundCountOf(ctx, text, from, to, budget)
 	if within, ok := counts.within(key, int64(budget)); ok {
 		return within, true
@@ -459,6 +468,7 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text, byHour stri
 		}
 	}
 	defer counts.startRead(key)()
+	registered()
 	if within, decided := p.lineBoundByHours(ctx, text, byHour, from, to, budget); decided {
 		return within, true
 	}
@@ -517,6 +527,27 @@ type lineBoundCounts struct {
 	reading map[lineBoundKey]chan struct{}
 	// hours is what the by-hour rule learned of the windows of a text (lineBoundByHours): the counts it read per hour.
 	hours map[string]*lineBoundHoursMemo
+	// registering, when a test sets it, runs before a count registers as being read.
+	registering func(k lineBoundKey)
+}
+
+// countRegistration is a count's registration (logfmtIdentityLinesWithinFirst) the parts asked beside it wait for.
+type countRegistration struct {
+	done func()
+	ch   chan struct{}
+}
+
+func newCountRegistration() countRegistration {
+	ch := make(chan struct{})
+	return countRegistration{done: sync.OnceFunc(func() { close(ch) }), ch: ch}
+}
+
+// wait returns once the count registered or ctx ended.
+func (c countRegistration) wait(ctx context.Context) {
+	select {
+	case <-c.ch:
+	case <-ctx.Done():
+	}
 }
 
 func withLineBoundCounts(ctx context.Context) context.Context {
@@ -580,6 +611,9 @@ func (c *lineBoundCounts) exact(k lineBoundKey) (n int64, ok bool) {
 func (c *lineBoundCounts) startRead(k lineBoundKey) (done func()) {
 	if c == nil {
 		return func() {}
+	}
+	if c.registering != nil {
+		c.registering(k)
 	}
 	ch := make(chan struct{})
 	c.mu.Lock()

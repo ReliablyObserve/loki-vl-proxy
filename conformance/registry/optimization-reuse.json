@@ -1049,6 +1049,31 @@
     ]
   },
   {
+    "mechanism": "line-count-registered-first",
+    "package": "internal/proxy",
+    "helper": "logfmtIdentityLinesWithinFirst",
+    "uses": [
+      {
+        "family": "count of a window's distinct lines that a part of the same request is asked beside: the part starts once the count is registered and reads it (lineBoundCounts), so VictoriaLogs counts the lines once on every goroutine order",
+        "callers": [
+          "logfmt_identity_route.go#serveFlagsNeutral",
+          "logfmt_identity_without.go#serveWithoutPastBound",
+          "logfmt_identity_lines.go#logfmtIdentityLinesWithin"
+        ],
+        "case": "quality/line-count-asked-twice-when-busy",
+        "test": "TestLineCountRegistersBeforeThePartsAskedBesideIt"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bound of the cold line read, asked beside its early read",
+        "status": "excluded",
+        "reason": "The early read is the line read itself, not a count: it never asks for the window's bound, so no order of the two sends a second count.",
+        "case": "quality/logfmt-line-read-early-start"
+      }
+    ]
+  },
+  {
     "mechanism": "logfmt-line-bound-hours",
     "package": "internal/proxy",
     "helper": "lineBoundHourGet",

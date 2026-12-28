@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
+  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
+  beside the window's line count could start before that count was registered and sent a narrower count of its own.
+  Answers are unchanged.
+
 - Preserve series order past ten results in raw parser metrics and keep empty JSON strings in eligible ungrouped first/last results.
 
 - Concurrent first and last queries for a cold tenant can now share one verified read when both miss the tenant cache generation.
