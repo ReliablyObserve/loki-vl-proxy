@@ -16,6 +16,21 @@ services:
     ports: !override
       - "127.0.0.1:${AB_LOKI_PORT:-23101}:3100"
     mem_limit: ${AB_LOKI_MEM:-12g}
+    # The base stack's command without the write-ahead log. Every measured Loki
+    # is a new process on the flushed seed (stack.py set_profile). With the log
+    # it replayed the whole seed into memory beside the copy in storage, read
+    # each line twice and was slower for it. A Loki that dies ends the run, so
+    # the log protects nothing here.
+    command: !override
+      - -config.file=/etc/loki/local-config.yaml
+      - -compactor.retention-enabled=true
+      - -compactor.working-directory=/tmp/loki/compactor
+      - -compactor.delete-request-store=filesystem
+      - -compactor.compaction-interval=10m
+      - -compactor.retention-delete-delay=1h
+      - -store.retention=72h
+      - -validation.reject-old-samples.max-age=72h
+      - -ingester.wal-enabled=false
     environment:
       - GOMEMLIMIT=${AB_LOKI_GOMEMLIMIT:-10GiB}
       - GOGC=80

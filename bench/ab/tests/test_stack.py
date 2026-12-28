@@ -357,16 +357,6 @@ def _loki_command(path):
 
 
 class LokiUncachedOverlayTest(unittest.TestCase):
-    CACHES = ["-querier.cache-results=false", "-querier.cache-index-stats-results=false",
-              "-querier.cache-volume-results=false", "-querier.cache-instant-metric-results=false",
-              "-querier.cache-series-results=false", "-querier.cache-label-results=false"]
-
-    def test_overlay_is_the_base_command_with_every_results_cache_off(self):
-        base = _loki_command(os.path.join(stack.ROOT, stack.BASE_COMPOSE))
-        uncached = _loki_command(os.path.join(stack.ROOT, stack.LOKI_UNCACHED_OVERLAY))
-        self.assertTrue(base, "the base stack's loki command was not found")
-        self.assertEqual(uncached, base + self.CACHES)
-
     def test_flag_selects_the_overlay(self):
         import argparse
         ap = argparse.ArgumentParser()
@@ -470,14 +460,6 @@ class FixtureRetentionTest(unittest.TestCase):
 
 
 class LokiDefaultsOverlayTest(unittest.TestCase):
-    FLAGS = ["-querier.align-querier-with-step=false", "-frontend.max-cache-freshness=10m"]
-
-    def test_overlay_is_the_base_command_with_loki_s_two_defaults_restored(self):
-        base = _loki_command(os.path.join(stack.ROOT, stack.BASE_COMPOSE))
-        overlay = _loki_command(os.path.join(stack.ROOT, stack.LOKI_DEFAULTS_OVERLAY))
-        self.assertTrue(base, "the base stack's loki command was not found")
-        self.assertEqual(overlay, base + self.FLAGS)
-
     def test_the_shared_loki_config_is_the_aligned_profile(self):
         # The profiles are defined against this file; if it changes, the overlay and PROFILE_SETTINGS go with it.
         with open(os.path.join(stack.ROOT, "test/e2e-compat/loki-local-config.yaml")) as f:

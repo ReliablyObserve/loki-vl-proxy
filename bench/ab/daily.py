@@ -183,6 +183,7 @@ def main():
         try:
             trees.update(stack.build_and_seed(st, [("main", None, bins["main"]), ("release", baseline, bins["release"])],
                                               (seed_s, end, args.seed_timeout, DAILY_BATCH, DAILY_INTERVAL)))
+            st.fresh_loki(seed_s, end, args.seed_timeout)
         except BaseException as e:
             trees.update(getattr(e, "trees", {}))
             raise
@@ -196,8 +197,9 @@ def main():
             if profile == "aligned" and args.profiles == "auto" and not any(supported.values()):
                 skipped[profile] = "the built binaries do not know -align-queries-with-step"
                 continue
-            restarted = profile != profiles[0]  # the first profile runs on the Loki the seed wrote to
+            restarted = profile != profiles[0]
             settings = st.set_profile(profile, (end - seed_s, end), args.seed_timeout)
+            st.loki_reads("check", st.loki, stack.count_query(600), end - seed_s, end)
             first = len(proxies)
             stack.start_proxies(specs, out, st, args.service, proxies, profile=profile, supported=supported,
                                 calls_header=calls_header)

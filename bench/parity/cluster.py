@@ -57,12 +57,12 @@ def _stop(proc):
 def _ask(op, **args):
     global _PROC
     if _PROC is None or _PROC.poll() is not None:
-        _PROC = subprocess.Popen([binary(), "-serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                                 encoding="ascii", bufsize=1)
+        # Bytes both ways: the requests are JSON with ASCII escapes, and json.loads reads the UTF-8 answer itself.
+        _PROC = subprocess.Popen([binary(), "-serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         atexit.register(_stop, _PROC)
     args["op"] = op
     try:
-        _PROC.stdin.write(json.dumps(args) + "\n")
+        _PROC.stdin.write((json.dumps(args) + "\n").encode("ascii"))
         _PROC.stdin.flush()
     except BrokenPipeError as e:
         raise RuntimeError(f"paritycluster stopped: {e}") from e
