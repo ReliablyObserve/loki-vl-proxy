@@ -1705,6 +1705,9 @@
     "quality/ab-loki-process-deaths-recorded": [
       "test/registry/containerdeaths/containerdeaths_test.go"
     ],
+    "quality/ab-loki-reads-each-line-once": [
+      "test/registry/lokireads/lokireads_test.go"
+    ],
     "quality/ab-reference-slow-read-go": [
       "test/registry/refvalid/refvalid_test.go"
     ],
@@ -4841,7 +4844,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1037,
+  "registry_items": 1039,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -10885,6 +10888,9 @@
       "error-registry-report",
       "quality/error-registry-go"
     ],
+    "test/registry/lokireads/lokireads_test.go": [
+      "quality/ab-loki-reads-each-line-once"
+    ],
     "test/registry/matrixlink/matrixlink_test.go": [
       "matrix-link-report",
       "quality/matrix-link-go"
@@ -10924,10 +10930,11 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1338,
+  "tests_with_markers": 1339,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
+    "ab-loki-reads-each-line-once",
     "ab-over-base-gate",
     "api_prom_label",
     "api_prom_label_name_values",
@@ -11132,5 +11139,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 718
+  "wired_items": 719
 }

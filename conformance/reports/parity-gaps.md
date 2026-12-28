@@ -595,6 +595,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `semantics/unwrap-unknown-conversion-function-accepted` — `unwrap foo(c)`, a conversion function Loki does not have, is accepted (fixed) | #1661 | 0 | 0 |
 | `limits/helm-chart-args-are-binary-flags` — Every argument the Helm chart renders is a flag the binary declares, so a default install starts | #394 | 0 | 0 |
 | `quality/ab-loki-process-deaths-recorded` — A Loki killed for memory during an A/B run is reported as exit 137, killed for memory, also after Docker restarted it | pending | 0 | 0 |
+| `quality/ab-loki-reads-each-line-once` — The reference Loki of an A/B run reads each seeded line once, on every profile | pending | 0 | 0 |
 | `quality/ab-pass-step-grid` — A/B schedules metric passes on a common step boundary | pending | 0 | 0 |
 | `quality/ab-reference-slow-read-go` — A Loki query_range read answered 200 after its query timeout is no reference: the harness stitches it as it does a timed-out read, and ev... | pending | 0 | 0 |
 | `quality/cache-disk-rebuild-readahead` — The disk cache index rebuild at start-up reads the file ahead, and the remaining cache items of issue 1767 carry recorded decisions | #1853 | 0 | 0 |
