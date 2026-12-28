@@ -1,5 +1,4 @@
 {
- "UNKNOWN": [],
  "parsed-identity/dynamic-key-parsers": [
   "json/0s/avg(count_over_time({app=\"pp\"} | json [5m]))",
   "json/0s/avg(count_over_time({app=\"pp\"} | json | drop __error__, __error_details__ [5m]))",
