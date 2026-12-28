@@ -699,11 +699,15 @@ and `-probes.json`.
    cache-served cold is never printed as a plain number or put in a ratio.
 6. `comment.py` updates one sticky comment and sets the check.
 
-Reproduce it locally (it never touches the e2e stack; smaller memory limits
-keep it friendly to a laptop that also runs that stack):
+Reproduce it locally (it never touches the e2e stack). Loki's limit is 12 GiB
+by default. A lower one saves memory on a laptop that also runs that stack, but
+Loki may then be killed, which stops the run and is named in `loki-deaths.json`.
+Measured on 2026-12-28: one set at 1h peaked at 2.8 GiB; 14 shapes at 1h and 3h
+in one profile peaked at 5.8 GiB; two shapes at 1h and 3h were killed at a limit
+of 3 GiB. 7 GiB is enough for one set at 1h, not for every selection:
 
 ```bash
-python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --loki-mem 3g --vl-mem 4g
+python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --loki-mem 7g --vl-mem 4g
 python3 bench/ab/pr_smoke.py --same-build --out /tmp/ab-aa ...   # A/A: the noise floor
 python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --refresh-s 60 --refresh-runs 5
                                   # + the refresh pass (60 s is a multiple of every range's step); adds requests,
