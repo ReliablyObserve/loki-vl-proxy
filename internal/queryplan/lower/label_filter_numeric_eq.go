@@ -298,7 +298,6 @@ func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) l
 		guard, classify, filter, failure := numericGuardedFilters(field, lb.numericFlag, e)
 		lb.numericGuards = append(lb.numericGuards, guard)
 		lb.numericClassifies = append(lb.numericClassifies, classify)
-		lb.numericFields = append(lb.numericFields, field)
 		lb.numericError = failure
 		return filter
 	}
@@ -321,11 +320,8 @@ func (lb *leafBuilder) parsedFieldLeaf(field string, e *logql.LabelFilterExpr) l
 func (lb *leafBuilder) numericStagePipes() []logsql.Pipe {
 	out := make([]logsql.Pipe, 0, 2*len(lb.numericGuards))
 	out = append(out, lb.numericGuards...)
-	for k, classify := range lb.numericClassifies {
-		if len(lb.numericClassifies) > 1 {
-			classify.If = logsql.AllOf{logsql.Exclude{Expr: fieldFilter(lb.numericFields[k], logsql.FieldOpExact, "")}, classify.If}
-		}
-		out = append(out, classify)
+	for _, classify := range lb.numericClassifies {
+		out = append(out, classify.pipe(len(lb.numericClassifies) > 1))
 	}
 	return out
 }

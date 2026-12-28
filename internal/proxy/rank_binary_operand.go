@@ -2,8 +2,10 @@ package proxy
 
 import (
 	"net/http"
+	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // holdsBinaryOperand reports an operand of a ranking, stddev or stdvar whose answer is a binary operation's under
@@ -69,8 +71,13 @@ func (p *Proxy) serveRangeBinaryOperand(w http.ResponseWriter, r *http.Request, 
 // a query of its own (serveOperandAsQuery) and reports whether it did; a binary operation itself, or any other operand,
 // is left to the caller.
 func (p *Proxy) serveWrappedBinaryOperand(w http.ResponseWriter, r *http.Request, operand logqlpkg.Expr, resultType string) bool {
-	if _, binary := operand.(*logqlpkg.BinOpExpr); binary || !holdsBinaryOperand(operand) {
+	if _, binary := operand.(*logqlpkg.BinOpExpr); binary {
 		return false
+	}
+	if !holdsBinaryOperand(operand) {
+		if r = p.rootSumOperandRequest(r, operand); r == nil {
+			return false
+		}
 	}
 	p.serveOperandAsQuery(w, r, operand, resultType)
 	return true
@@ -93,4 +100,51 @@ func (p *Proxy) serveOperandAsQuery(w http.ResponseWriter, r *http.Request, oper
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(response.body.Bytes()) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the operand handler's own JSON
+}
+
+// rootSumOperand reports the operand of a ranking that is a sum over time with the root dynamic identity (lower.RootSumOperand),
+// under label_replace calls: Loki ranks one series per stream and set of parsed labels, which only the operand's own
+// query names (the stats read of a ranking's operand groups by the stream and the level, as the sum did at the root
+// before issue 2072).
+func rootSumOperand(e logqlpkg.Expr) bool {
+	plan := resolvedPlan(dynamicQuery(e.String()))
+	return plan != nil && lower.RootSumOperand(plan.Root)
+}
+
+// rootSumOperandRequest is the request a sum operand with the root dynamic identity is served with (rootSumOperand),
+// nil for any other operand and for a sum over an extraction list or after logfmt whose series cannot be proved: that
+// one keeps the route it had (rootListUnproven). The request remembers the field listing the gate read, so the
+// operand's own query does not read it again.
+func (p *Proxy) rootSumOperandRequest(r *http.Request, e logqlpkg.Expr) *http.Request {
+	if !rootSumOperand(e) {
+		return nil
+	}
+	for o, ok := e.(*logqlpkg.OpaqueMetricExpr); ok && o.Inner != nil; o, ok = e.(*logqlpkg.OpaqueMetricExpr) {
+		e = o.Inner
+	}
+	r = r.WithContext(withRootFieldMemo(r.Context()))
+	spec, ok := parseBareParserMetricCompatSpec(e.String())
+	if !ok {
+		return r
+	}
+	end, ok := parseFlexibleUnixNanos(r.FormValue("end"))
+	start, startOK := parseFlexibleUnixNanos(r.FormValue("start"))
+	if !ok || !startOK {
+		if end, ok = parseFlexibleUnixNanos(r.FormValue("time")); !ok {
+			end = time.Now().UnixNano()
+		}
+		start = end
+	}
+	if p.rootListUnproven(r.Context(), e.String(), spec, start, end) {
+		return nil
+	}
+	return r
+}
+
+// rootLabelReplaceOperand is rootSumOperandRequest for a sum under label_replace calls (specs of them).
+func (p *Proxy) rootLabelReplaceOperand(r *http.Request, specs int, e logqlpkg.Expr) *http.Request {
+	if specs == 0 {
+		return nil
+	}
+	return p.rootSumOperandRequest(r, e)
 }

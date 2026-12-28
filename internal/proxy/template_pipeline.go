@@ -94,6 +94,9 @@ type templatePipelinePlan struct {
 	// labels, logfmtFlaggedPlan): the stage extracts those labels only and reads each line until it has them all
 	// (templateExpressionParse). nil for none.
 	parserHints []string
+	// errorHints are the labels Loki's parsers extract for a range function over an unwrapped label
+	// (unwrapParserHints), nil for every one: a parsed label outside them is not in the series an error names.
+	errorHints map[string]bool
 	// listedStats is the stats read of a root listed logfmt extremum (listedStatsReadOf), nil for the raw read only.
 	listedStats *listedStatsRead
 	// listedParse is the logfmt list of a listed logfmt read, run as Loki's parser runs it under the query's parser
@@ -203,6 +206,11 @@ func templatePipelinePlanSplit(expr logqlpkg.Expr, instant bool, splitOf func([]
 			if lq = templateUnwrapPlan(plan, v, inner, u); lq == nil {
 				return nil
 			}
+			var parent *logqlpkg.VectorAggregation
+			if len(plan.aggs) > 0 {
+				parent = plan.aggs[0]
+			}
+			plan.errorHints = unwrapParserHints(v, parent, inner.Pipeline[:u], inner.Pipeline[u+1:], plan.unwrap.Label)
 		}
 	default:
 		return nil
@@ -1940,15 +1948,24 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 	run.hints = plan.parserHints
 	if plan.unwrap != nil {
 		aggs := plan.aggs
-		var fold *matrixFold
+		builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}
+		if plan.grouping != nil {
+			builder.aggregated, builder.grouping = true, plan.grouping
+		}
+		if templateSumsSamples(plan) {
+			builder.aggregated, builder.grouping, builder.keepsEmpty, aggs = true, aggs[0].Grouping, true, aggs[1:]
+		}
 		if isRange && len(aggs) > 0 && templateFoldsInBuilder(aggs[0]) {
 			// The builder folds each series into the innermost aggregation as it evaluates it: the same answer as
 			// applyTemplateAggregation over the encoded matrix (TestTemplateUnwrapFoldMatchesTheEncodedFold).
-			fold, aggs = &matrixFold{levels: []foldLevel{foldLevelOf(aggs[0])}}, aggs[1:]
+			builder.fold, aggs = &matrixFold{levels: []foldLevel{foldLevelOf(aggs[0])}}, aggs[1:]
 		}
-		body, err := p.templateUnwrapMetric(r, plan, run, start, end, step, isRange, fold)
+		body, err := p.templateUnwrapMetric(r, plan, run, builder, start, end, step, isRange)
 		if err != nil {
 			return nil, err
+		}
+		if templateSumsSamples(plan) {
+			body = templateWithoutEmptyLabels(body, builder)
 		}
 		for _, agg := range aggs {
 			body = applyTemplateAggregation(body, agg, isRange)
@@ -2362,16 +2379,12 @@ func templateMetricSample(run *templatePipelineRun, builder *orderedJSONMetricPl
 // the label's value, converted as the unwrap names it (a value the conversion rejects is Loki's SampleExtractionErr
 // on the entry, a label the entry does not hold makes no sample), the label taken out of the series, the label filters
 // after the unwrap run over it, and an entry left with an error is Loki's pipeline error. The series are the labels
-// left, or the range function's grouping of them. Every sample of a series is kept (the functions read each window's
+// left, or builder's grouping of them. Every sample of a series is kept (the functions read each window's
 // samples: a quantile, a deviation, the first and the last), bounded by the entries read; each step's window
 // (t-range, t] is evaluated by aggregateManualWindow, the raw evaluators' window function, on the raw-row
 // evaluator's grid of steps (buildOrderedJSONMetric).
-func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, start, end time.Time, step time.Duration, isRange bool, fold *matrixFold) ([]byte, error) {
+func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, builder *orderedJSONMetricPlan, start, end time.Time, step time.Duration, isRange bool) ([]byte, error) {
 	ctx := r.Context()
-	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window, fold: fold}
-	if plan.grouping != nil {
-		builder.aggregated, builder.grouping = true, plan.grouping
-	}
 	from, to := start.Add(-plan.offset), end.Add(-plan.offset)
 	// A pipeline error is Loki's for the earliest entry that holds one in a window of the evaluations: its first
 	// erroring step names one of that step's series (quality/pipeline-error-series-chosen-at-random), so the read
@@ -2412,6 +2425,17 @@ func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan
 	return buildOrderedJSONMetric(withMetricSampleLimit(ctx, p.maxMetricSamples()), builder, series, start, end, step, isRange, p.orderedJSONMetricMaxBytes())
 }
 
+// templateSumsSamples is whether the innermost sum over plan's sum_over_time or rate adds the samples of all its series
+// in the order of their time, not the series' own sums: Loki folds each group's samples into one series there, which
+// shows in the digits where a sum of large and small values depends on the order. An avg, min, max or count reads the
+// inner series. The listed logfmt read keeps its own fold.
+//
+// conformance: semantics/template-unwrap-sum-sample-order
+func templateSumsSamples(plan *templatePipelinePlan) bool {
+	return plan.unwrap != nil && plan.listedParse == nil && plan.grouping == nil && len(plan.aggs) > 0 &&
+		plan.aggs[0].Op == logqlpkg.VectorSum && (plan.rangeOp == logqlpkg.RangeSumOverTime || plan.rangeOp == logqlpkg.RangeRate)
+}
+
 // templateUnwrapSample is an entry's sample of a range function over an unwrapped label (templateUnwrapMetric).
 func templateUnwrapSample(run *templatePipelineRun, plan *templatePipelinePlan, builder *orderedJSONMetricPlan, e *templatePipelineEntry) (map[string]string, float64, bool, error) {
 	keep, err := run.apply(e)
@@ -2441,6 +2465,12 @@ func templateUnwrapSample(run *templatePipelineRun, plan *templatePipelinePlan, 
 	}
 	labels := e.flat()
 	if labels[errorLabel] != "" && labels["__preserve_error__"] != "true" {
+		for name := range labels {
+			if plan.errorHints != nil && e.labels[name].category == categoryParsed && !plan.errorHints[name] &&
+				name != errorLabel && name != errorDetailsLabel && !templateStagesWrite(plan.stages, name) {
+				delete(labels, name)
+			}
+		}
 		return nil, 0, false, lokiPipelineError(labels)
 	}
 	if labels[errorLabel] == "" {

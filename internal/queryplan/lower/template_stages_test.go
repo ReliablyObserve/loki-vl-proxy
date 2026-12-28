@@ -56,6 +56,16 @@ func TestTemplateStagesDecision(t *testing.T) {
 		{q: `{app="x"} | unpack |= ip("1.2.3.4") | label_format a="{{ .b | trim }}" !> "<_> <_>"`},
 		{q: `{app="x"} | unpack |= ip("1.2.3.4") | label_format a="{{ .b | trim }}" != "A" or "B"`},
 		{q: `{app="x"} | json | label_format a="{{ .b | trim }}" !> "<_> <_>"`, declared: true, split: 1},
+		// An extraction list before the template: only the forms whose answer equals Loki's (TemplateStages.Open).
+		{q: `sum by (a) (count_over_time({app="x"} | json b, c | label_format a="{{ .b | trim }}" [5m]))`, declared: true, split: 1},
+		{q: `count_over_time({app="x"} | json b, c | label_format a="{{ .b | trim }}" [5m])`},
+		{q: `max by (a) (rate({app="x"} | json b, c | label_format a="{{ .b | trim }}" [5m]))`},
+		{q: `sum without (b) (count_over_time({app="x"} | json b, c | label_format a="{{ .b | trim }}" [5m]))`},
+		{q: `sum by (a) (count_over_time({app="x"} | logfmt b, c | label_format a="{{ .b | trim }}" [5m]))`},
+		{q: `sum by (a) (sum_over_time({app="x"} | logfmt b, n | label_format a="{{ .b | trim }}" | unwrap n [5m]))`},
+		{q: `max by (a) (sum_over_time({app="x"} | logfmt b, n | label_format a="{{ .b | trim }}" | unwrap n [5m]))`, declared: true, split: 1},
+		{q: `sum by (a) (sum_over_time({app="x"} | json b, n | label_format a="{{ .b | trim }}" | unwrap n [5m]))`, declared: true, split: 1},
+		{q: `{app="x"} | logfmt b, c | label_format a="{{ .b | trim }}"`, declared: true, split: 1},
 		// No template.
 		{q: `sum by (a) (count_over_time({app="x"} | json [5m]))`},
 	} {

@@ -80,10 +80,41 @@ func templateStagesDecision(p *queryplan.Plan, err error) error {
 	if !holdsFormatStage(p.Root) {
 		return err
 	}
-	if d, ok := DeclareTemplateStages(p); ok && TemplateStagesReach(p) {
+	if d, ok := DeclareTemplateStages(p); ok && TemplateStagesReach(p) && !d.Open() {
 		return &TemplateStagesError{Stages: d}
 	}
 	return err
+}
+
+// Open is whether the answer the proxy gives from the declared stages is known to differ from Loki's, so the lowering
+// does not declare them (they keep their delegation): the prefix before the split holds a json or logfmt extraction
+// list, and either
+//   - the metric counts lines or bytes and is not directly under a sum by labels: the prefix's own count has one series
+//     per stream, where Loki has one per listed value (semantics/unwrap-extraction-list-series-identity), or
+//   - a logfmt list is directly under a sum: Loki's parser stops at the labels the sum asks for
+//     (semantics/logfmt-parent-sum-hints-without-unwrap).
+func (d *TemplateStages) Open() bool {
+	if d.Range == nil {
+		return false
+	}
+	list, logfmt := false, false
+	for _, stage := range d.Pipeline[:d.Split] {
+		if p, ok := stage.(*queryplan.Parse); ok && len(p.Fields) > 0 {
+			list, logfmt = list || p.Type == logql.ParserJSON || p.Type == logql.ParserLogfmt, logfmt || p.Type == logql.ParserLogfmt
+		}
+	}
+	if !list {
+		return false
+	}
+	underSum := false
+	if len(d.Levels) > 0 {
+		v, ok := d.Levels[0].(*queryplan.VectorAgg)
+		underSum = ok && v.Op == logql.VectorSum && (v.By == nil || !v.By.Without)
+	}
+	if d.Unwrap == nil {
+		return logfmt || !underSum
+	}
+	return logfmt && underSum && (d.Range.Op == logql.RangeSumOverTime || d.Range.Op == logql.RangeRate)
 }
 
 // holdsFormatStage is whether the pipeline of root (under vector aggregations and rankings, a range aggregation's or

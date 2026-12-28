@@ -602,6 +602,11 @@ def _gate_call(request):
     return out
 
 
+def gate_op(request):
+    """One {"op": ...} request to the run's gate2x process (the rereads' decisions, bench/ab/gate/reread.go)."""
+    return _gate_call(request)
+
+
 def _gate_close():
     global _GATE_PROC
     proc, _GATE_PROC = _GATE_PROC, None

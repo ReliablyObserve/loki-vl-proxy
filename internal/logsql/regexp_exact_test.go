@@ -488,7 +488,7 @@ func FuzzGuardRegexpExact(f *testing.F) {
 		`app:="a" ~".{1,}timeout.{1,}"`, `{_time=~"[ab].*x.*"}`, "app:=\"a\" ~`error\\b`", `~"x(?m)^y"`, `~"[^a]b\\b"`,
 		`format "a\\b" as x | filter y:~ "^[0-9]+[.][0-9]+$" z:~"a\\b"`, `{a!~ "x\\b"} "~" ~'a\\b'`, "x:~ `.+a.+`",
 		`~"\x2e+a\x2e+"`, `~"\u002e+a.+"`, `x:~"^(?i:[+-]?inf(?:inity)?|nan)$" ~"^[-+.eE]*[0-9][-+.0-9eE]*$"`,
-		`~"(?s)x."`, `~"x(?s:.)y."`, `~"[\\s\\S]+foo"`, `~"\\p{Any}x"`,
+		`~"(?s)x."`, `~"x(?s:.)y."`, `~"[\\s\\S]+foo"`, `~"\\p{Any}x"`, `or:~"0.00"`, `in:~"a.b" x:="1"`, `{a="x"} "or":~"0.00"`,
 	} {
 		f.Add(s)
 	}

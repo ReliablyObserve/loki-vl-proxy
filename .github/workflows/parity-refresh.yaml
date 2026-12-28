@@ -31,6 +31,8 @@ on:
     paths:
       - ".github/workflows/parity-refresh.yaml"
       - "bench/parity/*.py"
+      - "bench/parity/cluster/**"
+      - "bench/cmd/paritycluster/**"
       - "bench/parity/docker-compose.parity.yml"
       - "conformance/scripts/parity_gaps.py"
       - "bench/visual/stack.py"

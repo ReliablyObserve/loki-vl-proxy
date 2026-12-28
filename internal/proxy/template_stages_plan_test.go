@@ -63,7 +63,7 @@ func templateStagesGrid() []string {
 		"avg_over_time(%s | unwrap n [5m])", "quantile_over_time(0.9, %s | unwrap n | a=\"b\" [5m])",
 		"sum(rate(%s | unwrap n [5m]))", "max by (a) (min_over_time(%s | unwrap n [5m]) by (a))",
 		"count_over_time(%s [5m]) by (a)", "rate(%s [5m]) by (a)", "absent_over_time(%s [5m])",
-		"sum_over_time(%s | unwrap n | n > 2 [5m])", "first_over_time(%s | unwrap n | keep a [5m])",
+		"sum_over_time(%s | unwrap n [5m])", "sum_over_time(%s | unwrap n | n > 2 [5m])", "first_over_time(%s | unwrap n | keep a [5m])",
 	}
 	var out []string
 	for _, w := range wrap {
@@ -85,7 +85,7 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range templatePipelineRequests() {
+	for _, r := range slices.Concat(templatePipelineRequests(), templateBeforeUnwrapRequests()) {
 		queries = append(queries, r.query)
 	}
 	queries = append(queries, templateStagesGrid()...)
@@ -175,7 +175,7 @@ func TestTemplateStagesDecisionMatchesTheHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range templatePipelineRequests() {
+	for _, r := range slices.Concat(templatePipelineRequests(), templateBeforeUnwrapRequests()) {
 		queries = append(queries, r.query)
 	}
 	queries = append(queries, templateStagesGrid()...)
@@ -221,9 +221,19 @@ func TestTemplateStagesDecisionMatchesTheHandlers(t *testing.T) {
 					}
 				}
 				declared := errors.As(lerr, new(*lower.TemplateStagesError))
+				// A sum over time at the root has a series identity of its own in VictoriaLogs (lower.WritesRootSumIdentity):
+				// a plan that writes it declares no template stages and the handlers do not evaluate it.
+				if lower.WritesRootSumIdentity(plan) {
+					counts["root sum identity"]++
+					if declared || served {
+						problems = append(problems, fmt.Sprintf("profile %d instant=%v %q: a root sum with two routes: declared %v, evaluated %v", pi, instant, raw, declared, served))
+					}
+				}
 				switch {
 				case declared && !served:
 					problems = append(problems, fmt.Sprintf("profile %d instant=%v %q: declared, the handlers do not evaluate it", pi, instant, raw))
+				case served && !declared && openTemplateStages(plan):
+					counts["evaluated, left open"]++
 				case served && !declared && lerr != nil:
 					problems = append(problems, fmt.Sprintf("profile %d instant=%v %q: the handlers evaluate it, the lowering delegates it: %v", pi, instant, raw, lerr))
 				case served && !declared:
@@ -244,9 +254,22 @@ func TestTemplateStagesDecisionMatchesTheHandlers(t *testing.T) {
 	if counts["declared"] < 1000 {
 		t.Errorf("only %d declared requests: the grid lost its template shapes", counts["declared"])
 	}
+	if counts["evaluated, left open"] == 0 {
+		t.Error("no request holds the extraction lists the plan leaves open: the grid lost them")
+	}
+	if counts["root sum identity"] == 0 {
+		t.Error("no request writes the root sum identity: the grid lost the native route")
+	}
 	if len(problems) > 0 {
 		t.Errorf("%d differences, first ones:\n%s", len(problems), strings.Join(problems[:min(len(problems), 60)], "\n"))
 	}
+}
+
+// openTemplateStages is whether the plan has template stages whose answer is known to differ from Loki's
+// (lower.TemplateStages.Open).
+func openTemplateStages(plan *queryplan.Plan) bool {
+	d, ok := lower.DeclareTemplateStages(plan)
+	return ok && d.Open()
 }
 
 // widenedLineFilter is whether stages hold a line filter the evaluator runs only since the plan declares pattern

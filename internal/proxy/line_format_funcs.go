@@ -1271,7 +1271,7 @@ type templateFacts struct {
 	unpackBeforeTemplate bool
 	// groupsLabels is whether a metric query groups its series by labels, relabels them or joins two vectors (a vector
 	// aggregation with by or without, label_replace, a binary operation), whose answer reads the labels a stage wrote
-	// empty
+	// empty, or sums the samples of an unwrapped label, which the evaluator adds in the order of their time
 	// (templateEmptyLabelsResponseVersion).
 	groupsLabels bool
 }
@@ -1430,7 +1430,7 @@ func exprHasOrLineFilter(e logqlpkg.Expr) bool {
 func exprGroupsLabels(e logqlpkg.Expr) bool {
 	switch v := e.(type) {
 	case *logqlpkg.VectorAggregation:
-		return v.Grouping != nil || exprGroupsLabels(v.Inner)
+		return v.Grouping != nil || sumsUnwrappedSamples(v) || exprGroupsLabels(v.Inner)
 	case *logqlpkg.BinOpExpr:
 		_, leftScalar := v.Left.(*logqlpkg.LiteralExpr)
 		_, rightScalar := v.Right.(*logqlpkg.LiteralExpr)
@@ -1439,6 +1439,17 @@ func exprGroupsLabels(e logqlpkg.Expr) bool {
 		return v.Func == "label_replace" || v.Inner != nil && exprGroupsLabels(v.Inner)
 	}
 	return false
+}
+
+// sumsUnwrappedSamples is whether v is a sum directly over sum_over_time or rate of an unwrapped label, whose samples
+// the evaluator adds in the order of their time (templateSumsSamples).
+func sumsUnwrappedSamples(v *logqlpkg.VectorAggregation) bool {
+	ra, ok := v.Inner.(*logqlpkg.RangeAggregation)
+	if !ok || v.Op != logqlpkg.VectorSum || ra.Op != logqlpkg.RangeSumOverTime && ra.Op != logqlpkg.RangeRate {
+		return false
+	}
+	q, ok := ra.Inner.(*logqlpkg.LogQuery)
+	return ok && slices.ContainsFunc(q.Pipeline, func(s logqlpkg.Stage) bool { _, unwrap := s.(*logqlpkg.UnwrapStage); return unwrap })
 }
 
 // exprUnpacksBeforeTemplate is whether a log query of e runs an unpack before a line_format or label_format whose

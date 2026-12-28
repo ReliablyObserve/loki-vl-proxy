@@ -1,0 +1,47 @@
+id: semantics/template-unwrap-sum-sample-order
+title: A sum over sum_over_time or rate of an unwrapped label behind a template adds the samples in the order of their time, as Loki does (fixed)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  `sum by (k) (sum_over_time({app="tj"} | json | label_format k="{{ .s | lower }}" | unwrap v [5m]))` has one inner
+  series per set of parsed labels. The proxy's template evaluator summed each inner series and then added those sums.
+  Loki adds every sample of a group in the order of its time, across the inner series and the streams. A floating point
+  sum of large and small values depends on the order: over values with 1e16 and -1e16 between small ones the proxy
+  answered 5.6 where Loki answers 4.6. The evaluator now groups each entry by the sum's labels before it adds, as it
+  does for counts (templateSumsSamples), for sum, sum by and sum without. An avg, min, max or count over the same
+  functions reads the inner series' sums in Loki, and keeps doing so here.
+
+  Loki's engine was asked 128 times for each sum over such values, after json, after logfmt and with no parser, over one
+  stream and over two: one answer each, the plain sum in the order of time. An avg by over them has several answers.
+
+  An answer cached before the change is not served after it: a sum without a grouping joins the fence of the template
+  groupings (templateEmptyLabelsResponseVersion).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (k) (sum_over_time({service_name="payment-service"} | logfmt | label_format k="{{ .currency | lower }}" | unwrap amount [5m]))'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: '0'
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: Loki's series and values to the last digit.
+gap:
+  status: fixed
+  fixed_by: '#2494'
+  impact: explore-visible
+  effort: S
+  area: internal/proxy/template_pipeline.go (templatePipelineMetric, templateSumsSamples)
+  loki: the samples of each group added in the order of their time
+  proxy: the same
+  planned_test: TestTemplateBeforeUnwrapMatchesLoki (internal/proxy; Loki's engine and VictoriaLogs v1.49.0 and v1.56.0, recorded)
+  visual: none
+  visual_reason: 'the stack logs hold no unwrapped values whose floating point sum depends on the order; proven by the recorded Loki engine comparison'
+  clusters: []

@@ -151,6 +151,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
 	b.add(storedSpellingResponseKeyVersion(query))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
+	b.add(rootSumIdentityAfterParserVersion(query, jsonWord, logfmtWord))
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(templateLineFiltersResponseKeyVersion(query))
@@ -222,6 +223,9 @@ func templateUnpackPrefixResponseKeyVersion(query string) string {
 // empty before it grouped, where Loki's sum by writes it (`{m=""}`), its sum without keeps the group apart, and
 // label_replace and a binary operation write the result without it, so an answer cached before groups those entries
 // otherwise.
+// A sum directly over sum_over_time or rate of an unwrapped label is fenced with or without a grouping: the evaluator
+// added the sums of the inner series, where Loki adds the samples in the order of their time, so an answer cached
+// before can hold other last digits (registry semantics/template-unwrap-sum-sample-order).
 const templateEmptyLabelsResponseVersion = "@template-empty-labels-v1:"
 
 // templateEmptyLabelsResponseKeyVersion reads the memoised parsed tree, as templateFunctionResponseKeyVersion does. A
@@ -898,6 +902,9 @@ func hasSuffixFold(s, suffix string) bool {
 func dynamicIdentityFenceScreen(query string, other bool) bool {
 	if !containsWord(query, "unwrap", other) || !containsWord(query, "json", other) && !containsWord(query, "logfmt", other) {
 		return false
+	}
+	if containsWord(query, "sum_over_time", other) {
+		return true
 	}
 	for _, fn := range dynamicIdentityFuncs {
 		if containsWord(query, fn, other) {
