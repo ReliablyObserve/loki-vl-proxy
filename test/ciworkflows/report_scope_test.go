@@ -54,3 +54,38 @@ func TestWeeklyReportStaysInItsScope(t *testing.T) {
 		t.Error("the weekly trend reads the website's figures before this run's are rendered")
 	}
 }
+
+// Dependabot compiles the semgrep lock without the --override flag, so uv has to find the same overrides in the
+// project file beside the lock, and Dependabot has to use uv there.
+func TestSemgrepOverridesReachDependabot(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	var want []string
+	for line := range strings.Lines(read("security/requirements-semgrep.overrides")) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			want = append(want, line)
+		}
+	}
+	list := regexp.MustCompile(`(?s)\n\[tool\.uv\]\n.*?override-dependencies = \[(.*?)\n\]`).FindStringSubmatch(read("security/pyproject.toml"))
+	if list == nil || len(want) == 0 {
+		t.Fatalf("no overrides: %d in the overrides file, pyproject.toml %q", len(want), list)
+	}
+	var got []string
+	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(list[1], -1) {
+		got = append(got, m[1])
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("security/pyproject.toml overrides %v, requirements-semgrep.overrides %v", got, want)
+	}
+	if !regexp.MustCompile(`package-ecosystem: uv\n\s+directory: /security\n`).MatchString(read(".github/dependabot.yml")) {
+		t.Error("Dependabot does not use uv for /security")
+	}
+}
