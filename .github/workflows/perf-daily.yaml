@@ -526,6 +526,7 @@ jobs:
             ${{ env.OUT }}/floor.json
             ${{ env.OUT }}/summary-*.json
             ${{ env.OUT }}/meta.json
+            ${{ env.OUT }}/loki-deaths.json
           if-no-files-found: ignore
 
   # The fleet cache proof of the PR gate (ci.yaml e2e-fleet), weekly on main: three proxies, peer memory and

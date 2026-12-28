@@ -370,6 +370,9 @@ type metricHandlerRun struct {
 	// sent are the request keys the handler sent; missing those the recorded answers lack (the prior request's
 	// included).
 	sent, missing []string
+	// conversionFirst: a 400 the bare root bucket merge decided from the first window's conversion lookup, before any
+	// read of its own (the route's conversion_first stage with outcome error), read from the proxy's metrics.
+	conversionFirst bool
 	// priorStatus is the status of the request's prior (metricRequest.prior), 0 without one; reuse is the proxy's
 	// count of cache reads the request answered from what the prior left (query_steps_cache and the stats extent
 	// cache's hits), read from its metrics.
@@ -508,6 +511,12 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
+	conversionFirst := false
+	if rec.Code == http.StatusBadRequest {
+		m := httptest.NewRecorder()
+		mux.ServeHTTP(m, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		conversionFirst = strings.Contains(m.Body.String(), `loki_vl_proxy_internal_operation_total{operation="bare_root_conversion_first",outcome="error"} 1`)
+	}
 	reuse := 0
 	if mr.prior != nil {
 		reuse = cacheReuseCount(mux) - reusedBefore
@@ -516,7 +525,7 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	front.mu.Lock()
 	defer front.mu.Unlock()
 	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), header: rec.Header(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing),
-		priorStatus: priorStatus, reuse: reuse}
+		conversionFirst: conversionFirst, priorStatus: priorStatus, reuse: reuse}
 }
 
 // cacheReuseCount is the proxy's count, so far, of reads answered from its caches across requests: the settled steps'

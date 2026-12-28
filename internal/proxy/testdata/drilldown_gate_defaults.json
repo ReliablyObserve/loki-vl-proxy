@@ -102,6 +102,7 @@
     "ExecutionLimits": {
       "BackendMaxBufferedResponseBytes": 67108864,
       "BackendMaxDecodedResponseBytes": 268435456,
+      "QueryRangeStepsOversizeBytes": 134217728,
       "BinaryMetricMaxOperandBytes": 268435456,
       "BinaryMetricMaxArrays": 2000000,
       "MultiTenantMaxFanout": 64,
@@ -125,7 +126,7 @@
       "BinaryMetricMaxEvaluations": 1024,
       "BinaryMetricMaxDepth": 64,
       "BinaryMetricMaxOperandSamples": 1000000,
-      "BinaryMetricMaxOutputSamples": 5500000,
+      "BinaryMetricMaxOutputSamples": 0,
       "MetricEvalMaxPoints": 1000000,
       "TemplateFunctionMaxBytes": 65536,
       "TemplateRegexpMaxWork": 1073741824,

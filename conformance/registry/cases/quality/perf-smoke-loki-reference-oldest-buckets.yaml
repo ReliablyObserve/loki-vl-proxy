@@ -61,6 +61,18 @@ why: |-
   same; a build equal to neither read stays flagged. LI6 in the same run is
   not of this kind: its reread is still lower than both builds.
 
+  Run 52132281673 (2026-12-27), the control's detected_level volume 24h in
+  the aligned profile: Loki's first read processed 4,893,067 lines and
+  answered 4,124 points, its reread 6,886,505 lines and 5,764 points, equal
+  to both builds. For any shape, the reread now stands in for the first read
+  when Loki's own statistics show that, and only then (bench/ab/gate
+  ReadAgainReplaces: the first read left points lower than every build, the
+  reread is a complete 200 of other bytes, the first read processed fewer
+  lines, the reread equals both builds where the first was lower and leaves
+  no point lower, and the builds equal it in a full comparison). Otherwise
+  the first read's verdict stands, so a proxy that differs from Loki's
+  settled answer stays red.
+
   The cause is not established. Lines seeded near the start of the window
   may not yet be answered by Loki's reference read; this has not been proven.
   Until it is fixed, bench/ab/base-differences.json names these rows with

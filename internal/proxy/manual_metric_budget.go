@@ -1333,8 +1333,31 @@ func buildBoundedBareParserMetric(ctx context.Context, series []bareParserMetric
 	return buildBoundedBareParserMetricStream(ctx, series, start, end, step, spec, isRange, nil)
 }
 
-// buildBoundedBareParserMetricStream is buildBoundedBareParserMetric whose matrix past the buffered bound streams
-// (encodeBinarySeries): every limit is checked as the points are built, before the first byte.
+// Keep the incoming order for equal label sets. Already sorted parser
+// results can stream directly without allocating a rank map or copying points.
+func bareParserSeriesOrder(series []*binaryMatchedSeries) []int {
+	if len(series) < 2 {
+		return nil
+	}
+	labels := make([]orderedLabelSet, len(series))
+	sorted := true
+	for i := range series {
+		labels[i] = prepareLabelOrder(series[i].labels)
+		if i > 0 && labels[i-1].compare(labels[i]) > 0 {
+			sorted = false
+		}
+	}
+	if sorted {
+		return nil
+	}
+	order := make([]int, len(series))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int { return labels[i].compare(labels[j]) })
+	return order
+}
+
 func buildBoundedBareParserMetricStream(ctx context.Context, series []bareParserMetricSeries, start, end, step int64, spec bareParserMetricCompatSpec, isRange bool, stream *answerStream) ([]byte, error) {
 	distance := time.Unix(0, end).Sub(time.Unix(0, start))
 	if step <= 0 || end < start || distance == time.Duration(math.MaxInt64) {
@@ -1390,7 +1413,14 @@ func buildBoundedBareParserMetricStream(ctx context.Context, series []bareParser
 	if err := requestBoundsFrom(ctx).Check(limitspec.BinaryOutputSamples, samples); err != nil {
 		return nil, err
 	}
-	body, err := encodeOrderedSeriesBody(ctx, len(result), func(i int) *binaryMatchedSeries { return result[i] }, resultType, executionLimitsFrom(ctx).BufferedBackendBodyBytes, stream)
+	// Keep validation and budget errors in input order. Only reorder the wire result.
+	order := bareParserSeriesOrder(result)
+	body, err := encodeOrderedSeriesBody(ctx, len(result), func(i int) *binaryMatchedSeries {
+		if order != nil {
+			i = order[i]
+		}
+		return result[i]
+	}, resultType, executionLimitsFrom(ctx).BufferedBackendBodyBytes, stream)
 	return body, heldWholeError(ctx, err, samples)
 }
 

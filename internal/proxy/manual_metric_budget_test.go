@@ -212,6 +212,23 @@ func TestBareParserMetricSeriesOrder(t *testing.T) {
 }
 
 // conformance: semantics/verified-first-last
+func TestBareParserStableLabelOrder(t *testing.T) {
+	series := []*binaryMatchedSeries{
+		{labels: map[string]string{"app": "z"}},
+		{labels: map[string]string{"app": "a", "zone": "x"}},
+		{labels: map[string]string{"app": "a"}},
+		{labels: map[string]string{"app": "a", "zone": "x"}},
+		{labels: map[string]string{"aa": "z"}},
+	}
+	if order := bareParserSeriesOrder(series); !reflect.DeepEqual(order, []int{4, 2, 1, 3, 0}) {
+		t.Fatalf("order %v", order)
+	}
+	if order := bareParserSeriesOrder([]*binaryMatchedSeries{series[2], series[1], series[3], series[0]}); order != nil {
+		t.Fatalf("already ordered: %v", order)
+	}
+}
+
+// conformance: semantics/verified-first-last
 func TestBareParserEmptyJSONLabels(t *testing.T) {
 	var e emptyJSONLabels
 	for _, tc := range []struct {

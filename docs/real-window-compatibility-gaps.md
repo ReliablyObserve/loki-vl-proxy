@@ -63,7 +63,7 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 
 - First request: **31 of 765** pairs are slower (4%): log queries **0 of 119**, Drilldown and Explore pages **4 of 132**, metric queries **23 of 504**.
 - Between 1× and 2× Loki: **23** rows on the first request, **2** on a repeat; above 2× Loki: **4** on the first request and **3** on a repeat (the 2026-12-21 distribution).
-- **3 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **2** on the first request, **1** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 36 of 184 covered registry items are locked at their bound (35 at 2×, 1 at 1×).
+- **3 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **2** on the first request, **1** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 36 of 186 covered registry items are locked at their bound (35 at 2×, 1 at 1×).
 - Largest gaps on that list in the run shown, first request: `LS8 json count by level_extracted, collision` over 6h, **0.35 s** against **0.13 s**; `FA2 breakdown of a renamed key, json rate` over 6h, **0.35 s** against **0.16 s**.
 - Largest gaps on that list in the run shown, repeat: `K level count, logfmt exact filter, no drop` over 24h, **0.18 s** against **0.01 s**.
 - Answers: **22 of 1108** pairs return a different result from Loki, and **16** could not be compared.
@@ -158,8 +158,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
-| Known differences from Loki (ranked) | **302**: 263 open, 22 documented, 9 owner-kept, 8 upstream |
-| Open differences visible in Grafana (registry impact) | **165 of 263**: 144 Explore, 18 Logs Drilldown, 3 Grafana datasource; 35 API only, 63 edge cases |
+| Known differences from Loki (ranked) | **306**: 267 open, 22 documented, 9 owner-kept, 8 upstream |
+| Open differences visible in Grafana (registry impact) | **166 of 267**: 145 Explore, 18 Logs Drilldown, 3 Grafana datasource; 38 API only, 63 edge cases |
 
 **Readiness by client**
 
@@ -167,10 +167,10 @@ The Loki endpoints each client calls (registry `consumers`), with the same evide
 
 | Client | Loki endpoints it calls | Routed | Compared with Loki in tests | Proven | Open differences it shows |
 |---|---:|---:|---:|---:|---:|
-| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 144 |
+| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 145 |
 | Logs Drilldown | 11 | 11 (100%) | 11 (100%) | 9 (82%) | 18 |
 | Grafana Loki datasource | 6 | 6 (100%) | 6 (100%) | 4 (67%) | 3 |
-| Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 35 |
+| Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 38 |
 
 Read routes not implemented: `/loki/api/v1/cache/generation_numbers`, `/loki/api/v1/index/shards` (optional planner gap, low priority).
 

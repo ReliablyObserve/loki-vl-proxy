@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-36 of 184 items are locked; 13 carry an effort exception.
+36 of 186 items are locked; 14 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -378,6 +378,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/unwrap-bare-root-alike-keys-merge` | 2 × 3 ranges | 6 same | worst 0.06s / 0.05s (24h) | 0.01s † / 0.00s | same | not locked |
 | `semantics/unwrap-bare-root-json-nested-next-to-dotted` | 1 × 3 ranges | 3 same | worst 0.07s / 0.07s (24h) | 0.02s † / 0.01s | same | not locked |
 | `semantics/unwrap-bare-root-series-bucket-merge` | 2 × 2 ranges | 4 same | worst 0.06s / 0.02s (6h) | 0.03s / 0.01s | same | not locked |
+| `semantics/unwrap-bare-root-sum-series` | — | not measured | | | | not locked; exception |
 | `semantics/unwrap-conversion-error` | 22 × 5 ranges | 1 faster, 2 fixed, 75 same | worst 1.39s / 0.01s (24h) | 4.72s / 0.05s | differs; 2 slower than Loki cold | not locked; exception |
 | `semantics/unwrap-conversion-error-keep-and-pattern` | 1 × 3 ranges | 3 same | worst 0.02s (**400**) / 0.01s (**400**) (1h) | 0.01s / 0.01s | same | not locked |
 | `semantics/unwrap-duration-seconds` | 4 × 3 ranges | 6 same | worst 0.18s / 0.01s (24h) | 0.16s / 0.01s | same | not locked; exception |
@@ -394,6 +395,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/unwrap-rate-counter-one-sample-series` | 1 × 4 ranges | 4 same | worst 0.21s / 0.01s (24h) | 1.08s † / 0.01s | same | not locked |
 | `semantics/unwrap-rate-ungrouped-sum-per-stream` | 9 × 5 ranges | 2 faster, 2 fixed, 23 same | worst 1.80s / 0.01s (24h) | 4.87s / 0.05s | same | not locked |
 | `semantics/unwrap-sample-validity` | 14 × 4 ranges | 1 faster, 37 same | worst 0.21s / 0.01s (3h) | 0.37s † / 0.02s | same | not locked; exception |
+| `semantics/unwrap-stream-label-dropped-from-series` | — | not measured | | | | not locked |
 | `semantics/unwrap-sum-without-collapses` | 8 × 5 ranges | 4 faster, 22 same | worst 0.82s / 0.03s (24h) | 2.95s / 0.05s | same | not locked; exception |
 | `semantics/vector-aggregation-over-log-selector-status` | 4 × 2 ranges | 4 same | worst 0.00s (**400**) / 0.00s (**400**) (1h) | 0.00s / 0.00s | same | not locked |
 | `semantics/without-nested-under-aggregation` | 3 × 3 ranges | 5 same | worst 0.23s / 0.01s (6h) | 1.43s / 0.03s | same | not locked |

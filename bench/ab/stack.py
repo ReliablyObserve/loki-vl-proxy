@@ -27,6 +27,7 @@ The steps, in order:
      services this stack does not start are dropped.
 """
 import argparse
+import atexit
 import contextlib
 import json
 import math
@@ -226,6 +227,8 @@ class Stack:
         self.vl_container = f"{project}-victorialogs"
         self.loki_container = f"{project}-loki"
         self.artifact_dir = None
+        self.death_watch = None  # the process that records Loki's container events (watch_loki)
+        self.death_events = None  # the file it writes
 
     @property
     def overlays(self):
@@ -288,13 +291,72 @@ class Stack:
         for port in (self.loki_port, self.vl_port):
             if not port_free(port):
                 raise RuntimeError(f"port {port} is already in use; pick another with --loki-port/--vl-port")
+        self.watch_loki()
         self.compose("up", "-d", "--no-deps", "loki", "victorialogs")
         wait_http(f"{self.vl}/health", 180, "VictoriaLogs")
         wait_http(f"{self.loki}/ready", 180, "Loki")
         log(f"up: Loki {self.loki}, VictoriaLogs {self.vl} (project {self.project})")
 
     def down(self):
+        self.save_loki_deaths()
         self.compose("down", "-v", "--remove-orphans")
+
+    def watch_loki(self):
+        """Record Loki's container events from now until the stack is torn down, across fresh stacks and recreated
+        containers: how a process ended is only in them once Docker has restarted it (loki_deaths). Best effort."""
+        if self.death_watch is not None and self.death_watch.poll() is None:
+            return
+        try:
+            if self.death_events is None:
+                handle, self.death_events = tempfile.mkstemp(prefix="ab-loki-events-", suffix=".jsonl")
+                os.close(handle)
+            with open(self.death_events, "ab") as target:
+                self.death_watch = subprocess.Popen(
+                    ["docker", "events", "--since", str(int(time.time())), "--filter", "type=container",
+                     "--filter", f"container={self.loki_container}",
+                     *(x for e in ("start", "die", "oom", "kill") for x in ("--filter", f"event={e}")),
+                     "--format", "{{json .}}"], stdout=target, stderr=subprocess.DEVNULL, env=self.env)
+            atexit.register(self.stop_loki_watch)  # also for a caller without teardown: `stack.py up` keeps its stack
+        except OSError as error:
+            log(f"Loki's container events are not recorded ({error})")
+
+    def loki_deaths(self):
+        """How each Loki process that was not asked to stop ended, read from the recorded events by
+        test/registry/cmd/containerdeaths: {"recorded": whether the recording still runs, "deaths": [...], "text"}.
+        "error" instead of the deaths when they cannot be read; it never raises."""
+        if self.death_watch is None:
+            return {"recorded": False, "error": "Loki's container events were not recorded"}
+        recorded = self.death_watch.poll() is None
+        try:
+            with open(self.death_events, "rb") as source:
+                done = subprocess.run(["go", "run", "./test/registry/cmd/containerdeaths"], cwd=ROOT, stdin=source,
+                                      capture_output=True, text=True, check=False, timeout=180)
+            if done.returncode:
+                raise RuntimeError((done.stdout + done.stderr)[-2048:])
+            return {"recorded": recorded, **json.loads(done.stdout)}
+        except Exception as error:  # noqa: BLE001 - evidence must not replace the run's own failure
+            return {"recorded": recorded, "error": str(error)}
+
+    def save_loki_deaths(self):
+        """Write loki-deaths.json for the whole run so far (every run, also one without a death) and log it."""
+        if self.death_watch is None or not self.artifact_dir:
+            return
+        deaths = self.loki_deaths()
+        try:
+            with open(os.path.join(self.artifact_dir, "loki-deaths.json"), "w") as target:
+                json.dump(deaths, target, indent=2)
+        except OSError as error:
+            log(f"loki-deaths.json not written ({error})")
+        log("Loki deaths: " + (deaths.get("error") or deaths["text"] or "none")
+            + ("" if deaths["recorded"] else " (the recording ended early)"))
+
+    def stop_loki_watch(self):
+        """End the recording and remove its file; loki-deaths.json stays."""
+        if self.death_watch is not None:
+            self.death_watch.terminate()
+            self.death_watch.wait(10)
+            os.unlink(self.death_events)
+            self.death_watch = self.death_events = None
 
     def set_profile(self, profile, window=None, timeout=900):
         """Move the stack's Loki to `profile`; the seeded data and VictoriaLogs stay.
@@ -505,6 +567,8 @@ class Stack:
                         row["state"] = json.loads(result.stdout)
                 except Exception as inspect_error:  # diagnostics must not mask the original failure
                     row["inspect_error"] = str(inspect_error)
+                if backend == "loki" and self.death_watch is not None:
+                    row["process_deaths"] = self.loki_deaths()  # `state` describes the process running now
                 name = f"{prefix}-{backend}.log"
                 row["log_file"] = name
                 try:
@@ -771,8 +835,8 @@ def start_proxies(specs, out, st, service, proxies, profile="aligned", supported
 def teardown(proxies, trees, st, keep_stack=False):
     """Stop everything; one failing step never skips the others."""
     steps = [(p.stop, ()) for p in proxies] + [(remove_tree, (t,)) for t in trees]
-    if not keep_stack:
-        steps.append((st.down, ()))
+    steps.append((st.save_loki_deaths if keep_stack else st.down, ()))
+    steps.append((st.stop_loki_watch, ()))
     for fn, args in steps:
         try:
             fn(*args)
