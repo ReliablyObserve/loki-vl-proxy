@@ -7,11 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
-  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
-  Instant queries still rank by value.
+## [2.499.1] - 2026-12-27
 
 ### Fixed
 
@@ -22,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plan writes these names quoted. Found by the regexp guard fuzz target. A side effect, on the string translator's
   path only: a bare `in` or filter-function field that the regexp guard writes again is now quoted, which VictoriaLogs
   reads as the field (it rejects the bare name).
+
+## [2.499.0] - 2026-12-27
+
+### Changed
+
+- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
+  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
+  Instant queries still rank by value.
+
+### Fixed
 
 - A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
   `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that
