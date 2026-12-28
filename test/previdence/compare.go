@@ -180,8 +180,8 @@ func (c *comparison) outcomes(base, head *object) {
 
 // changedOutcomes names what changed. A test that is absent from an incomplete run was not removed.
 func (c *comparison) changedOutcomes(before, after map[string]string, baseComplete, headComplete bool) []outcomeChange {
-	labels := []string{"newly failing", "newly skipped", "removed", "recovered", "new passing"}
-	groups := make([][]string, len(labels))
+	order := []string{"newly failing", "newly skipped", "removed", "recovered", "new passing"}
+	groups := map[string][]string{}
 	var changes []outcomeChange
 	all := maps.Clone(before)
 	maps.Copy(all, after)
@@ -189,28 +189,27 @@ func (c *comparison) changedOutcomes(before, after map[string]string, baseComple
 	for _, key := range slices.Sorted(maps.Keys(all)) {
 		b, had := before[key]
 		h, has := after[key]
-		rank := -1
+		label := ""
 		switch {
 		case !has && bothComplete:
-			rank = 2
+			label = "removed"
 		case h == "fail" && b != h && (had || baseComplete):
-			rank = 0
+			label = "newly failing"
 		case h == "skip" && b != h && (had || bothComplete):
-			rank = 1
+			label = "newly skipped"
 		case h == "pass" && !had && bothComplete:
-			rank = 4
+			label = "new passing"
 		case h == "pass" && (b == "fail" || b == "skip"):
-			rank = 3
-		}
-		if rank < 0 {
+			label = "recovered"
+		default:
 			continue
 		}
-		groups[rank] = append(groups[rank], key)
-		changes = append(changes, outcomeChange{rank, key, labels[rank], cmp.Or(b, "not present"), cmp.Or(h, "not present")})
+		groups[label] = append(groups[label], key)
+		changes = append(changes, outcomeChange{slices.Index(order, label), key, label, cmp.Or(b, "not present"), cmp.Or(h, "not present")})
 	}
-	for i, keys := range groups {
-		if len(keys) > 0 {
-			c.signal("Exact case comparison: %d %s (%d top-level, %d subtests); %s.", len(keys), labels[i],
+	for _, label := range order {
+		if keys := groups[label]; len(keys) > 0 {
+			c.signal("Exact case comparison: %d %s (%d top-level, %d subtests); %s.", len(keys), label,
 				ofPopulation(keys, "top-level"), ofPopulation(keys, "subtests"), cellsOf(first(keys, 3)))
 		}
 	}
