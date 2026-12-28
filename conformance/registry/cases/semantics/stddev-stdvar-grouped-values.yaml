@@ -72,6 +72,8 @@ compare:
   fields: [values]
   expect: |
     Loki's values.
+owner_kept:
+  - metric-identity/structured-metadata-splits-series
 gap:
   status: fixed
   fixed_by: "#738"

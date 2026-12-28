@@ -174,7 +174,9 @@
       "expectation": "success",
       "expect_result_type": "streams",
       "compare": "log_entries",
-      "require_non_empty": true
+      "require_non_empty": true,
+      "min_loki_version": "3.7",
+      "min_loki_reason": "Loki 3.6 stores the level of a bare level word as unknown, Loki 3.7 as that level"
     },
     {
       "id": "regexp_negative_boundary",
@@ -194,7 +196,9 @@
       "expectation": "success",
       "expect_result_type": "streams",
       "compare": "log_entries",
-      "require_non_empty": true
+      "require_non_empty": true,
+      "min_loki_version": "3.7",
+      "min_loki_reason": "Loki 3.6 stores the level of a bare level word as unknown, Loki 3.7 as that level"
     },
     {
       "id": "regexp_dot_excludes_newline",
@@ -225,7 +229,9 @@
       "expect_result_type": "streams",
       "compare": "log_entries",
       "require_non_empty": true,
-      "proxy": "cold"
+      "proxy": "cold",
+      "min_loki_version": "3.7",
+      "min_loki_reason": "Loki 3.6 stores the level of a bare level word as unknown, Loki 3.7 as that level"
     },
     {
       "id": "regexp_long_dot_chain_exact",
@@ -850,7 +856,9 @@
       "expected_error_labels": {
         "detected_level": "error",
         "detected_level_extracted": "shadow"
-      }
+      },
+      "min_loki_version": "3.7",
+      "min_loki_reason": "a parsed key named like a label stored with the line replaces it in Loki 3.6; Loki 3.7 keeps the stored one and adds detected_level_extracted"
     },
     {
       "id": "mixed_parser_body_level_collision_filter_range",
@@ -863,7 +871,9 @@
       "expected_error_labels": {
         "detected_level": "error",
         "detected_level_extracted": "shadow"
-      }
+      },
+      "min_loki_version": "3.7",
+      "min_loki_reason": "a parsed key named like a label stored with the line replaces it in Loki 3.6; Loki 3.7 keeps the stored one and adds detected_level_extracted"
     },
     {
       "id": "mixed_parser_sort_empty_group",
