@@ -124,7 +124,7 @@ func TestLogOrderMetricExtremaLive(t *testing.T) {
 }
 
 func extremaGuardApps() []string {
-	return []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed", "forged", "nested", "trailing", "unicode", "escaped"}
+	return []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed", "forged", "nested", "trailing", "unicode", "escaped", "samevalue", "quotedseq", "repeatedtag", "similar"}
 }
 
 func seedExtremaGuards(t *testing.T, input *bytes.Buffer, end int64) {
@@ -135,6 +135,14 @@ func seedExtremaGuards(t *testing.T, input *bytes.Buffer, end int64) {
 			row := map[string]string{"app": app, "_time": time.Unix(end, 1).UTC().Format(time.RFC3339Nano)}
 			if i == 50 {
 				switch app {
+				case "quotedseq":
+					msg = `{"seq":"50","tag":"東京","ms":9,"seq":"130"}`
+				case "samevalue":
+					msg = `{"ms":9,"seq":50,"tag":"a","ms":9}`
+				case "repeatedtag":
+					msg = `{"tag":"a","ms":9,"seq":50,"tag":"b"}`
+				case "similar":
+					msg = `{"seq":50,"tag":"ms","ms":9,"ms2":"seq","xseq":"tag","Ms":8}`
 				case "duplicate":
 					msg = `{"seq":49,"tag":"b","ms":9}`
 				case "missing":
@@ -184,7 +192,7 @@ func checkExtremaGuards(t *testing.T, backend string, end int64) {
 			if err != nil || resp.StatusCode != 200 || len(data) == 0 {
 				t.Fatalf("%s %s %v %s", app, resp.Status, err, data)
 			}
-			if (m.decodeExtrema(data, 129, 64, 256) != nil) != (app == "valid" || app == "unicode") {
+			if (m.decodeExtrema(data, 129, 64, 256) != nil) != (app == "valid" || app == "unicode" || app == "similar" || app == "repeatedtag" && group == "app") {
 				t.Fatalf("unexpected verification for %s/%s: %s", group, app, data)
 			}
 		}

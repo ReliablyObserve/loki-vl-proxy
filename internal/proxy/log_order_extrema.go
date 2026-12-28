@@ -43,7 +43,10 @@ func (m orderMetric) extremaQuery(base, position string, rows, limit int) string
 	}
 	for _, name := range names {
 		key := `"` + name + `":`
-		bad = append(bad, `_msg:~`+strconv.Quote(key+`.*`+key))
+		// The flat grammar forbids whitespace around the colon, nested
+		// objects and escaped quotes. Only a member can contain this exact
+		// token. Check each key separately so two distinct keys never collide.
+		bad = append(bad, logsqlTwiceFilter([]string{key}))
 	}
 	input := base + " | limit " + strconv.Itoa(rows+1) +
 		` | fields _time,_stream,_stream_id,_msg,` + strconv.Quote(m.field) + "," + strconv.Quote(m.group) +

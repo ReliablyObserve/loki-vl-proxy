@@ -64,8 +64,11 @@ func TestLogOrderMetricExtremaAggregation(t *testing.T) {
 	for _, group := range []string{"app", "tag"} {
 		m.group = group
 		q := m.extremaQuery(`{app="test"}`, "seq", 1024, 64)
-		if !strings.Contains(q, "| extract_regexp ") || !strings.Contains(q, "NOT _lvp_valid:*") || strings.Contains(q, "[:cntrl:]") && strings.Contains(q, "NOT _msg:~") {
+		if !strings.Contains(q, "| extract_regexp ") || !strings.Contains(q, "NOT _lvp_valid:*") {
 			t.Fatalf("missing bounded validation: %s", q)
+		}
+		if !strings.Contains(q, logsqlTwiceFilter([]string{`"seq":`})) || strings.Contains(q, "_msg:~") {
+			t.Fatalf("expected literal duplicate checks: %s", q)
 		}
 		if group == "app" {
 			if strings.Count(q, "| stats by") != 1 || !strings.Contains(q, "count_uniq(p_seq)") || m.validPositions(metricExtremaRow{N: "65", Positions: "64"}) {

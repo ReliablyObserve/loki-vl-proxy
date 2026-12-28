@@ -12,7 +12,9 @@ why: |
   for ties of 64, 65, 98, 99, 128, 256 and 1024 rows, with lowering on and off.
   TestLogOrderMetricExtremaAggregation requires one exact distinct count
   for source groups and a cross-label uniqueness check for parsed groups.
-  The live test rejects forged validation markers and escaped keys.
+  The live test rejects forged validation markers, escaped keys and repeated
+  literal keys, including identical values and quoted positions. It accepts
+  similarly named keys and values that contain a key name.
   TestLogOrderMetricExtremaRejects covers partial groups, duplicate positions,
   invalid values, collisions, timestamp ambiguity and aggregate bounds.
   TestLogOrderMetricPositionBoundary checks a trusted JSON field across
