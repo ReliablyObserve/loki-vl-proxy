@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Instant `first_over_time` and `last_over_time` grouped by labels return stats groups in label order before applying a partial response limit.
 - A pinned historical archive can now resolve first and last numeric JSON samples tied at one timestamp.
   Matching settled reads can share the verified values.
+
+## [2.501.0] - 2026-12-28
+
+### Fixed
+
 - A `sum`, `count`, `min`, `max` or `avg` `without (...)` over `count_over_time`, `rate`, `bytes_over_time` or
   `bytes_rate` of a bare `| logfmt` now keeps every parsed key, as Loki does, on a window of more than 2,000 distinct
   lines (a busy service whose lines carry their own ids). Such a window answered the stream labels alone. For
