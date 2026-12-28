@@ -1480,9 +1480,11 @@
     "peer-cache-fleet-recovery": [
       "internal/cache/peer_protocol_edges_test.go",
       "internal/proxy/drilldown_answer_contained_test.go",
+      "internal/proxy/logfmt_identity_fold_hours_test.go",
       "internal/proxy/peer_warm_fetch_test.go",
       "test/e2e-fleet/alike_keys_root_test.go",
       "test/e2e-fleet/bare_root_verdicts_test.go",
+      "test/e2e-fleet/identity_fold_hours_test.go",
       "test/e2e-fleet/inventory_warm_horizon_test.go",
       "test/e2e-fleet/inventory_warm_tenant_restore_test.go",
       "test/e2e-fleet/logfmt_flag_screen_test.go",
@@ -3039,9 +3041,15 @@
       "internal/querycorpus/logfmt_identity_flags_loki_diff_test.go"
     ],
     "semantics/logfmt-identity-without-busy-service": [
+      "internal/proxy/label_order_key_test.go",
       "internal/proxy/logfmt_identity_empty_slice_test.go",
+      "internal/proxy/logfmt_identity_fold_hours_test.go",
+      "internal/proxy/logfmt_identity_line_stream_test.go",
       "internal/proxy/logfmt_identity_stored_held_test.go",
-      "internal/proxy/logfmt_identity_without_test.go"
+      "internal/proxy/logfmt_identity_without_test.go",
+      "internal/proxy/logfmt_identity_without_witness_test.go",
+      "internal/querycorpus/logfmt_without_busy_loki_diff_test.go",
+      "test/e2e-fleet/identity_fold_hours_test.go"
     ],
     "semantics/logfmt-keep-empty-empty-label-output-merge": [
       "internal/querycorpus/logfmt_identity_flags_loki_diff_test.go"
@@ -4845,7 +4853,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1039,
+  "registry_items": 1042,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6438,6 +6446,9 @@
       "loki_api_v1_series",
       "semantics/metadata-answers-include-last-24h-like-loki"
     ],
+    "internal/proxy/label_order_key_test.go": [
+      "semantics/logfmt-identity-without-busy-service"
+    ],
     "internal/proxy/label_point_window_test.go": [
       "semantics/labels-point-window-is-the-index-day"
     ],
@@ -6678,9 +6689,16 @@
       "semantics/logfmt-flags-bare-metric-identity",
       "semantics/logfmt-flags-bare-metric-past-line-bound"
     ],
+    "internal/proxy/logfmt_identity_fold_hours_test.go": [
+      "peer-cache-fleet-recovery",
+      "semantics/logfmt-identity-without-busy-service"
+    ],
     "internal/proxy/logfmt_identity_leaf_fold_test.go": [
       "quality/logfmt-line-read-early-start",
       "semantics/logfmt-without-parsed-labels-dropped"
+    ],
+    "internal/proxy/logfmt_identity_line_stream_test.go": [
+      "semantics/logfmt-identity-without-busy-service"
     ],
     "internal/proxy/logfmt_identity_lines_test.go": [
       "semantics/ungrouped-logfmt-count-drops-parsed-labels"
@@ -6705,6 +6723,9 @@
       "semantics/logfmt-identity-without-busy-service",
       "semantics/logfmt-unterminated-quote-ends-line",
       "semantics/logfmt-without-parsed-labels-dropped"
+    ],
+    "internal/proxy/logfmt_identity_without_witness_test.go": [
+      "semantics/logfmt-identity-without-busy-service"
     ],
     "internal/proxy/logfmt_identity_wrapped_test.go": [
       "semantics/logfmt-flags-bare-metric-identity",
@@ -8871,6 +8892,9 @@
     "internal/querycorpus/logfmt_unterminated_loki_diff_test.go": [
       "semantics/logfmt-unterminated-quote-ends-line"
     ],
+    "internal/querycorpus/logfmt_without_busy_loki_diff_test.go": [
+      "semantics/logfmt-identity-without-busy-service"
+    ],
     "internal/querycorpus/logfmt_without_loki_diff_test.go": [
       "semantics/logfmt-without-parsed-labels-dropped"
     ],
@@ -10735,6 +10759,10 @@
     "test/e2e-fleet/fleet_single_flight_test.go": [
       "peer-cache-fleet-single-flight"
     ],
+    "test/e2e-fleet/identity_fold_hours_test.go": [
+      "peer-cache-fleet-recovery",
+      "semantics/logfmt-identity-without-busy-service"
+    ],
     "test/e2e-fleet/inventory_warm_horizon_test.go": [
       "peer-cache-fleet-recovery",
       "semantics/label-browser-cold-first-listing",
@@ -10934,7 +10962,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1340,
+  "tests_with_markers": 1346,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11009,7 +11037,9 @@
     "quality/pipeline-error-sample-diagnostics-unverified",
     "quality/plan-coverage-ratchet",
     "quality/ranked-operand-identity-unverified",
-    "quality/series-identity-projection-unverified",
+    "quality/series-identity-json-fields-unproven",
+    "quality/series-identity-logfmt-fields-unproven",
+    "quality/series-identity-stream-metadata-unproven",
     "quality/sorted-count-composition-cardinality-unverified",
     "quality/stats-volume-freshness",
     "quality/unwrap-multi-contract-cluster-attribution",
@@ -11057,6 +11087,7 @@
     "semantics/logfmt-duplicate-key-residuals",
     "semantics/logfmt-filter-class-route-outside-plan",
     "semantics/logfmt-identity-plan-delegated",
+    "semantics/logfmt-identity-without-busy-nested",
     "semantics/logfmt-keep-empty-json-token-labels",
     "semantics/logfmt-level-filter-extra-entries",
     "semantics/logfmt-level-instant-folds",
