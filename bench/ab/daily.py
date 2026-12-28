@@ -65,6 +65,7 @@ sys.path.insert(0, HERE)
 import selection  # noqa: E402
 import history  # noqa: E402
 import over2x  # noqa: E402
+import perfhistory
 import pr_smoke  # noqa: E402
 import smoke  # noqa: E402
 import stack  # noqa: E402
@@ -80,6 +81,32 @@ SITE_DATA_FILE = "website/src/data/quality-vs-loki.json"
 # stays near 2.2 M lines and 120 k streams on a hosted runner. Fixed: every
 # day of history measures the same data.
 DAILY_BATCH, DAILY_INTERVAL = 60, 30
+
+
+def write_history(summaries, out, commit):
+    """The weekly history after a run: the summaries' lines, the trend, the acceptance, the alerts and the files they
+    keep (ratchet.json, over-2x-loki.json), all written by test/perf/cmd/perfhistory (perfhistory.py)."""
+    written = perfhistory.append(summaries, history.HISTORY, commit)
+    perfhistory.run("trend", "-dir", history.HISTORY, "-out", os.path.join(history.HISTORY, "trend.md"))
+    # The distribution per day, from the history lines (apart from the alerts: their failure must not leave it stale).
+    perfhistory.run("acceptance", "-dir", history.HISTORY)
+    # Only the sets this run wrote: a manual run of one set must not report the others' old lines again.
+    # Alerts are a report: a failure here is logged and the day is still delivered.
+    try:
+        alerts = os.path.join(out, "alerts.json")
+        perfhistory.run("alerts", "-dir", history.HISTORY, "-sets", ",".join(written), "-json", alerts,
+                        "-markdown", os.path.join(out, "alerts.md"), "-body", os.path.join(out, "alerts-body.md"))
+        with open(alerts) as f:
+            found = json.load(f)
+        stack.log(f"alerts: {len(found['regressions'])} regressions, {len(found['improvements'])} improvements, "
+                  f"{len(found['ratchet_lost'])} ratchet losses, {len(found['loki_failed'])} Loki failures, "
+                  f"ratchet {len(found['ratchet'])} rows (+{len(found['ratchet_added'])}, "
+                  f"{found['ratchet_unmeasured']} not measured), above 2x Loki {len(found['over_2x'])} rows "
+                  f"(+{len(found['over_2x_added'])}, -{len(found['over_2x_removed'])}, "
+                  f"{len(found['over_2x_new'])} pending add)")
+    except (subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError) as e:
+        stack.log(f"alerts failed, the day is delivered without them: {e!r}")
+    return written
 
 
 def main():
@@ -227,7 +254,6 @@ def main():
         stack.log(f"smoke: {verdict['rows']} rows, {len(verdict['over_2x'])} above 2x Loki, "
                   f"{len(verdict['ratchet_lost'])} ratchet rows lost; history in {smoke.DIRECTORY}")
         return 0
-    written = []
     # results/ is what the README and the reports show, and they state one run: only a full run of every set
     # replaces it. A run of some sets, or a cut-down one, still enters the history (judged if it is a full
     # measurement of its sets) but leaves the figures of the last complete run alone.
@@ -241,25 +267,7 @@ def main():
         if complete:
             with open(os.path.join(RESULTS, f"daily-{summary['set']}{suffix}.json"), "w") as f:
                 json.dump(summary, f, indent=1)
-        if history.append(summary, commit=head)[1] and summary["set"] not in written:
-            written.append(summary["set"])
-    with open(os.path.join(history.HISTORY, "trend.md"), "w") as f:
-        f.write(history.trend())
-    # The distribution per day, from the history lines (apart from the alerts: their failure must not leave it stale).
-    history.write_acceptance()
-    # Only the sets this run wrote: a manual run of one set must not report the others' old lines again.
-    # Alerts are a report: a failure here is logged and the day is still delivered.
-    try:
-        found = history.write_alerts(history.HISTORY, written, os.path.join(out, "alerts.json"),
-                                     os.path.join(out, "alerts.md"), os.path.join(out, "alerts-body.md"))
-        stack.log(f"alerts: {len(found['regressions'])} regressions, {len(found['improvements'])} improvements, "
-                  f"{len(found['ratchet_lost'])} ratchet losses, {len(found['loki_failed'])} Loki failures, "
-                  f"ratchet {len(found['ratchet'])} rows (+{len(found['ratchet_added'])}, "
-                  f"{found['ratchet_unmeasured']} not measured), above 2x Loki {len(found['over_2x'])} rows "
-                  f"(+{len(found['over_2x_added'])}, -{len(found['over_2x_removed'])}, "
-                  f"{len(found['over_2x_new'])} pending add)")
-    except Exception as e:  # noqa: BLE001
-        stack.log(f"alerts failed, the day is delivered without them: {e!r}")
+    write_history(summaries, out, head)
     for script in ("perf_evidence.py", "gaps.py"):
         subprocess.run([PY, os.path.join(ROOT, "conformance/scripts", script)], cwd=ROOT, check=True)
     # The README and docs section states this day's figures (perf_evidence.py --quality-summary).

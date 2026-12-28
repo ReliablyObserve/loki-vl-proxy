@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import reuse  # noqa: E402
 import smoke  # noqa: E402
+from gostub import EMPTY_REUSE, Go
 
 METRICS = """# HELP x y
 loki_vl_proxy_backend_duration_seconds_count{system="victorialogs",endpoint="/select/logsql/query",route="a,b"} 3
@@ -121,78 +122,43 @@ class CallsTest(unittest.TestCase):
 
 
 class SmokeReuseTest(unittest.TestCase):
+    """The smoke keeps what perfhistory reuse says; the judgement itself is tested in Go (test/perf/history)."""
+
     def setUp(self):
         self.dir = tempfile.mkdtemp()
 
-    def test_reuse_is_kept_and_a_drop_is_red(self):
+    def judged(self, **changes):
+        rows = {"control|logs | json|1h|loki-defaults": {"cold_vl_calls": 2.0, "refresh_vl_calls": 1.0, "repeat_vl_calls": 0.0}}
+        return json.dumps(dict(EMPTY_REUSE, reuse=dict(EMPTY_REUSE["reuse"], rows=1, repeat_without_vl_calls=1, **changes),
+                               reuse_rows=rows))
+
+    def test_the_rows_of_the_day_are_kept_and_the_totals_are_reported(self):
         out = tempfile.mkdtemp()
-        first = smoke.write([summary("2026-11-13", 0)], out, "2026-11-13", "c1", directory=self.dir, ratchet_dir=self.dir)
+        with Go(reuse=self.judged(cold_vl_calls=2.0)).patch():
+            first = smoke.write([summary("2026-11-13", 0)], out, "2026-11-13", "c1", directory=self.dir, ratchet_dir=self.dir)
         self.assertFalse(first["red"])
-        self.assertEqual(first["reuse"], {"rows": 1, "cold_vl_calls": 2, "repeat_vl_calls": 0, "repeat_without_vl_calls": 1,
-                                          "repeat_vl_bytes": 0, "cold_vl_bytes": 10, "exact_rows": 0, "exact_repeat_vl_calls": 0,
-                                          "exact_without_vl_calls": 0, "exact_problems": 0})
         with open(os.path.join(self.dir, smoke.REUSE_HISTORY)) as f:
             line = json.loads(f.readline())
-        self.assertEqual(line["rows"]["control|s|1h|loki-defaults"]["refresh_vl_calls"], 1)
-        # The next day the memory tier answers half: red. The moved-window repeat's calls are not judged (it asks for the
-        # buckets it lacks); a call more with the same bytes is not red.
-        second = smoke.judge([summary("2026-11-14", 1, hits=0.5)], [], self.dir)
-        self.assertTrue(second["red"])
-        self.assertEqual(len(second["reuse_lost"]), 1)
-        self.assertIn("loki:l1_memory hit ratio 1.00 -> 0.50", second["reuse_lost"][0]["detail"])
-        self.assertNotIn("calls", second["reuse_lost"][0]["detail"])
-        self.assertFalse(smoke.judge([summary("2026-11-14", 3)], [], self.dir)["red"])
+        self.assertEqual(line["rows"]["control|logs | json|1h|loki-defaults"]["refresh_vl_calls"], 1.0)
+        self.assertEqual((line["date"], line["commit"]), ("2026-11-13", "c1"))
         with open(os.path.join(out, "smoke.md")) as f:
             self.assertIn("1 rows repeat without calling VictoriaLogs", f.read())
-        # Equal reuse is not red; a row without reuse figures is not judged.
-        self.assertFalse(smoke.judge([summary("2026-11-14", 0)], [], self.dir)["red"])
-        bare = summary("2026-11-14", 0)
-        del bare["rows"][0]["reuse"]
-        self.assertEqual(smoke.judge([bare], [], self.dir)["reuse"]["rows"], 0)
 
-    def test_the_moved_window_repeat_is_judged_by_bytes(self):
-        smoke.write([summary("2026-11-13", 1, repeat_bytes=10000)], tempfile.mkdtemp(), "2026-11-13", "c1", directory=self.dir, ratchet_dir=self.dir)
-        # Bytes within the noise (a bucket more) are not red; a repeat that reads far more is.
-        self.assertFalse(smoke.judge([summary("2026-11-14", 1, repeat_bytes=14000)], [], self.dir)["red"])
-        grown = smoke.judge([summary("2026-11-14", 1, repeat_bytes=40000)], [], self.dir)
-        self.assertTrue(grown["red"])
-        self.assertIn("moved-window repeat VictoriaLogs bytes 10000 -> 40000", grown["reuse_lost"][0]["detail"])
-        # A small repeat that doubles stays under the floor.
-        smoke.write([summary("2026-11-15", 1, repeat_bytes=100)], tempfile.mkdtemp(), "2026-11-15", "c2", directory=self.dir, ratchet_dir=self.dir)
-        self.assertFalse(smoke.judge([summary("2026-11-16", 1, repeat_bytes=900)], [], self.dir)["red"])
+    def test_a_day_without_rows_adds_no_line(self):
+        with Go().patch():
+            smoke.write([summary("2026-11-13", 0)], tempfile.mkdtemp(), "2026-11-13", "c1", directory=self.dir, ratchet_dir=self.dir)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, smoke.REUSE_HISTORY)))
 
-    def test_the_exact_repeat_is_kept_apart_and_expected_to_call_nothing(self):
-        out = tempfile.mkdtemp()
-        first = smoke.write([summary("2026-11-13", 2, exact=0)], out, "2026-11-13", "c1", directory=self.dir, ratchet_dir=self.dir)
-        self.assertFalse(first["red"])
-        self.assertEqual((first["reuse"]["exact_rows"], first["reuse"]["exact_without_vl_calls"], first["reuse"]["exact_repeat_vl_calls"]), (1, 1, 0))
-        self.assertEqual(first["reuse_rows"]["control|s|1h|loki-defaults"]["exact_fill_vl_calls"], 2)
-        with open(os.path.join(out, "smoke.md")) as f:
-            text = f.read()
-        self.assertIn("An exact repeat (the same request asked again at a settled window) is the cache's to answer: 1 rows measured, "
-                      "1 without a VictoriaLogs call, 0 calls in all.", text)
-        self.assertIn("The two repeats are measured apart.", text)
-        self.assertIn("#### Exact repeats that called VictoriaLogs: 0", text)
-        # The next day the exact repeat calls VictoriaLogs: red, listed, with the calls.
-        second = smoke.judge([summary("2026-11-14", 2, exact=3)], [], self.dir)
-        self.assertTrue(second["red"])
-        self.assertIn("exact repeat VictoriaLogs calls 0 -> 3", second["reuse_lost"][0]["detail"])
-        self.assertEqual([(r["calls"], r["bytes"]) for r in second["exact_repeat_called"]], [(3, 21)])
-        # A day without an exact repeat is not compared with one, and is not 0 calls either.
-        none = smoke.judge([summary("2026-11-14", 2)], [], self.dir)
-        self.assertFalse(none["red"])
-        self.assertEqual(none["reuse"]["exact_rows"], 0)
-        # An exact repeat that could not be measured is counted, never read as a clean repeat.
-        bad = smoke.judge([summary("2026-11-14", 2, exact_problem="the repeat answered differently")], [], self.dir)
-        self.assertEqual((bad["reuse"]["exact_rows"], bad["reuse"]["exact_problems"]), (0, 1))
-        with tempfile.TemporaryDirectory() as d:
-            smoke.write([summary("2026-11-14", 2, exact_problem="x")], d, "2026-11-14", "c3", directory=self.dir, ratchet_dir=self.dir)
-            with open(os.path.join(d, "smoke.md")) as f:
-                self.assertIn("No exact repeat was measured in this run.", f.read())
-
-    def test_no_previous_day(self):
-        self.assertEqual(smoke.previous_reuse(self.dir, "2026-11-14"), {})
-        self.assertEqual(smoke.reuse_lost({"k": {"repeat_vl_calls": 3}}, {}), [])
+    def test_the_exact_repeat_is_reported_apart(self):
+        called = [{"set": "control", "shape": "a|b", "range": "1h", "profile": "aligned", "calls": 3.0, "bytes": 21.0}]
+        got = dict(EMPTY_REUSE, exact_repeat_called=called, reuse_lost=[dict(called[0], detail="exact repeat VictoriaLogs calls 0 -> 3")],
+                   reuse=dict(EMPTY_REUSE["reuse"], rows=1, exact_rows=1, exact_repeat_vl_calls=3.0))
+        with Go(reuse=json.dumps(got)).patch():
+            verdict = smoke.judge([summary("2026-11-14", 2, exact=3)], [], self.dir)
+        self.assertTrue(verdict["red"])
+        text = smoke.render(verdict, "2026-11-14", "c2")
+        self.assertIn("1 rows measured, 0 without a VictoriaLogs call, 3 calls in all.", text)
+        self.assertIn("control / a|b / 1h / aligned: 3 call(s), 21 bytes", text)
 
 
 if __name__ == "__main__":

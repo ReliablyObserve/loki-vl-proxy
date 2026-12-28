@@ -8,6 +8,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import history  # noqa: E402
 import smoke  # noqa: E402
+from gostub import EMPTY_REUSE, Go
 
 
 def row(shape, rng, main_cold, loki_cold, main_p50=0.2, loki_p50=0.2, status="200", loki_status="200", parity="same",
@@ -52,6 +53,10 @@ class PlanTest(unittest.TestCase):
 class JudgeTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
+        self.go = Go()
+        patch = self.go.patch()
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_a_row_above_twice_loki_is_red(self):
         v = smoke.judge([summary("2026-11-14", row("logs plain", "1h", 3.0, 1.0))], [], self.dir)
@@ -136,33 +141,30 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("main `0123456789`", md)
         self.assertIn("#### Rows above 2x Loki: 1", md)
         self.assertIn("control / a / 1h / loki-defaults / cold: 3.000s against Loki 1.000s", md)
-        lines = history.read(os.path.join(self.dir, history.history_name("control", "loki-defaults")))
-        self.assertEqual([e["commit"] for e in lines], ["0123456789abcdef"])
+        # The history is appended by perfhistory, on the same summary, in the smoke directory.
+        (call,) = self.go.named("append")
+        self.assertEqual(call[:5], ("append", "-dir", self.dir, "-commit", "0123456789abcdef"))
+        self.assertEqual([s["date"] for s in self.go.summaries], ["2026-11-14", "2026-11-14"])  # judged, then appended
+        self.assertEqual([c[:3] for c in self.go.named("reuse")], [("reuse", "-dir", self.dir)])
 
-
-class ReuseLostTest(unittest.TestCase):
-    """The harness gate for a redundant VictoriaLogs read: the A/B records each row's calls from the proxy's own
-    X-Loki-VL-Backend-Calls header, and an exact repeat that makes a call the previous record did not is a lost reuse
-    (the negative control of the stream label names cost proof: a redundant read on the rule's path is flagged)."""
-
-    @staticmethod
-    def rows(exact_repeat_calls):
-        return {"stream-label-names|SN2|1h|aligned": {
-            "cold_vl_calls": 1.0, "cold_vl_bytes": 100.0, "repeat_vl_calls": 0.0, "repeat_vl_bytes": 0.0,
-            "refresh_vl_calls": 0.0, "repeat_hits": {}, "exact_repeat_vl_calls": exact_repeat_calls}}
-
-    def test_a_redundant_read_on_an_exact_repeat_is_flagged(self):
-        lost = smoke.reuse_lost(self.rows(1.0), self.rows(0.0))
-        self.assertEqual(len(lost), 1)
-        self.assertEqual((lost[0]["set"], lost[0]["shape"]), ("stream-label-names", "SN2"))
-        self.assertIn("exact repeat VictoriaLogs calls 0 -> 1", lost[0]["detail"])
-
-    def test_the_same_calls_are_not_flagged(self):
-        self.assertEqual(smoke.reuse_lost(self.rows(0.0), self.rows(0.0)), [])
-        self.assertEqual(smoke.reuse_lost(self.rows(0.0), self.rows(1.0)), [])
+    def test_the_reuse_of_perfhistory_is_the_verdicts(self):
+        lost = {"set": "control", "shape": "logs | json", "range": "1h", "profile": "aligned", "detail": "d"}
+        got = dict(EMPTY_REUSE, reuse_lost=[lost])
+        go = Go(reuse=json.dumps(got))
+        with go.patch():
+            v = smoke.judge([summary("2026-11-14", row("a", "1h", 1.0, 1.0))], [], self.dir)
+        self.assertEqual(v["reuse_lost"], [lost])
+        self.assertTrue(v["red"])
+        self.assertEqual((v["reuse"], v["exact_repeat_called"], v["reuse_rows"]), (got["reuse"], [], {}))
+        self.assertIn("control / logs | json / 1h / aligned: d", smoke.render(v, "2026-11-14", "abcdef0123"))
 
 
 class JudgeCommandTest(unittest.TestCase):
+    def setUp(self):
+        patch = Go().patch()
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_judge_writes_the_verdict_of_saved_summaries(self):
         d = tempfile.mkdtemp()
         path = os.path.join(d, "summary-control.json")
