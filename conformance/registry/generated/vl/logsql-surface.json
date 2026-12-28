@@ -176,6 +176,7 @@
         "internal/proxy/bare_root_alike_keys.go",
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/label_values_stream_proof.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_presence_class.go",
@@ -327,6 +328,7 @@
         "internal/proxy/bare_root_alike_keys.go",
         "internal/proxy/bare_root_bucket_merge.go",
         "internal/proxy/label_values_stream_proof.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/numeric_first_slice.go",
         "internal/proxy/ordered_json_metric.go",
@@ -520,6 +522,7 @@
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/drilldown_burst_coalescer.go",
         "internal/proxy/label_handlers.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/manual_metric_budget.go",
         "internal/proxy/metric_agg.go",
         "internal/proxy/metric_binary.go",
@@ -612,6 +615,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/drilldown.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/metric_agg.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_class.go",
@@ -721,6 +725,7 @@
         "internal/proxy/exact_sample_read.go",
         "internal/proxy/label_handlers.go",
         "internal/proxy/label_values_stream_proof.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/manual_metric_budget.go",
         "internal/proxy/metadata_inventory.go",
         "internal/proxy/metadata_inventory_count_batch.go",
@@ -838,6 +843,7 @@
       "used_in": [
         "internal/proxy/backend_response_guard.go",
         "internal/proxy/bare_root_alike_keys.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/manual_metric_budget.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/patterns_counts.go",
@@ -862,6 +868,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/bare_root_alike_keys.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/patterns_counts.go",
         "internal/proxy/series_fold_read.go",
@@ -912,6 +919,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/unwrap_samples.go",
         "internal/translator/translator.go"
       ]
@@ -923,6 +931,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/unwrap_samples.go",
         "internal/translator/translator.go"
       ]
@@ -948,6 +957,7 @@
       "used_in": [
         "internal/proxy/absent_over_time.go",
         "internal/proxy/exact_sample_read.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/metric_agg.go",
         "internal/proxy/nested_vector_fold.go",
         "internal/proxy/patterns_counts.go",

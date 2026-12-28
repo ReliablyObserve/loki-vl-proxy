@@ -27,6 +27,7 @@ type orderMetric struct {
 	step, window                              time.Duration
 	hint                                      orderReadHint
 	discover                                  bool
+	allowExtrema                              bool
 }
 
 func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (orderMetric, bool) {
@@ -194,7 +195,13 @@ func (p *Proxy) eligibleOrderMetric(r *http.Request, query string, instant bool)
 func (p *Proxy) serveOrderMetric(w http.ResponseWriter, r *http.Request, query string, instant bool) bool {
 	m, ok := p.eligibleOrderMetric(r, query, instant)
 	// Ungrouped requests have already had their one verification attempt.
-	return ok && m.group != "" && p.serveVerifiedSamples(w, r, m)
+	if !ok || m.group == "" {
+		return false
+	}
+	// The grouped evaluator can reduce oversized ties at VL. Ungrouped
+	// reads and the raw verification helper never use this projection.
+	m.allowExtrema = m.discover && p.logOrder.evidence.groups == nil
+	return p.serveVerifiedSamples(w, r, m)
 }
 
 func (p *Proxy) serveVerifiedSamples(w http.ResponseWriter, r *http.Request, m orderMetric) bool {
@@ -354,6 +361,12 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	if g == nil {
 		return nil, nil
 	}
+	if g.overflowRows > 0 {
+		if !m.canReduceExtrema(o, g.overflowRows, budget, tenantLimit) {
+			return nil, nil
+		}
+		return m.reduceExtrema(p, r, params, o, g.overflowRows)
+	}
 	if len(g.groups) > 0 {
 		if m.step > 0 {
 			return m.projectRangeTimes(g.groups, o.keyBytes), nil
@@ -380,13 +393,14 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 }
 
 type orderMetricGroup struct {
-	groups  []*orderMetricGroup
-	absent  bool
-	stamp   int64
-	labels  map[string]string
-	rows    []any
-	pos     []byte
-	numbers []uint64
+	overflowRows int
+	groups       []*orderMetricGroup
+	absent       bool
+	stamp        int64
+	labels       map[string]string
+	rows         []any
+	pos          []byte
+	numbers      []uint64
 }
 
 func (g *orderMetricGroup) SharedValue() any         { return g }
@@ -456,9 +470,9 @@ func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservatio
 	}
 	// The count has already enforced the manual row limit. If even two
 	// complete partitions cannot fit, decline verification before fetching
-	// any rows. Only the normal evaluator can supply the answer.
+	// any rows. The caller may still verify a bounded aggregate.
 	if edge != nil && edge.rows > 2*o.rowsAllowed {
-		return nil, nil
+		return &orderMetricGroup{overflowRows: edge.rows}, nil
 	}
 	if edge == nil || edge.rows <= o.rowsAllowed || !edge.newest.After(m.from.Add(-m.window+1)) || edge.newest.After(m.to) {
 		if counted && !p.breaker.Allow() {
@@ -508,6 +522,9 @@ func (m orderMetric) readCombinedWindow(p *Proxy, r *http.Request, o logOrderObs
 	q := maps.Clone(params)
 	q.Set("limit", strconv.Itoa(o.limit))
 	g, err := m.readGroup(p, r, &o, q, remaining, false)
+	if err == nil && o.partition.newest > o.rowsAllowed {
+		return &orderMetricGroup{overflowRows: edge.rows}, nil
+	}
 	if err != nil || g == nil || len(g.groups) < 2 || o.count != edge.rows {
 		return nil, err
 	}

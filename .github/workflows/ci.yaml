@@ -1301,6 +1301,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Replay first and last tie boundaries against the Loki HTTP oracle
+        run: |
+          set -euo pipefail
+          m=test/e2e-compat/compatibility-matrix.json
+          pinned_vl_image=$(jq -er '.stack.victorialogs | select(.image_repo and .pinned_version) | "\(.image_repo):\(.pinned_version)"' "$m")
+          id=$(docker run --rm -d -p 127.0.0.1::9428 "$pinned_vl_image" -retentionPeriod=100y)
+          trap 'docker stop "$id" >/dev/null' EXIT
+          export ORDER_TEST_VL="http://$(docker port "$id" 9428/tcp)"
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$ORDER_TEST_VL/health"
+          go test -v -tags orderlive -count=1 -run '^TestLogOrderMetricExtremaLive$' ./internal/proxy | tee "$RUNNER_TEMP/order-live.log"
+          grep -q '^--- PASS: TestLogOrderMetricExtremaLive ' "$RUNNER_TEMP/order-live.log"
+
       - name: Verify sender archive generation, rotation and replay
         run: |
           python3 -m unittest discover -s scripts/compat

@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Verify grouped first and last JSON samples across large timestamp ties when a trusted writer position is configured.
+
 - Skip the extra first and last verification read when the counted rows exceed both partitions combined.
 - Keep verified first and last samples when a tie without positions cannot win on any step for its output series.
 - Check archive groups with extra stream labels for eligible first and last samples. Limit verified answer reuse to one second for late writes.

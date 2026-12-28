@@ -875,6 +875,19 @@ Set `-log-order-history-max-pages=16` to keep the smaller budget, which
 at limit 1 verifies at most 15 rows. Explicit budgets and tenant caps always
 apply. A saturated read still falls back.
 
+With `-log-order-history=true` and a trusted `-log-order-json-field` alone,
+grouped `first_over_time` and `last_over_time` can verify larger ties in
+counted windows. VictoriaLogs groups by writer position before selecting
+the smallest and largest positions per timestamp and output label. This
+costs an additional aggregation when the raw page cannot prove the result.
+The reduction accepts one stream, compact flat JSON with literal keys,
+unsigned decimal positions and values of up to 19 digits, at most 4096
+input rows and 64 output groups. It requires space for a sentinel under
+manual and tenant limits. An explicit 129-page budget lets the combined
+read detect overflow in smaller windows. Duplicate positions, conflicting
+labels or incomplete results leave evaluation to the ordinary path.
+This feature cannot recover missing writer positions.
+
 For grouped JSON range queries, a later tie with missing positions can
 be ignored for `first_over_time` only if each affected series has an
 earlier verified sample still inside the final window. For `last_over_time`
