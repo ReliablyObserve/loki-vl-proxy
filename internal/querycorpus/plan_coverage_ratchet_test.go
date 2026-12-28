@@ -46,6 +46,8 @@ func metricCoverageViolations(base, head metricSection, allowGrowth bool) []stri
 	}
 	rise("compared", base.Compared, head.Compared)
 	rise("plan_routed", base.PlanRouted, head.PlanRouted)
+	// A row the plan declares for the proxy to evaluate leaves the delegated counts; it may still become routed.
+	rise("plan_routed + plan_proxy_evaluated", base.PlanRouted+base.PlanProxyEvaluated, head.PlanRouted+head.PlanProxyEvaluated)
 	sum := func(m map[string]int) int {
 		n := 0
 		for _, v := range m {
@@ -72,6 +74,7 @@ func metricCoverageViolations(base, head metricSection, allowGrowth bool) []stri
 			}
 			where := prof + " " + kind
 			rise(where+": plan_runs", b.PlanRuns, h.PlanRuns)
+			rise(where+": plan_runs + proxy_evaluated_runs", b.PlanRuns+b.ProxyEvaluatedRuns, h.PlanRuns+h.ProxyEvaluatedRuns)
 			rise(where+": plan_matches_loki", b.PlanMatchesLoki, h.PlanMatchesLoki)
 			if !allowGrowth {
 				fall(where+": not_plan", sum(b.NotPlan), sum(h.NotPlan))
@@ -134,6 +137,7 @@ func TestMetricCoverageDirections(t *testing.T) {
 	for name, mutate := range map[string]func(*metricSection){
 		"compared fell":       func(s *metricSection) { s.Compared-- },
 		"plan_routed fell":    func(s *metricSection) { s.PlanRouted-- },
+		"evaluated fell":      func(s *metricSection) { s.PlanProxyEvaluated--; s.PlanDelegated++ },
 		"excluded grew":       func(s *metricSection) { s.Excluded["weak"]++ },
 		"a new exclusion":     func(s *metricSection) { s.Excluded["new"] = 1 },
 		"delegated grew":      func(s *metricSection) { s.PlanDelegated++ },
@@ -161,6 +165,13 @@ func TestMetricCoverageDirections(t *testing.T) {
 	better.Profiles["p"]["instant"].NotPlan = map[string]int{"x": 30}
 	if v := metricCoverageViolations(base, better, false); len(v) != 0 {
 		t.Errorf("an improvement is flagged: %v", v)
+	}
+	// A delegated row the plan declares for the proxy to evaluate leaves the delegated counts.
+	evaluated := clone()
+	evaluated.PlanProxyEvaluated, evaluated.PlanDelegated = 1, 39
+	evaluated.PlanDelegatedByReason["a"]--
+	if v := metricCoverageViolations(base, evaluated, false); len(v) != 0 {
+		t.Errorf("a row the plan evaluates is flagged: %v", v)
 	}
 	// Allowed growth lifts the delegated counts, not the others.
 	grown := clone()

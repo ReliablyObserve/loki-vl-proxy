@@ -86,6 +86,7 @@ sites	internal/queryplan/bench_test.go	2
 sites	internal/queryplan/corpus_test.go	4
 sites	internal/queryplan/loki_oracle_test.go	2
 sites	internal/queryplan/lower/binop_bench_test.go	1
+sites	internal/queryplan/lower/delegated_bench_test.go	1
 sites	internal/queryplan/lower/delete_filter_test.go	1
 sites	internal/queryplan/lower/lower_bench_test.go	1
 sites	internal/queryplan/lower/lower_test.go	1
@@ -99,6 +100,7 @@ sites	internal/queryplan/lower/route_query_test.go	1
 sites	internal/queryplan/lower/route_rank_test.go	1
 sites	internal/queryplan/lower/route_root_merge_test.go	1
 sites	internal/queryplan/lower/route_test.go	1
+sites	internal/queryplan/lower/template_stages_test.go	1
 sites	internal/queryplan/lower/unwrap_bench_test.go	1
 sites	internal/queryplan/lower/vector_agg_bench_test.go	1
 sites	internal/queryplan/lower/vector_agg_nested_bench_test.go	1

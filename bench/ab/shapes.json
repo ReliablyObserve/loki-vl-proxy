@@ -5352,6 +5352,119 @@
      ]
     }
    ]
+  },
+  "template-stages": {
+   "description": "Template stages the proxy evaluates: pattern filters and or chains after function templates (log and metric), unpack before a function template on JSON and logfmt lines (Loki's error labels, error rows dropped, Loki's 400), a selective filter between unpack and the template (a filter VictoriaLogs ran before), the empty label of a template that reads a missing status under unwrap, and two controls without a template.",
+   "ranges": ["1h", "6h", "24h"],
+   "shapes": [
+    {
+     "name": "TS1 count by a lowered method, a pattern exclude after a function label_format",
+     "query": "sum by (m) (count_over_time({service_name=\"api-gateway\"} | json | label_format m=\"{{ .method | lower }}\" !> \"<_>\\\"method\\\": \\\"GET\\\"<_>\" [5m]))",
+     "covers": [
+      "semantics/template-metric-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS2 count by a lowered method, an or chain after a function label_format",
+     "query": "sum by (m) (count_over_time({service_name=\"api-gateway\"} | json | label_format m=\"{{ .method | lower }}\" |= \"DELETE\" or \"PATCH\" [5m]))",
+     "covers": [
+      "semantics/template-metric-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS3 logs, a pattern filter after a function line_format",
+     "query": "{service_name=\"api-gateway\"} | json | line_format \"{{ .method | upper }} {{ .path }} {{ .status }}\" |> \"DELETE <_> <_>\"",
+     "logs": true,
+     "covers": [
+      "semantics/template-log-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS4 logs, an or chain after a function line_format",
+     "query": "{service_name=\"api-gateway\"} | json | line_format \"{{ .method | upper }} {{ .path }} {{ .status }}\" |= \"DELETE\" or \"PATCH\"",
+     "logs": true,
+     "covers": [
+      "semantics/template-log-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS5 logs, unpack on JSON and logfmt lines before a function line_format",
+     "query": "{service_name=~\"api-gateway|payment-service\"} | unpack | line_format \"{{ .method | upper }} {{ __line__ }}\" != \"GET\"",
+     "logs": true,
+     "covers": [
+      "semantics/template-prefix-unpack-error-labels",
+      "semantics/template-log-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS6 count by a template label over unpack on JSON and logfmt lines, error rows dropped",
+     "query": "sum by (m) (count_over_time({service_name=~\"api-gateway|payment-service\"} | unpack | label_format m=\"{{ .method | lower }}\" | __error__=\"\" [5m]))",
+     "covers": [
+      "semantics/template-prefix-unpack-error-labels",
+      "semantics/template-metric-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS7 count by a template label over unpack on JSON and logfmt lines, Loki's pipeline error",
+     "query": "sum by (m) (count_over_time({service_name=~\"api-gateway|payment-service\"} | unpack | label_format m=\"{{ .method | lower }}\" [5m]))",
+     "covers": [
+      "semantics/template-prefix-unpack-error-labels",
+      "semantics/template-metric-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS8 logs, a selective filter between unpack and a function line_format",
+     "query": "{service_name=~\"api-gateway|payment-service\"} | unpack |= \"timeout\" | line_format \"{{ .method | upper }} {{ __line__ }}\" != \"GET\"",
+     "logs": true,
+     "covers": [
+      "semantics/template-prefix-unpack-error-labels",
+      "semantics/template-log-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS9 count by a template label, a selective filter between unpack and the template",
+     "query": "sum by (m) (count_over_time({service_name=~\"api-gateway|payment-service\"} | unpack |= \"timeout\" | label_format m=\"{{ .method | lower }}\" | __error__=\"\" [5m]))",
+     "covers": [
+      "semantics/template-prefix-unpack-error-labels",
+      "semantics/template-metric-internal-error",
+      "semantics/template-empty-label-grouping",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS10 average of first load times by level, a template that reads a missing status",
+     "query": "avg by (level) (first_over_time({service_name=\"frontend-ssr\"} | json | label_format code=\"{{.status}}\" | unwrap load_ms [5m]))",
+     "covers": [
+      "semantics/average-first-by-level",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS11 control, count by method of the same lines without a template",
+     "query": "sum by (method) (count_over_time({service_name=\"api-gateway\"} | json | method!=\"GET\" [5m]))",
+     "covers": [
+      "semantics/template-metric-internal-error",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "TS12 control, logs of the same lines with no parser and no template",
+     "query": "{service_name=~\"api-gateway|payment-service\"} != \"GET\"",
+     "logs": true,
+     "covers": [
+      "semantics/template-prefix-unpack-error-labels",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
   }
  }
 }

@@ -15,6 +15,13 @@ why: |
   whose delegated answer differs from Loki's is refused (the plan coverage
   ratchet, delegated_differ_rows). Put it back with the fix:
   sort(count_over_time({service_name="nginx-ingress"} | pattern `<ip> - <_>` | line_format "{{ .a | float64 }}" | unpack [5m]))
+  Measured cause (replay of the recorded rows, lowering on and off): `pattern`
+  gives a capture the rest of the line when the literal after it is missing in
+  Loki; the native prefix route leaves the capture empty. The same difference
+  shows without a template: rows q-c45c0dbcf387 and q-4629e010afa2 of the metric
+  differential (Loki 23 series, the proxy 18 and 19) and the log row
+  q-6396ba5598db (semantics/pattern-capture-label-residual). The fix belongs to
+  the plan's lowering of `pattern`, for every query with it.
 request:
   method: GET
   path: /loki/api/v1/query_range

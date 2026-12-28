@@ -158,6 +158,9 @@ type metricQuery struct {
 	streamNames []string
 	// delegated is why the plan does not route the row for any request of the first profile (empty: it does).
 	delegated string
+	// evaluated are, per profile and request kind, the requests whose template stages the plan declares for the
+	// proxy to evaluate (lower.TemplateStagesError): counted as the plan's proxy-evaluated runs, not as not_plan.
+	evaluated map[string]map[string]bool
 	// httpReceipts keeps, in the row's record, Loki's error answers as its HTTP error writer puts them on the wire
 	// (metricLokiAnswer.HTTP).
 	httpReceipts bool
@@ -238,6 +241,9 @@ type metricScope struct {
 	// (compared through the handler alone), by the plan's delegation reason.
 	routed    int
 	delegated map[string]int
+	// proxyEvaluated counts the rows whose template stages the plan declares for the proxy to evaluate
+	// (lower.TemplateStagesError): a plan route, not a delegation.
+	proxyEvaluated int
 }
 
 // metricDiffQueries are the plan-corpus metric rows: each is compared with Loki through the handler, the plan's
@@ -260,15 +266,22 @@ func metricDiffQueries(t *testing.T) metricScope {
 			sc.excluded["the answer depends on the wall clock"]++
 			continue
 		}
-		mq := metricQuery{q: q, id: queryID("logql", q), plan: p, routes: map[string]map[string]*lower.QueryRoute{}}
+		mq := metricQuery{q: q, id: queryID("logql", q), plan: p, routes: map[string]map[string]*lower.QueryRoute{},
+			evaluated: map[string]map[string]bool{}}
 		mq.reqs = metricRequests(q, firstRangeOf(p.Root))
 		native := false
 		reason := ""
 		for _, prof := range diffProfiles() {
 			mq.routes[prof.name] = map[string]*lower.QueryRoute{}
+			mq.evaluated[prof.name] = map[string]bool{}
 			if err := metricPlanGate(q, p, metricProfile(prof)); err != nil {
 				if reason == "" {
 					reason = delegationReason(err)
+				}
+				if errors.As(err, new(*lower.TemplateStagesError)) {
+					for _, mr := range mq.reqs {
+						mq.evaluated[prof.name][mr.kind] = true
+					}
 				}
 				continue
 			}
@@ -277,6 +290,9 @@ func metricDiffQueries(t *testing.T) metricScope {
 				if err != nil {
 					if reason == "" {
 						reason = delegationReason(err)
+					}
+					if errors.As(err, new(*lower.TemplateStagesError)) {
+						mq.evaluated[prof.name][mr.kind] = true
 					}
 					continue
 				}
@@ -291,9 +307,13 @@ func metricDiffQueries(t *testing.T) metricScope {
 			sc.excluded["the query selects no line, so its fixture compares nothing"]++
 			continue
 		}
-		if native {
+		switch {
+		case native:
 			sc.routed++
-		} else {
+		case reason == lower.TemplateStagesConstruct:
+			mq.delegated = reason
+			sc.proxyEvaluated++
+		default:
 			mq.delegated = reason
 			sc.delegated[reason]++
 		}
@@ -310,13 +330,17 @@ func metricDiffQueries(t *testing.T) metricScope {
 // "<op>(", a text the handlers' request rewrite changes (a comment, a keyword in upper case), or a plan the lowering
 // does not write.
 func metricPlanGate(q string, p *queryplan.Plan, prof lower.Profile) error {
+	_, err := lower.PlanQuery(q, p, prof)
+	if errors.As(err, new(*lower.TemplateStagesError)) {
+		// The handlers evaluate the template stages whatever the spelling (templateRootRefusal reads the tree).
+		return err
+	}
 	if ra, ok := p.Root.(*queryplan.RangeAgg); ok && !strings.HasPrefix(strings.TrimSpace(q), string(ra.Op)+"(") {
 		return &lower.NotLoweredError{Construct: "RangeAgg route spelling"}
 	}
 	if logql.LowercaseKeywords(logql.StripParserFlags(logql.StripComments(q))) != q {
 		return &lower.NotLoweredError{Construct: lower.Construct(p.Root) + " route rewrite"}
 	}
-	_, err := lower.PlanQuery(q, p, prof)
 	return err
 }
 
@@ -1427,6 +1451,9 @@ type metricKindCounts struct {
 	// NotPlan the others, by reason.
 	PlanRuns int            `json:"plan_runs"`
 	NotPlan  map[string]int `json:"not_plan,omitempty"`
+	// ProxyEvaluatedRuns are the runs whose template stages the plan declares for the proxy to evaluate, compared
+	// through the handler that evaluates them (the differing ones are delegated_differ_rows too).
+	ProxyEvaluatedRuns int `json:"proxy_evaluated_runs,omitempty"`
 	// PlanMatchesLoki are the plan's runs that answer as Loki does; TranslatorMatchesLoki every run that does
 	// (reported); FloatTolerance the matching runs with a value equal only within the float tolerance.
 	PlanMatchesLoki int `json:"plan_matches_loki"`
@@ -1460,11 +1487,13 @@ type metricSection struct {
 	// Excluded counts the metric corpus rows not compared with Loki, by reason.
 	Excluded map[string]int `json:"excluded"`
 	// Compared are the rows compared with Loki; PlanRouted those the plan routes natively for at least one request
-	// of the first profile (the plan's answer is held to Loki's); PlanDelegated the others, compared through the
-	// handler alone, with the plan's delegation reasons. A row of the known-differences set
+	// of the first profile (the plan's answer is held to Loki's); PlanProxyEvaluated those whose template stages the
+	// plan declares for the proxy to evaluate (lower.TemplateStagesConstruct), compared through the handler that runs
+	// them; PlanDelegated the others, compared through the handler alone, with the plan's delegation reasons. A row of the known-differences set
 	// (loki-metric-differential-delegated-known.json) answers otherwise than Loki: an open item.
 	Compared              int            `json:"compared"`
 	PlanRouted            int            `json:"plan_routed"`
+	PlanProxyEvaluated    int            `json:"plan_proxy_evaluated"`
 	PlanDelegated         int            `json:"plan_delegated"`
 	PlanDelegatedByReason map[string]int `json:"plan_delegated_by_reason"`
 	// DelegatedDifferRows are the rows with a run the plan does not answer whose handler answer differs from Loki's.
@@ -1542,7 +1571,8 @@ func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 	sec.Excluded = scope.excluded
 	sec.Compared = len(queries)
 	sec.PlanRouted = scope.routed
-	sec.PlanDelegated = len(queries) - scope.routed
+	sec.PlanProxyEvaluated = scope.proxyEvaluated
+	sec.PlanDelegated = len(queries) - scope.routed - scope.proxyEvaluated
 	sec.PlanDelegatedByReason = scope.delegated
 	if len(stale) > 1 {
 		t.Logf("every stale answer (LVP_METRIC_DIFF_RERECORD takes the queries after the last \" of \"):\n%s", strings.Join(stale, "\n"))
@@ -1723,7 +1753,12 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 				}
 				route := mq.routes[prof.name][mr.kind]
 				notPlan := ""
+				evaluated := false
 				switch {
+				case route == nil && mq.evaluated[prof.name][mr.kind]:
+					evaluated = true
+					c.ProxyEvaluatedRuns++
+					notPlan = lower.TemplateStagesConstruct
 				case route == nil:
 					notPlan = "the route rule delegates the request"
 				case len(run.sent) == 0:
@@ -1750,7 +1785,9 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 					}
 				}
 				if notPlan != "" {
-					c.NotPlan[notPlan]++
+					if !evaluated {
+						c.NotPlan[notPlan]++
+					}
 					if !matches {
 						if handlerDiffers[mq.id] == nil {
 							handlerDiffers[mq.id] = map[string]bool{}

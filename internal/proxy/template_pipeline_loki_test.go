@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -62,6 +63,9 @@ type templatePipelineRequest struct {
 	// known is the registry case of a difference from Loki the request is held at: the answer must still differ, so
 	// the list only shrinks (a request that answers as Loki fails until it is dropped and its case closed).
 	known string
+	// tiesOf, when set, is the id of the request without its ranking: series tie at the ranking's cut, and Loki picks
+	// among them at random, so the answer is held to one Loki can give (templateTiedRankingDiff).
+	tiesOf string
 }
 
 // templateStatsReads are the VictoriaLogs stats reads of an instant binary expression whose operands read the same
@@ -262,7 +266,12 @@ func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.
 			rec := httptest.NewRecorder()
 			statsReads.Store(0)
 			mux.ServeHTTP(rec, req)
-			diff := templatePipelineDiff(q, loki[q.id], rec)
+			diff := ""
+			if q.tiesOf != "" {
+				diff = templateTiedRankingDiff(loki[q.id], loki[q.tiesOf], rec)
+			} else {
+				diff = templatePipelineDiff(q, loki[q.id], rec)
+			}
 			if q.known != "" {
 				if diff == "" {
 					t.Errorf("%s %s %q: answers as Loki: drop it from the known differences and close %s", v.version, q.id, q.query, q.known)
@@ -314,6 +323,67 @@ func templatePipelineDiff(q templatePipelineRequest, want lokiEngineAnswer, got 
 		// frame) sees that order.
 		if g, w := templateStreamOrder(got.Body.Bytes()), templateStreamOrder(want.Body); !slices.Equal(g, w) {
 			return fmt.Sprintf("stream order\n got: %v\nwant: %v", g, w)
+		}
+	}
+	return ""
+}
+
+// templateTiedRankingDiff holds the answer of a ranking whose cut falls among tied series to one Loki can give: at each
+// time as many series with the same values as Loki's recorded answer, each a series of Loki's unranked answer with its
+// value there. ranked and unranked are Loki's answers of the ranking and of its operand.
+func templateTiedRankingDiff(ranked, unranked lokiEngineAnswer, got *httptest.ResponseRecorder) string {
+	if got.Code != http.StatusOK || ranked.Status != http.StatusOK || unranked.Status != http.StatusOK {
+		return fmt.Sprintf("got %d %.400s, Loki's ranking %d, its operand %d, want 200", got.Code, got.Body, ranked.Status, unranked.Status)
+	}
+	// points is the value of each series at each time.
+	points := func(body []byte) (map[string]map[string]string, error) {
+		var r struct {
+			Data struct {
+				Result []struct {
+					Metric map[string]string `json:"metric"`
+					Value  []any             `json:"value"`
+					Values [][]any           `json:"values"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &r); err != nil {
+			return nil, err
+		}
+		out := map[string]map[string]string{}
+		for _, s := range r.Data.Result {
+			delete(s.Metric, "detected_level") // the engine oracle does not derive it
+			if s.Value != nil {
+				s.Values = append(s.Values, s.Value)
+			}
+			for _, v := range s.Values {
+				at := fmt.Sprint(v[0])
+				if out[at] == nil {
+					out[at] = map[string]string{}
+				}
+				out[at][canonicalLabelsKey(s.Metric)] = fmt.Sprint(v[1])
+			}
+		}
+		return out, nil
+	}
+	var answers [3]map[string]map[string]string
+	for i, body := range [][]byte{got.Body.Bytes(), ranked.Body, unranked.Body} {
+		var err error
+		if answers[i], err = points(body); err != nil {
+			return err.Error()
+		}
+	}
+	g, w, all := answers[0], answers[1], answers[2]
+	if len(g) != len(w) || len(w) == 0 {
+		return fmt.Sprintf("%d times answered, Loki answers %d", len(g), len(w))
+	}
+	for at, series := range w {
+		if a, b := slices.Sorted(maps.Values(g[at])), slices.Sorted(maps.Values(series)); !slices.Equal(a, b) {
+			return fmt.Sprintf("at %s the values %v, Loki's %v", at, a, b)
+		}
+		for name, value := range g[at] {
+			if all[at][name] != value {
+				return fmt.Sprintf("at %s the series %s=%s, Loki's operand has %q", at, name, value, all[at][name])
+			}
 		}
 	}
 	return ""

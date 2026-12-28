@@ -1,7 +1,6 @@
 id: semantics/template-metric-internal-error
 title: Aggregations over composed templates fail on accepted queries
 pending: true
-evidence: needs recording
 proves:
   - loki_api_v1_query
   - loki_api_v1_query_range
@@ -10,15 +9,24 @@ why: |
   The proxy returns HTTP 500 for a metric pipeline accepted by Loki.
   The discovery run at ea15cb2c records excerpts. Replay each linked shape
   against identical seeded rows before claiming equality.
-  The discovery query is not in the request: the plan delegates it and the
-  proxy's answer differs from Loki's recorded answer, and a new corpus row
-  whose delegated answer differs from Loki's is refused (the plan coverage
-  ratchet, delegated_differ_rows). Put it back with the fix:
-  count by (level) (min_over_time({namespace="prod"} | line_format "{{ .a | b64dec }}" | detected_level="error" |> "x" | unwrap duration_ms [5m]))
+  The plan now declares these template stages (proxy-evaluated template stages):
+  a pattern line filter (|> or !>) or a line filter with `or` alternatives after a
+  function template runs in the proxy's template evaluator as Loki runs it, so the
+  metric answers 200 with Loki's series. An ip() line filter after a template is a
+  separate open case (semantics/template-ip-line-filter-internal-error).
+corpus:
+  size: 4
+  dimensions:
+    shapes:
+      - query: 'sum by (level) (count_over_time({namespace="prod"} | line_format "{{ .a | duration_seconds }}" |> "<_>x" | drop a!="b" [5m]))'
+      - query: 'max by (level) (quantile_over_time(0.9, {service_name="payment-service"} | line_format "{{ .a | b64enc }}" |> "x" | logfmt --strict --keep-empty a | unwrap duration_ms | __error__="" [5m]))'
+      - query: 'sort(min_over_time({service_name="api-gateway"} | unpack | label_format a="{{ .b | trim }}" !> "<_> <_>" | unwrap duration_ms | __error__="" [5m]))'
+      - query: 'sort(count_over_time({service_name="api-gateway"} | line_format "{{ .a | unixEpoch }}" |> "<_>x" | unpack [5m]))'
 request:
   method: GET
   path: /loki/api/v1/query_range
   params:
+    query: "count by (level) (min_over_time({namespace=\"prod\"} | line_format \"{{ .a | b64dec }}\" | detected_level=\"error\" |> \"x\" | unwrap duration_ms [5m]))"
     start: "1798289160"
     end: "1798292760"
     step: "60"
@@ -30,23 +38,29 @@ compare:
   fields: [status, data.result]
   expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
 gap:
-  status: open
+  status: fixed
+  fixed_by: '#2494'
   impact: explore-visible
   effort: M
-  area: /loki/api/v1/query_range
+  area: 'internal/queryplan/lower/template_stages.go (TemplateLineFilterRuns, TemplateStagesError), internal/queryplan/lower/template_reach.go and internal/queryplan/lower/template_stages_labels.go (what the template stages reach), internal/proxy/template_pipeline.go templateLineFilter, internal/logql/pattern_filter.go PatternLineFilterKeeps'
   loki: HTTP 200 and the complete ordered result
-  proxy: The proxy returns HTTP 500 for a metric pipeline accepted by Loki.
-  planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
+  proxy: 'HTTP 200 and the same series and values as Loki on every request kind and VictoriaLogs version'
+  planned_test: 'TestTemplateStageCasesMatchLoki, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus); TestTemplateLineFiltersMatchLoki (internal/proxy)'
   clusters:
     - '045fc096'
     - 'ae292732'
     - '68505e30'
-    - 'f863c8a6'
     - '2ff967ae'
     - 'c4849941'
     - '62b9a032'
     - '08523409'
     - 'e3fe89b3'
-    - 'a1a19e1b'
     - 'd82b86f6'
     - '9ef723c5'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

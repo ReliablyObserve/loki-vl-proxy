@@ -1,0 +1,50 @@
+id: semantics/template-ip-line-filter-internal-error
+title: An ip() line filter after a function template fails on accepted queries
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The proxy returns HTTP 500 for log and metric pipelines accepted by Loki when an
+  ip() line filter follows a line_format or label_format template that calls a
+  function. The line such a filter reads is the template's output, which only the
+  proxy's template evaluator has, and the evaluator has no ip() matcher; the plan
+  does not declare these stages (lower.TemplateLineFilterRuns refuses ip()).
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+  The queries are not in the request or the corpus: the plan delegates them and
+  the answer differs from Loki's, which the plan coverage ratchet refuses for a
+  new corpus row (delegated_differ_rows). Put them back with the fix:
+  {service_name="nginx-ingress"} | line_format "{{ .a | b64dec }}" |= ip("1.2.3.4") | regexp `(?P<a>\d+)`
+  {namespace="prod"} | line_format "{{ .a | add 1 }}" |~ "a" or "b" or "c" |= ip("1.2.3.4")
+  sum by (level) (count_over_time({service_name="nginx-ingress"} | line_format "{{ .a | b64dec }}" |= ip("1.2.3.4") | regexp `(?P<a>\d+)` [5m]))
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    start: "1798289160"
+    end: "1798292760"
+    limit: "100"
+    direction: "backward"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 200 and the complete ordered result
+  proxy: The proxy returns HTTP 500 for a pipeline accepted by Loki.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
+  clusters:
+    - 'e6715d1c'
+    - '7a5b98ab'
+    - 'f863c8a6'
+    - 'a1a19e1b'

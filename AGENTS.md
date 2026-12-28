@@ -851,6 +851,16 @@ case a pull request touches is checked through it.
   otherwise it is listed with the exact query, the three answers and the plan step that removes it.
 - Planner changes carry per-stage latency, cost and cache metrics, and the planner's choice (route, parts, guards) is
   visible in the request's debug fields so a reviewer can see which route answered.
+- A part the proxy evaluates itself is a typed plan decision, not a handler's own choice: the template stages of a query
+  (`lower.DeclareTemplateStages`, the split and the stages the evaluator runs) are answered by the lowering's entry
+  points as `lower.TemplateStagesError` when the answer reads what they write (`lower.TemplateStagesReach`), and the
+  handlers read the split from it. The error unwraps to `NotLoweredError{"proxy-evaluated template stages"}` for code
+  that only asks whether the plan writes the query; the metric differential counts such rows in `plan_proxy_evaluated`,
+  apart from `plan_delegated` (per request kind `proxy_evaluated_runs`, apart from `not_plan`), `plan_routed` plus
+  `plan_proxy_evaluated` and `plan_runs` plus `proxy_evaluated_runs` may only rise, and route parity keys the rows'
+  digests and VictoriaLogs calls under the construct "proxy-evaluated template stages". The declaration is held to
+  the handlers by `TestTemplateStagesDecisionMatchesTheHandlers` (no request declared that the handlers do not
+  evaluate, none evaluated whose lowering delegates it undeclared).
 
 ## Serving a construct from the query plan
 

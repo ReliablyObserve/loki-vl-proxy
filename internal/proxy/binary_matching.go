@@ -218,7 +218,9 @@ func binaryLabelKey(labels map[string]string) string {
 
 func binaryResultLabels(many, one map[string]string, vm *physical.Matching) map[string]string {
 	if vm == nil {
-		return many
+		// Loki writes the result without the empty labels an operand holds (a label a template wrote empty,
+		// semantics/template-empty-label-grouping), as it does under on and ignoring.
+		return binaryMatchingLabels(many, nil)
 	}
 	grouped := vm.GroupSide != "" || len(vm.GroupLeft) > 0 || len(vm.GroupRight) > 0
 	if !grouped {

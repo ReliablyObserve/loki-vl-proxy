@@ -121695,6 +121695,7 @@
       "warm_p50": 0.15
     }
   ],
+  "semantics/average-first-by-level": [],
   "semantics/binary-operand-literals-reprint": [
     {
       "baseline": "release",
@@ -162993,6 +162994,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/template-empty-label-grouping": [],
   "semantics/template-function-parsers-and-unwrap": [
     {
       "baseline": "release",
@@ -163047,6 +163049,9 @@
       "warm_p50": 0.049
     }
   ],
+  "semantics/template-log-internal-error": [],
+  "semantics/template-metric-internal-error": [],
+  "semantics/template-prefix-unpack-error-labels": [],
   "semantics/translator-writes-unpack-as-unpack-json": [
     {
       "baseline": "release",

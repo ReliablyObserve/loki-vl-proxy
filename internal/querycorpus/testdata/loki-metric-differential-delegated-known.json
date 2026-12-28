@@ -786,14 +786,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"api-gateway\",env=\"production\"} | regexp \"\\\"status\\\":(?P<status>[0-9]+)\" | status=~\"5..\" [5m])"
   },
-  "q-bff09a924c64": {
-    "case": "semantics/delegated-metric-series-labels-differ",
-    "classes": {
-      "series: misses a label": "a label Loki returns is missing from the series"
-    },
-    "delegation": "VectorAgg LogSelect label format function",
-    "q": "sum by (x) (count_over_time({env=\"production\"} | label_format x=\"{{ .level | ToUpper }}\" [5m]))"
-  },
   "q-c45c0dbcf387": {
     "case": "semantics/translator-copies-unspaced-parser",
     "classes": {

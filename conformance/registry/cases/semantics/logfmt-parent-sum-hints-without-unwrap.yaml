@@ -28,6 +28,13 @@ why: |
   reads every row (4.2 s cold over 24h of 560k lines, where the stats read takes
   0.1 s); the fix is a planner route of the parser that keeps the stats read.
 
+  A label_format between the list and the unwrap does not change this: over lines `v=1 s=OK n=0`,
+  `sum by (k) (sum_over_time({app="tl"} | logfmt w="v", s | label_format k="{{ .s | lower }}" | unwrap w [5m]))`
+  answers nothing on Loki, and so does sum by (k, s); the query without the sum, and under avg by, max by and count by,
+  answers its series. The proxy answers a series per k under both sums. With plain names (`logfmt v, s`) the answer
+  depends on which key comes first in the line. The plan leaves the template stages of a logfmt list directly under
+  such a sum undeclared (lower.TemplateStages.Open).
+
   Recorded from Loki's engine (TestExtractionListParentHintsMatchLoki,
   internal/querycorpus, VictoriaLogs v1.49.0 and v1.56.0, recorded in
   testdata/extraction-list-parent-hints-loki-diff.jsonl.gz): 19 queries of

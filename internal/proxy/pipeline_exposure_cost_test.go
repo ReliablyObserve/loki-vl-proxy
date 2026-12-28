@@ -13,6 +13,7 @@ import (
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // pipelineAddsLabelsRecursive is the implementation before exposureAt: every
@@ -36,7 +37,7 @@ func pipelineAddsLabelsRecursive(pipeline []logqlpkg.Stage) lineFieldExposure {
 			for _, f := range s.Fields {
 				x := lineExtraction{name: f.Name, path: []string{f.Expression}, logfmt: s.Type == logqlpkg.ParserLogfmt}
 				if !x.logfmt {
-					x.path = lokiJSONExpressionPath(f.Expression)
+					x.path = lower.JSONExpressionPath(f.Expression)
 				}
 				if x.path != nil {
 					exposure.extractions = append(exposure.extractions, x)
@@ -110,7 +111,7 @@ func pipelineAddsLabelsPerPrefix(pipeline []logqlpkg.Stage) lineFieldExposure {
 			for _, f := range s.Fields {
 				x := lineExtraction{name: f.Name, path: []string{f.Expression}, logfmt: s.Type == logqlpkg.ParserLogfmt}
 				if !x.logfmt {
-					x.path = lokiJSONExpressionPath(f.Expression)
+					x.path = lower.JSONExpressionPath(f.Expression)
 				}
 				if x.path != nil {
 					exposure.extractions = append(exposure.extractions, x)

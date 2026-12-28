@@ -1,0 +1,47 @@
+id: semantics/template-label-read-by-an-inner-group
+title: An aggregation without a grouping over a group by a label a template writes answers as if the label were one value (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  `max(sum by (k) (count_over_time({app="x"} | json | label_format k="{{ .s | lower }}" [5m])))` over 30 lines, 15 with
+  s=OK and 15 with s=Slow, answers 30 where Loki answers 15. `sum(max by (k) (...))` of the same count answers 30 where
+  Loki adds the largest series of each group.
+
+  The template calls a function. VictoriaLogs' format pipe has none and writes the template's text as k, the same text
+  on every line, so every line falls into one group. The proxy evaluates such a template itself when the answer reads
+  its output, and the check for that (lower.TemplateStagesReach) passes on only the labels the outer aggregation keeps:
+  an aggregation without a grouping keeps none, so k reads as unused. That holds only when sums stand above it. Under
+  any other aggregation, how the groups are split changes the value.
+
+  The same check misses a template whose label no grouping names, under an aggregation that reads each series:
+  `min by (s)`, `sum without (k)` and `sum` over max_over_time or avg_over_time of `| logfmt | label_format k=...`
+  aggregate one series per stream, where Loki has one per set of parsed labels. After `| json` those forms are the
+  accepted deviation parsed-identity/dynamic-key-parsers; the grouping by k above is not.
+
+  Measured on range and instant queries over count, rate, bytes and unwrapped functions, after json and logfmt, against
+  Loki's engine with VictoriaLogs v1.49.0 and v1.56.0. The plan does not declare these queries, and `main` answers the same.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: '0'
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: Loki's series and values.
+gap:
+  status: open
+  impact: explore-visible
+  effort: S
+  area: internal/queryplan/lower/template_reach.go (templateOutputReaches, VectorAgg) and its copy in internal/proxy/line_format_funcs.go
+  loki: each group by k is aggregated on its own
+  proxy: one group for all lines
+  planned_test: a recorded comparison of these forms with Loki, over json and logfmt, range and instant
+  clusters: []

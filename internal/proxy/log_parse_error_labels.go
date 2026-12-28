@@ -11,6 +11,7 @@ import (
 	fj "github.com/valyala/fastjson"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
@@ -103,7 +104,7 @@ func (w *jsonLineErrorWalk) parser(s *logqlpkg.ParserStage) bool {
 		if len(s.Fields) > 0 {
 			w.out.kind = jsonLineErrorExpressions
 			for _, f := range s.Fields {
-				path := lokiJSONExpressionPath(f.Expression)
+				path := lower.JSONExpressionPath(f.Expression)
 				if len(path) == 0 {
 					return false
 				}

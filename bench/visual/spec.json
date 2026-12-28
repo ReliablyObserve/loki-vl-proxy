@@ -1545,6 +1545,54 @@
    ]
   },
   {
+   "id": "explore-template-pattern-metric",
+   "kind": "explore",
+   "query": "sum by (m) (count_over_time({service_name=\"api-gateway\"} | json | label_format m=\"{{ .method | lower }}\" !> \"<_>\\\"method\\\": \\\"GET\\\"<_>\" [$__auto]))",
+   "covers": [
+    "semantics/template-metric-internal-error",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/template-metric-internal-error"
+   ]
+  },
+  {
+   "id": "explore-logs-template-or",
+   "kind": "explore",
+   "query": "{service_name=\"api-gateway\"} | json | line_format \"{{ .method | upper }} {{ .path }} {{ .status }}\" |= \"DELETE\" or \"PATCH\"",
+   "covers": [
+    "semantics/template-log-internal-error",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/template-log-internal-error"
+   ]
+  },
+  {
+   "id": "explore-logs-unpack-template",
+   "kind": "explore",
+   "query": "{service_name=~\"api-gateway|payment-service\"} | unpack | line_format \"{{ .method | upper }} {{ __line__ }}\" != \"GET\"",
+   "covers": [
+    "semantics/template-prefix-unpack-error-labels",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/template-prefix-unpack-error-labels"
+   ]
+  },
+  {
+   "id": "explore-unpack-template-metric",
+   "kind": "explore",
+   "query": "sum by (m) (count_over_time({service_name=~\"api-gateway|payment-service\"} | unpack |= \"timeout\" | label_format m=\"{{ .method | lower }}\" | __error__=\"\" [$__auto]))",
+   "covers": [
+    "semantics/template-prefix-unpack-error-labels",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/template-empty-label-grouping"
+   ]
+  },
+  {
    "id": "explore-logs-line-format",
    "kind": "explore",
    "query": "{env=\"production\"} | json | line_format \"{{.message}}\"",

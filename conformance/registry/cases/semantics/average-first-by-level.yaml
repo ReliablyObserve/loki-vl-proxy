@@ -1,7 +1,6 @@
 id: semantics/average-first-by-level
 title: Averaging first samples by level yields a smaller value
 pending: true
-evidence: needs recording
 proves:
   - loki_api_v1_query_range
 consumer: explore
@@ -9,15 +8,15 @@ why: |
   The info group has a lower sample after JSON parsing and label formatting.
   The discovery run at ea15cb2c records excerpts. Replay each linked shape
   against identical seeded rows before claiming equality.
-  The discovery query is not in the request: the plan delegates it and the
-  proxy's answer differs from Loki's recorded answer, and a new corpus row
-  whose delegated answer differs from Loki's is refused (the plan coverage
-  ratchet, delegated_differ_rows). Put it back with the fix:
-  avg by (level) (first_over_time({service_name="api-gateway"} | json | label_format code="{{.status}}" | unwrap duration_ms [5m]))
+  Cause: on the unwrap conversion error route a label_format template that reads a
+  missing label wrote no label, while Loki's series names the label with an empty
+  value; the series kept apart in Loki were merged. A template now writes its text,
+  empty included; a rename of a missing label still drops it.
 request:
   method: GET
   path: /loki/api/v1/query_range
   params:
+    query: "avg by (level) (first_over_time({service_name=\"api-gateway\"} | json | label_format code=\"{{.status}}\" | unwrap duration_ms [5m]))"
     start: "1798289160"
     end: "1798292760"
     step: "60"
@@ -29,12 +28,22 @@ compare:
   fields: [status, data.result]
   expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
 gap:
-  status: open
+  status: fixed
+  fixed_by: '#2494'
   impact: explore-visible
   effort: M
-  area: /loki/api/v1/query_range
+  area: 'internal/proxy/unwrap_conversion_error.go unwrapLabelFormat'
   loki: HTTP 200 and the complete ordered result
-  proxy: The info group has a lower sample after JSON parsing and label formatting.
-  planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
+  proxy: 'the same series and values as Loki'
+  planned_test: 'TestTemplateStageCasesMatchLoki, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  visual: none
+  visual_reason: 'proven by the recorded Loki and VictoriaLogs metric differential on the discovery rows; the panel needs rows without the status field under the same level, which the stack data may not hold'
   clusters:
     - 'a27408af'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

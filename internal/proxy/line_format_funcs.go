@@ -1263,6 +1263,17 @@ type templateFacts struct {
 	// seriesLabelFormat is labelFormatSeriesReaches of the text as it is: what the template pipeline evaluator
 	// answers when it runs the query (the native routes leave the label out of the series).
 	seriesLabelFormat bool
+	// orLineFilter is whether a line filter of the query has `or` alternatives, which the evaluator runs all of since
+	// the plan declares them (templateLineFiltersResponseVersion).
+	orLineFilter bool
+	// unpackBeforeTemplate is whether an unpack runs before a template that calls a function, which the evaluator runs
+	// since the plan splits at it (templateUnpackPrefixResponseVersion).
+	unpackBeforeTemplate bool
+	// groupsLabels is whether a metric query groups its series by labels, relabels them or joins two vectors (a vector
+	// aggregation with by or without, label_replace, a binary operation), whose answer reads the labels a stage wrote
+	// empty, or sums the samples of an unwrapped label, which the evaluator adds in the order of their time
+	// (templateEmptyLabelsResponseVersion).
+	groupsLabels bool
 }
 
 // queryTemplateFacts is the template facts of query, computed once per memoised parse (the plan memo entry keeps
@@ -1285,7 +1296,10 @@ func queryTemplateFacts(query string) templateFacts {
 		answerChanged: templateAnswerChanged(query, e.expr),
 		reaches:       templateOutputReaches(e.expr, keepAll),
 		// Metric queries only: a log query's entries carry every label VictoriaLogs' format pipe writes.
-		seriesLabelFormat: labelFormatSeriesReaches(e.expr, keepAll, true),
+		seriesLabelFormat:    labelFormatSeriesReaches(e.expr, keepAll, true),
+		orLineFilter:         exprHasOrLineFilter(e.expr),
+		unpackBeforeTemplate: exprUnpacksBeforeTemplate(e.expr),
+		groupsLabels:         exprGroupsLabels(e.expr),
 	}
 	e.templates.Store(f)
 	return *f
@@ -1384,6 +1398,98 @@ func logQueryTemplateRefused(lq *logqlpkg.LogQuery) bool {
 				if t := logqlpkg.ParseLineTemplate(f.Value); !f.Rename && t != nil && len(t.Funcs) > 0 && labelRead(f.Name, lq.Pipeline[i+1:], keepAll) {
 					return true
 				}
+			}
+		}
+	}
+	return false
+}
+
+// exprHasOrLineFilter is whether a line filter of e has `or` alternatives.
+func exprHasOrLineFilter(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.LogQuery:
+		return slices.ContainsFunc(v.Pipeline, func(stage logqlpkg.Stage) bool {
+			s, ok := stage.(*logqlpkg.LineFilterStage)
+			return ok && len(s.Or) > 0
+		})
+	case *logqlpkg.RangeAggregation:
+		return exprHasOrLineFilter(v.Inner)
+	case *logqlpkg.VectorAggregation:
+		return exprHasOrLineFilter(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		return exprHasOrLineFilter(v.Left) || exprHasOrLineFilter(v.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && exprHasOrLineFilter(v.Inner)
+	}
+	return false
+}
+
+// exprGroupsLabels is whether a metric expression of e groups series by labels (a vector aggregation with a by or
+// without clause), relabels them (label_replace) or joins two vectors (a binary operation between two metric
+// expressions, whose result Loki writes without empty labels).
+func exprGroupsLabels(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.VectorAggregation:
+		return v.Grouping != nil || sumsUnwrappedSamples(v) || exprGroupsLabels(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		_, leftScalar := v.Left.(*logqlpkg.LiteralExpr)
+		_, rightScalar := v.Right.(*logqlpkg.LiteralExpr)
+		return !leftScalar && !rightScalar || exprGroupsLabels(v.Left) || exprGroupsLabels(v.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Func == "label_replace" || v.Inner != nil && exprGroupsLabels(v.Inner)
+	}
+	return false
+}
+
+// sumsUnwrappedSamples is whether v is a sum directly over sum_over_time or rate of an unwrapped label, whose samples
+// the evaluator adds in the order of their time (templateSumsSamples).
+func sumsUnwrappedSamples(v *logqlpkg.VectorAggregation) bool {
+	ra, ok := v.Inner.(*logqlpkg.RangeAggregation)
+	if !ok || v.Op != logqlpkg.VectorSum || ra.Op != logqlpkg.RangeSumOverTime && ra.Op != logqlpkg.RangeRate {
+		return false
+	}
+	q, ok := ra.Inner.(*logqlpkg.LogQuery)
+	return ok && slices.ContainsFunc(q.Pipeline, func(s logqlpkg.Stage) bool { _, unwrap := s.(*logqlpkg.UnwrapStage); return unwrap })
+}
+
+// exprUnpacksBeforeTemplate is whether a log query of e runs an unpack before a line_format or label_format whose
+// template calls a function.
+func exprUnpacksBeforeTemplate(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.LogQuery:
+		unpack := false
+		for _, stage := range v.Pipeline {
+			switch s := stage.(type) {
+			case *logqlpkg.ParserStage:
+				unpack = unpack || s.Type == logqlpkg.ParserUnpack
+			case *logqlpkg.LineFormatStage, *logqlpkg.LabelFormatStage:
+				if unpack && stageCallsFunction(s) {
+					return true
+				}
+			}
+		}
+	case *logqlpkg.RangeAggregation:
+		return exprUnpacksBeforeTemplate(v.Inner)
+	case *logqlpkg.VectorAggregation:
+		return exprUnpacksBeforeTemplate(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		return exprUnpacksBeforeTemplate(v.Left) || exprUnpacksBeforeTemplate(v.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && exprUnpacksBeforeTemplate(v.Inner)
+	}
+	return false
+}
+
+// stageCallsFunction is whether a line_format or label_format stage's template calls a function.
+func stageCallsFunction(stage logqlpkg.Stage) bool {
+	switch s := stage.(type) {
+	case *logqlpkg.LineFormatStage:
+		t := logqlpkg.ParseLineTemplate(s.Template)
+		return t != nil && len(t.Funcs) > 0
+	case *logqlpkg.LabelFormatStage:
+		for _, f := range s.Formats {
+			if t := logqlpkg.ParseLineTemplate(f.Value); !f.Rename && t != nil && len(t.Funcs) > 0 {
+				return true
 			}
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -558,7 +557,7 @@ func pipelineAddsLabels(pipeline []logqlpkg.Stage) lineFieldExposure {
 			for _, f := range s.Fields {
 				x := lineExtraction{name: f.Name, path: []string{f.Expression}, logfmt: s.Type == logqlpkg.ParserLogfmt}
 				if !x.logfmt {
-					x.path = lokiJSONExpressionPath(f.Expression)
+					x.path = lower.JSONExpressionPath(f.Expression)
 				}
 				if x.path != nil {
 					exposure.extractions = append(exposure.extractions, x)
@@ -1206,41 +1205,6 @@ func jsonLineValue(line []byte, path []string) string {
 		return ""
 	}
 	return string(value)
-}
-
-// lokiJSONExpressionPath turns a Loki json expression (`a.b`, `a[0]`,
-// `["a b"].c`) into a key path, array indexes as "[n]"; nil when it cannot
-// be read.
-func lokiJSONExpressionPath(expr string) []string {
-	var path []string
-	for i := 0; i < len(expr); {
-		switch c := expr[i]; c {
-		case '.':
-			i++
-		case '[':
-			end := strings.IndexByte(expr[i:], ']')
-			if end < 0 {
-				return nil
-			}
-			inner := strings.TrimSpace(expr[i+1 : i+end])
-			if key, err := strconv.Unquote(inner); err == nil {
-				path = append(path, key)
-			} else if _, err := strconv.Atoi(inner); err == nil {
-				path = append(path, "["+inner+"]")
-			} else {
-				return nil
-			}
-			i += end + 1
-		default:
-			j := i
-			for j < len(expr) && expr[j] != '.' && expr[j] != '[' {
-				j++
-			}
-			path = append(path, strings.TrimSpace(expr[i:j]))
-			i = j
-		}
-	}
-	return path
 }
 
 // logfmtLineValue returns the value of key in a logfmt line, its quotes

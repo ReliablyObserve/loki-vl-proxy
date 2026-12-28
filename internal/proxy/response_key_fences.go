@@ -154,6 +154,10 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(rootSumIdentityAfterParserVersion(query, jsonWord, logfmtWord))
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
+	b.add(templateLineFiltersResponseKeyVersion(query))
+	b.add(unwrapLabelFormatTemplateResponseKeyVersion(query))
+	b.add(templateUnpackPrefixResponseKeyVersion(query))
+	b.add(templateEmptyLabelsResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
@@ -176,6 +180,155 @@ func templateFunctionResponseKeyVersion(query string) string {
 		return ""
 	}
 	return templateFunctionResponseVersion
+}
+
+// templateLineFiltersResponseVersion fences a query whose template stages the proxy evaluates and that holds a line
+// filter with `or` alternatives (registry semantics/template-metric-internal-error): the evaluator ran only the first
+// alternative of such a filter after the split before the plan declared it, so an answer cached before counts other
+// lines. A query with a pattern filter after the split was answered 500 before and never cached.
+const templateLineFiltersResponseVersion = "@template-line-filters-v1:"
+
+// templateLineFiltersResponseKeyVersion reads the memoised parsed tree, as templateFunctionResponseKeyVersion does.
+func templateLineFiltersResponseKeyVersion(query string) string {
+	if !containsFormatKeyword(query) {
+		return ""
+	}
+	facts := queryTemplateFacts(fenceVariablesResolved(query))
+	if !facts.orLineFilter || !facts.answerChanged {
+		return ""
+	}
+	return templateLineFiltersResponseVersion
+}
+
+// templateUnpackPrefixResponseVersion fences a query whose unpack runs before a template that calls a function
+// (registry semantics/template-prefix-unpack-error-labels): VictoriaLogs ran that unpack before the plan split at it,
+// and the lines it failed on lacked Loki's error labels, so an answer cached before holds them in other streams.
+const templateUnpackPrefixResponseVersion = "@template-unpack-prefix-v1:"
+
+// templateUnpackPrefixResponseKeyVersion reads the memoised parsed tree, as templateFunctionResponseKeyVersion does.
+func templateUnpackPrefixResponseKeyVersion(query string) string {
+	if !containsFormatKeyword(query) {
+		return ""
+	}
+	facts := queryTemplateFacts(fenceVariablesResolved(query))
+	if !facts.unpackBeforeTemplate || !facts.answerChanged {
+		return ""
+	}
+	return templateUnpackPrefixResponseVersion
+}
+
+// templateEmptyLabelsResponseVersion fences a metric query whose template stages the proxy evaluates and that groups
+// the series by labels, relabels them or joins two vectors (a vector aggregation with by or without, label_replace, a
+// binary operation; registry semantics/template-empty-label-grouping): the evaluator dropped a label a stage wrote
+// empty before it grouped, where Loki's sum by writes it (`{m=""}`), its sum without keeps the group apart, and
+// label_replace and a binary operation write the result without it, so an answer cached before groups those entries
+// otherwise.
+// A sum directly over sum_over_time or rate of an unwrapped label is fenced with or without a grouping: the evaluator
+// added the sums of the inner series, where Loki adds the samples in the order of their time, so an answer cached
+// before can hold other last digits (registry semantics/template-unwrap-sum-sample-order).
+const templateEmptyLabelsResponseVersion = "@template-empty-labels-v1:"
+
+// templateEmptyLabelsResponseKeyVersion reads the memoised parsed tree, as templateFunctionResponseKeyVersion does. A
+// binary operation over a `logfmt --keep-empty` operand is fenced too: its operands hold the empty labels the stage
+// wrote, which the result now drops as Loki's does.
+func templateEmptyLabelsResponseKeyVersion(query string) string {
+	if containsFormatKeyword(query) {
+		if facts := queryTemplateFacts(fenceVariablesResolved(query)); facts.groupsLabels && facts.answerChanged {
+			return templateEmptyLabelsResponseVersion
+		}
+	}
+	if !strings.Contains(query, "keep-empty") {
+		return ""
+	}
+	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && exprJoinsKeepEmptyLogfmt(expr) {
+		return templateEmptyLabelsResponseVersion
+	}
+	return ""
+}
+
+// exprJoinsKeepEmptyLogfmt is whether e holds a binary operation between two metric expressions, one of which reads a
+// `logfmt --keep-empty` stage.
+func exprJoinsKeepEmptyLogfmt(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.VectorAggregation:
+		return exprJoinsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && exprJoinsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		_, leftScalar := v.Left.(*logqlpkg.LiteralExpr)
+		_, rightScalar := v.Right.(*logqlpkg.LiteralExpr)
+		if !leftScalar && !rightScalar && (exprReadsKeepEmptyLogfmt(v.Left) || exprReadsKeepEmptyLogfmt(v.Right)) {
+			return true
+		}
+		return exprJoinsKeepEmptyLogfmt(v.Left) || exprJoinsKeepEmptyLogfmt(v.Right)
+	}
+	return false
+}
+
+// exprReadsKeepEmptyLogfmt is whether a log query of e holds a `logfmt --keep-empty` stage.
+func exprReadsKeepEmptyLogfmt(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.LogQuery:
+		return templateKeepsEmpty(v.Pipeline)
+	case *logqlpkg.RangeAggregation:
+		return exprReadsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.VectorAggregation:
+		return exprReadsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && exprReadsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		return exprReadsKeepEmptyLogfmt(v.Left) || exprReadsKeepEmptyLogfmt(v.Right)
+	}
+	return false
+}
+
+// unwrapLabelFormatTemplateResponseVersion fences a metric over an unwrapped label whose label_format before the unwrap
+// writes a template of one label reference (registry semantics/average-first-by-level): the unwrap conversion check
+// wrote no label where the label read is missing, and now writes it empty as Loki's series do, so an answer cached
+// before groups those series apart from Loki.
+const unwrapLabelFormatTemplateResponseVersion = "@unwrap-label-format-template-v1:"
+
+// unwrapLabelFormatTemplateResponseKeyVersion reads the memoised parsed tree of a query with `_format` in any letter
+// case, as templateFunctionResponseKeyVersion does, and allocates nothing.
+func unwrapLabelFormatTemplateResponseKeyVersion(query string) string {
+	if !containsFormatKeyword(query) {
+		return ""
+	}
+	expr, ok := sharedLogQLExpr(fenceVariablesResolved(query))
+	if !ok || !unwrapReadsLabelFormatTemplate(expr) {
+		return ""
+	}
+	return unwrapLabelFormatTemplateResponseVersion
+}
+
+// unwrapReadsLabelFormatTemplate is whether a range aggregation of e unwraps a label after a label_format that writes
+// a template of one label reference ({{.name}}, what the unwrap conversion check reproduces).
+func unwrapReadsLabelFormatTemplate(e logqlpkg.Expr) bool {
+	switch n := e.(type) {
+	case *logqlpkg.RangeAggregation:
+		q, ok := n.Inner.(*logqlpkg.LogQuery)
+		if !ok {
+			return false
+		}
+		template := false
+		for _, stage := range q.Pipeline {
+			switch s := stage.(type) {
+			case *logqlpkg.LabelFormatStage:
+				for _, f := range s.Formats {
+					template = template || !f.Rename && unwrapLabelFormatRefRE.MatchString(f.Value)
+				}
+			case *logqlpkg.UnwrapStage:
+				return template
+			}
+		}
+	case *logqlpkg.VectorAggregation:
+		return unwrapReadsLabelFormatTemplate(n.Inner)
+	case *logqlpkg.BinOpExpr:
+		return unwrapReadsLabelFormatTemplate(n.Left) || unwrapReadsLabelFormatTemplate(n.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return n.Inner != nil && unwrapReadsLabelFormatTemplate(n.Inner)
+	}
+	return false
 }
 
 // jsonLineErrorLabelsResponseKeyVersion fences a log query whose | json stage now marks the lines it cannot parse
@@ -328,7 +481,7 @@ func orderedJSONEvaluatorRange(group *logqlpkg.Grouping, bare bool, ra *logqlpkg
 				return false
 			}
 		case *logqlpkg.LabelFilterStage:
-			if _, ok := orderedLabelFilterExpr(s); !ok {
+			if _, ok := lower.OrderedLabelFilterExpr(s); !ok {
 				return false
 			}
 		case *logqlpkg.LineFilterStage:

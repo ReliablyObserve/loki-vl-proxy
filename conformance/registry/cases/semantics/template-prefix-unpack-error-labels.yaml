@@ -1,0 +1,63 @@
+id: semantics/template-prefix-unpack-error-labels
+title: An unpack before a function template marks the lines it fails on with Loki's JSONParserErr (fixed)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A log or metric query whose `| unpack` runs before a line_format or label_format
+  template that calls a function is answered by the proxy's template evaluator.
+  Its stages before the template ran in VictoriaLogs, whose unpack skips a line
+  that is not a JSON object silently, so a log query returned such lines without
+  the __error__="JSONParserErr" and __error_details__ labels Loki writes on them
+  (another stream), and a metric answered 200 where Loki fails the query with its
+  pipeline error (HTTP 400). Main answered so for the filters its evaluator ran
+  after the template (`!= "/api/"`); a pattern filter or `or` alternatives there
+  answered 500.
+
+  The plan now splits the pipeline at such an unpack
+  (lower.TemplateSplit): the proxy runs the unpack with the stages after it, and
+  its unpack marks the lines it fails on as Loki's does (the error labels on log
+  lines, Loki's pipeline error for a metric). When a stage between the unpack and
+  the template is one the proxy does not run, the unpack stays before the split as
+  before, and no pattern filter or `or` alternatives after the template are
+  declared (they keep main's answer). Measured with
+  TestTemplateLineFiltersMatchLoki (requests case-unpack-before,
+  prefix-unpack-contains, prefix-unpack-metric, prefix-unpack-metric-contains, and
+  the `| json` twins prefix-json-*) against the recorded Loki engine and
+  VictoriaLogs v1.49.0/v1.56.0.
+  The queries stay out of the corpus:
+  {app="lf"} | unpack | label_format a="{{ .env | trim }}" !> "<_> /api/<_>"
+  sum by (a) (count_over_time({app="lf"} | unpack | label_format a="{{ .env | trim }}" != "/api/" [2m]))
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    start: "1700000400"
+    end: "1700001000"
+    limit: "100"
+    direction: "backward"
+  headers:
+    X-Scope-OrgID: '0'
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
+gap:
+  status: fixed
+  fixed_by: '#2494'
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower/template_stages.go (TemplateSplit), internal/proxy/template_pipeline.go (the unpack stage the proxy runs)'
+  loki: 'lines that are not a JSON object carry __error__="JSONParserErr" and __error_details__; a metric over them is HTTP 400'
+  proxy: 'the same labels on the same lines, and the same HTTP 400 body for a metric'
+  planned_test: 'TestTemplateLineFiltersMatchLoki (internal/proxy)'
+  clusters:
+    - '320fe25c'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

@@ -1,0 +1,42 @@
+id: semantics/unwrap-after-unread-line-format
+title: A range function of an unwrapped label behind a line_format whose output nothing reads misses Loki's conversion error and names other series (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  No stage after the line_format reads the line, so VictoriaLogs answers the query, but the line_format in the pipeline
+  keeps two things from the routes that answer the query without it:
+  - The conversion check. `sum_over_time({app="te"} | json | line_format "{{ .s | lower }}" | unwrap v [5m])` over a line
+    whose v is a word answers 200 where Loki answers 400 with SampleExtractionErr, range and instant.
+  - The series. The same function over `{app="tj"} | json` or `{app="tl"} | logfmt` answers one series on a range query
+    where Loki answers ten (one per set of parsed labels). Over `{app="tj"} | json v="v", s="s"` the proxy answers one
+    series on a range query and ten on an instant query, where Loki answers two.
+  Loki removes such a line_format before it runs the query. The plan does not declare these queries.
+
+  The lines, the exact requests and Loki's recorded answers are the rows held at this case in
+  TestTemplateBeforeUnwrapMatchesLoki (templateBeforeUnwrapRequests, testdata/loki_engine/template_before_unwrap.jsonl.gz).
+  The test fails the day one of them answers as Loki.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: '0'
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: Loki's status and error, and Loki's series.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: internal/proxy/unwrap_conversion_error.go and the root sum identity (internal/queryplan/lower), which read the pipeline with the line_format in it
+  loki: 400 for a value the unwrap cannot convert; one series per set of parsed labels
+  proxy: 200; one series, or series with labels the list does not name
+  planned_test: TestTemplateBeforeUnwrapMatchesLoki (internal/proxy) holds the rows
+  clusters: []

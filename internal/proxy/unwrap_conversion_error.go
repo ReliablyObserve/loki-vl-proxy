@@ -216,43 +216,6 @@ func unwrapErrorPostFilters(post []logqlpkg.Stage) (fails, known bool) {
 	return fails, true
 }
 
-// unwrapComparison reads a label filter stage (a group of one filter included) that compares one label, named
-// with letters, digits and underscores, with a number, a duration or a byte size: the label, the comparison and the
-// literal as written.
-func unwrapComparison(stage *logqlpkg.LabelFilterStage) (label, cmp, literal string, ok bool) {
-	if stage == nil || stage.Expr == nil || !stage.Expr.IsLeaf() || !unwrapPlainLabelName(stage.Expr.Name) {
-		return "", "", "", false
-	}
-	e := stage.Expr
-	switch e.Kind {
-	case logqlpkg.LabelFilterValueNumber, logqlpkg.LabelFilterValueDuration, logqlpkg.LabelFilterValueBytes:
-	default:
-		return "", "", "", false
-	}
-	switch e.Cmp {
-	case "==", "!=", ">=", "<=", ">", "<", "=":
-	default:
-		return "", "", "", false
-	}
-	return e.Name, e.Cmp, e.Value, true
-}
-
-// unwrapPlainLabelName reports a label name of letters, digits and underscores that does not start with a digit:
-// the names a numeric comparison is read for.
-func unwrapPlainLabelName(name string) bool {
-	for i, c := range name {
-		if !unwrapNameRune(c) || i == 0 && c >= '0' && c <= '9' {
-			return false
-		}
-	}
-	return name != ""
-}
-
-// unwrapNameRune reports an ASCII letter, digit or underscore.
-func unwrapNameRune(c rune) bool {
-	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
-}
-
 // unwrapParserHints is the set of labels Loki's parsers extract for ra under parent: the labels the series of the
 // aggregation keep and the unwrapped label, when the query names them (a range aggregation's own by, a sum by labels
 // or none of sum_over_time or rate, absent_over_time, which keeps none), with the labels the query's label filters
@@ -619,7 +582,7 @@ func statsFunctions(list string) ([]statsFunction, bool) {
 		}
 		fn := list[:open]
 		for _, c := range fn {
-			if !unwrapNameRune(c) {
+			if !lower.UnwrapNameRune(c) {
 				return nil, false
 			}
 		}
@@ -2089,7 +2052,7 @@ func unwrapLokiLabels(probe unwrapErrorProbe, base map[string]string, line, form
 		case *logqlpkg.LineFormatStage:
 			text = formatted
 		case *logqlpkg.LabelFormatStage:
-			if !unwrapLabelFormat(s, labels, probe.label) {
+			if !unwrapLabelFormat(s, probe, text, labels, parsed) {
 				return nil, nil, false
 			}
 		case *logqlpkg.LabelFilterStage:
@@ -2128,14 +2091,20 @@ func unwrapLokiLabels(probe unwrapErrorProbe, base map[string]string, line, form
 // unwrapLabelFormatRefRE is a template that is one label reference ({{.name}}).
 var unwrapLabelFormatRefRE = regexp.MustCompile(`^\{\{-?\s*\.([A-Za-z_][A-Za-z0-9_]*)\s*-?\}\}$`)
 
-// unwrapLabelFormat applies a label_format stage whose formats rename a label or copy one label's value
-// ({{.name}}), as Loki does (recorded: TestUnwrapConversionErrorMatchesRecordedLoki): the formats read the labels
-// as they were before the stage; a label another template writes is left out of the error's series. A stage that
-// writes the unwrapped label is not reproduced (ok false).
-func unwrapLabelFormat(stage *logqlpkg.LabelFormatStage, labels map[string]string, unwrapped string) bool {
+// unwrapLabelFormat applies a label_format stage as Loki does (recorded: TestUnwrapConversionErrorMatchesRecordedLoki,
+// TestPlanMatchesLokiOnMetricQueries): the formats read the labels as they were before the stage, without the parsed
+// ones the query's hints leave out (Loki's parser never extracts those), and a template writes its label even when it
+// renders empty. A template that is no single label reference runs in the shared evaluator (templatePipelineRun). A
+// stage that writes the unwrapped label, or whose template fails, is not reproduced (ok false).
+func unwrapLabelFormat(stage *logqlpkg.LabelFormatStage, probe unwrapErrorProbe, line string, labels map[string]string, parsed map[string]bool) bool {
 	before := cloneStringMap(labels)
+	for name := range parsed {
+		if probe.hints != nil && !probe.hints[name] {
+			delete(before, name)
+		}
+	}
 	for _, f := range stage.Formats {
-		if f.Name == unwrapped {
+		if f.Name == probe.label {
 			// The unwrapped label written by the stage: not reproduced.
 			return false
 		}
@@ -2143,14 +2112,23 @@ func unwrapLabelFormat(stage *logqlpkg.LabelFormatStage, labels map[string]strin
 		if !f.Rename {
 			m := unwrapLabelFormatRefRE.FindStringSubmatch(f.Value)
 			if m == nil {
-				delete(labels, f.Name)
+				v, ok := unwrapTemplateLabel(f, line, before)
+				if !ok {
+					return false
+				}
+				labels[f.Name] = v
 				continue
 			}
 			source = m[1]
 		}
-		if v := before[source]; v != "" {
+		switch v := before[source]; {
+		case !f.Rename:
+			// A template writes its text, empty when the label it reads is missing: Loki's series names the label
+			// with an empty value (recorded: semantics/average-first-by-level).
 			labels[f.Name] = v
-		} else {
+		case v != "":
+			labels[f.Name] = v
+		default:
 			delete(labels, f.Name)
 		}
 		if f.Rename && source != f.Name {
@@ -2158,6 +2136,20 @@ func unwrapLabelFormat(stage *logqlpkg.LabelFormatStage, labels map[string]strin
 		}
 	}
 	return true
+}
+
+// unwrapTemplateLabel is what the template of f writes over labels and the text of the one line an error names, within
+// the template budget. ok is false for a template that fails or reads the line's time, which the probe does not hold.
+func unwrapTemplateLabel(f logqlpkg.LabelFormat, line string, labels map[string]string) (string, bool) {
+	if strings.Contains(f.Value, "__timestamp__") {
+		return "", false
+	}
+	run, err := newTemplatePipelineRun(context.Background(), []logqlpkg.Stage{&logqlpkg.LabelFormatStage{Formats: []logqlpkg.LabelFormat{f}}})
+	if err != nil {
+		return "", false
+	}
+	out, entryErr, err := run.execute(run.stages[0].formats[0].tmpl, &templatePipelineEntry{line: line}, labels)
+	return out, err == nil && entryErr == nil
 }
 
 // unwrapLabelFilterKeeps evaluates a label filter stage over labels as Loki does: a string or ip() comparison, or a
@@ -2178,7 +2170,7 @@ func unwrapLabelFilterResult(stage *logqlpkg.LabelFilterStage, labels map[string
 	if compiled, valid := compileOrderedJSONStage(stage); valid && compiled.filter != nil {
 		return compiled.filter.Matches(labels[compiled.filter.Field]), true, nil
 	}
-	label, cmp, literal, ok := unwrapComparison(stage)
+	label, cmp, literal, ok := lower.UnwrapComparison(stage)
 	if !ok {
 		return false, false, nil
 	}
@@ -2377,7 +2369,7 @@ func unwrapParseLogfmtList(stage *logqlpkg.ParserStage, line string, labels map[
 // expression that is a path, or a key holding an object or an array, is not reproduced (false).
 func unwrapParseJSONList(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool), preserveError bool, generated *string) bool {
 	for _, f := range stage.Fields {
-		if !unwrapPlainLabelName(f.Expression) {
+		if !lower.UnwrapPlainLabelName(f.Expression) {
 			return false
 		}
 	}

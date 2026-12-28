@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"regexp/syntax"
 	"slices"
 	"sort"
 	"strconv"
@@ -25,6 +24,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/grafana/jsonparser"
 )
@@ -109,9 +109,10 @@ type orderedJSONMetricPlan struct {
 	stages     []orderedJSONStage
 	grouping   *logqlpkg.Grouping
 	aggregated bool
-	// keepsEmpty marks a sum over a `| logfmt --keep-empty` stage (the template evaluator's): a label the stage wrote
-	// with an empty value keeps its entries a group of their own, apart from the entries without it, as Loki groups.
-	// `by` writes the empty label; `without` writes the group without it (templatePipelineMetric).
+	// keepsEmpty marks a sum over labels a stage can write empty (the template evaluator's, or a `| logfmt
+	// --keep-empty` leaf): a label with an empty value keeps its entries a group of their own, apart from the entries
+	// without it, as Loki groups. `by` writes the empty label; `without` writes the group without it
+	// (templatePipelineMetric).
 	keepsEmpty            bool
 	mixedParsers          bool
 	mixedErrorsCanSurvive bool
@@ -685,7 +686,7 @@ func mixedMetricStages(group *logqlpkg.Grouping, bare bool, stages []logqlpkg.St
 				return false
 			}
 		case *logqlpkg.LabelFilterStage:
-			if _, ok := orderedLabelFilterExpr(s); !ok {
+			if _, ok := lower.OrderedLabelFilterExpr(s); !ok {
 				return false
 			}
 		case *logqlpkg.DropStage, *logqlpkg.KeepStage:
@@ -3528,7 +3529,7 @@ func compileOrderedJSONStage(stage logqlpkg.Stage) (orderedJSONStage, bool) {
 // bytes comparison are not (ok is false), nor is an ip() filter on
 // detected_level, which the level pipes compare as a stored word.
 func compileOrderedJSONLabelFilter(stage *logqlpkg.LabelFilterStage) (condition translator.DropCondition, ok bool) {
-	expr, ok := orderedLabelFilterExpr(stage)
+	expr, ok := lower.OrderedLabelFilterExpr(stage)
 	if !ok {
 		return condition, false
 	}
@@ -3536,46 +3537,10 @@ func compileOrderedJSONLabelFilter(stage *logqlpkg.LabelFilterStage) (condition 
 	if expr.Kind == logqlpkg.LabelFilterValueIP {
 		condition, err = translator.NewIPLabelFilterCondition(expr.Name, expr.Value, expr.Cmp == "!=")
 	} else {
-		cmp, value := literalRegexpMatcher(expr.Cmp, expr.Value)
+		cmp, value := lower.LiteralRegexpMatcher(expr.Cmp, expr.Value)
 		condition, err = translator.NewLabelFilterCondition(expr.Name, cmp, value)
 	}
 	return condition, err == nil
-}
-
-// literalRegexpMatcher is a label matcher with a regexp that only spells a literal string, written as the exact
-// matcher it is: Loki anchors a label regexp at both ends (`=~"ErrX"` matches the value ErrX and nothing else), so the
-// plan's stats pushdown, value restriction and nested value guard take it as `="ErrX"`. Any other matcher is
-// returned as it is: a meta character, a case-insensitive flag, an empty pattern.
-func literalRegexpMatcher(cmp, value string) (string, string) {
-	if cmp != "=~" && cmp != "!~" || value == "" {
-		return cmp, value
-	}
-	re, err := syntax.Parse(value, syntax.Perl)
-	if err != nil || re.Op != syntax.OpLiteral || re.Flags&syntax.FoldCase != 0 {
-		return cmp, value
-	}
-	if cmp == "=~" {
-		return "=", string(re.Rune)
-	}
-	return "!=", string(re.Rune)
-}
-
-func orderedLabelFilterExpr(stage *logqlpkg.LabelFilterStage) (*logqlpkg.LabelFilterExpr, bool) {
-	expr := stage.Expr
-	if expr == nil {
-		expr, _ = logqlpkg.ParseLabelFilterExpr(stage.Raw)
-	}
-	if expr == nil || !expr.IsLeaf() || strings.HasPrefix(stage.Raw, "(") {
-		return nil, false
-	}
-	switch expr.Kind {
-	case logqlpkg.LabelFilterValueString:
-		return expr, slices.Contains([]string{"=", "!=", "=~", "!~"}, expr.Cmp)
-	case logqlpkg.LabelFilterValueIP:
-		return expr, (expr.Cmp == "=" || expr.Cmp == "!=") && expr.Name != detectedLevelLabel
-	default:
-		return nil, false
-	}
 }
 
 // parseLogfmt extracts the line's logfmt pairs the way Loki's decoder does (lokiLogfmtPairs), so a `| logfmt` plan

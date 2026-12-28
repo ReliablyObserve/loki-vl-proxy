@@ -657,7 +657,7 @@ func TestParsedValueRestrictionEligibility(t *testing.T) {
 		{`sum by (detected_level) (count_over_time({app="a"} | json | ID="v" | k="w" | ID="v" [1m]))`, []parsedValueFilter{{"ID", "v"}, {"k", "w"}}},
 		{`sum by (detected_level) (count_over_time({app="a"} | ID="v" | logfmt [1m]))`, nil}, // before the parser: already in the fetch query
 		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID!="v" [1m]))`, nil},
-		// A regexp that spells a literal is the exact filter Loki anchors it to (literalRegexpMatcher); others are not.
+		// A regexp that spells a literal is the exact filter Loki anchors it to (lower.LiteralRegexpMatcher); others are not.
 		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID=~"v" [1m]))`, []parsedValueFilter{{"ID", "v"}}},
 		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID=~"v.*" [1m]))`, nil},
 		{`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="" [1m]))`, nil},

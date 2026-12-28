@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
   beside the window's line count could start before that count was registered and sent a narrower count of its own.
   Answers are unchanged.
+- Log and metric queries with a pattern line filter (`|>`, `!>`) after a `line_format` or `label_format` template that calls a function now answer as Loki instead of HTTP 500. A line filter with `or` alternatives in the same place now keeps a line any alternative matches, as Loki does; before, only the first alternative was applied. The query plan now declares these stages as evaluated by the proxy, so plan counts and route reports name them. Cached answers of the changed `or` queries are keyed apart from earlier ones.
+- `avg by (level) (first_over_time(... | json | label_format code="{{.status}}" | unwrap ... [5m]))` and other unwrap queries whose template reads a missing label now keep the empty label as Loki does, so the series Loki keeps apart are no longer merged. Cached answers of these queries are keyed apart from earlier ones.
+- Queries whose `unpack` runs before a `line_format` or `label_format` template that calls a function now mark the lines that are not a JSON object as Loki does: log answers carry `__error__="JSONParserErr"` and `__error_details__` on them, and a metric over them answers Loki's HTTP 400 pipeline error instead of a count. The proxy now runs such an unpack itself, with the template; with a pattern filter or `or` alternatives after the template these queries answered HTTP 500 before. Cached answers of these queries are keyed apart from earlier ones.
+- `sum by (m)` over a `label_format` template that calls a function and writes `m` empty (it reads a label the line
+  lacks, e.g. `label_format m="{{ .method | lower }}"` over lines without `method`) now answers `{m=""}` for those
+  entries, as Loki does, instead of `{}`; `topk` and `sum by (m, other)` over it follow, an empty value written over a
+  stream label is kept the same way, and `label_replace` over such a query writes each series without its empty
+  labels as Loki does. Answers cached before are not reused. A constant empty value (`label_format m=""`) is not
+  changed here.
+- `sum`, `sum by` and `sum without` over `sum_over_time` or `rate` of an unwrapped label, behind a `line_format` or
+  `label_format` template that calls a function, now add the samples of each group in time order, as Loki does. Before,
+  each inner series was added up first, so large and small values could give another floating point result. Answers
+  cached before are not reused.
 
 ## [2.500.0] - 2026-12-28
 

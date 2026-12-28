@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // conformance: semantics/bounded-raw-row-evaluator
@@ -593,7 +595,7 @@ func TestLiteralRegexpMatcher(t *testing.T) {
 		{"=", "a.b", "=", "a.b"},
 		{"!=", "x", "!=", "x"},
 	} {
-		if cmp, value := literalRegexpMatcher(c.cmp, c.value); cmp != c.wantCmp || value != c.wantValue {
+		if cmp, value := lower.LiteralRegexpMatcher(c.cmp, c.value); cmp != c.wantCmp || value != c.wantValue {
 			t.Errorf("%s%q: %s%q, want %s%q", c.cmp, c.value, cmp, value, c.wantCmp, c.wantValue)
 		}
 	}

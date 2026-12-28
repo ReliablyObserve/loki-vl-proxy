@@ -402,8 +402,8 @@ func templateVolumeRows(base int64) []templateBackendRow {
 }
 
 // BenchmarkTemplatePipeline is the evaluator over an hour of lines (21600): a log query whose filter after the
-// template keeps a quarter of them (limit 100) and a grouped count over a label_format, the answer cache off, so
-// every iteration reads the prefix from the backend.
+// template keeps a quarter of them (limit 100), the same with an `or` alternative and with a pattern filter, and a
+// grouped count over a label_format, the answer cache off, so every iteration reads the prefix from the backend.
 func BenchmarkTemplatePipeline(b *testing.B) {
 	base := time.Unix(1767225600, 0).UnixNano()
 	backend := newTemplateRowsBackend(b, templateVolumeRows(base))
@@ -412,6 +412,12 @@ func BenchmarkTemplatePipeline(b *testing.B) {
 			"start": {"1767225600"}, "end": {"1767229200"}, "limit": {"1000"}}.Encode()},
 		{"metric", "/loki/api/v1/query_range?" + url.Values{"query": {`sum by (x) (count_over_time({app=~".+"} | label_format x="{{ .app | upper }}" [5m]))`},
 			"start": {"1767225600"}, "end": {"1767229200"}, "step": {"60"}}.Encode()},
+		{"logs-or", "/loki/api/v1/query_range?" + url.Values{"query": {`{app=~".+"} | line_format "{{ __line__ | upper }}" |= "DELETE /API/ITEMS 404 2MS REQ=2" or "GET /HEALTH 200 1MS REQ=3"`},
+			"start": {"1767225600"}, "end": {"1767229200"}, "limit": {"1000"}}.Encode()},
+		{"logs-pattern", "/loki/api/v1/query_range?" + url.Values{"query": {`{app=~".+"} | line_format "{{ __line__ | upper }}" |> "DELETE <_> 404 <_>"`},
+			"start": {"1767225600"}, "end": {"1767229200"}, "limit": {"1000"}}.Encode()},
+		{"logs-unpack", "/loki/api/v1/query_range?" + url.Values{"query": {`{app=~".+"} | unpack | line_format "{{ __line__ | upper }}" |= "DELETE /API/ITEMS 404 2MS REQ=2"`},
+			"start": {"1767225600"}, "end": {"1767229200"}, "limit": {"1000"}}.Encode()},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
 			p, err := New(Config{BackendURL: backend.URL, LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})

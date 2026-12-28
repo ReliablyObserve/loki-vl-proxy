@@ -87,7 +87,9 @@ func TestPlanDelegatesFormatShapes(t *testing.T) {
 		{`{app="a"} | json | label_format x=pod`, "LogSelect stream label after parser", streamLabels},
 		{`{app="a"} | json | label_format pod="x"`, "LogSelect stream label after parser", streamLabels},
 	} {
-		_, err := Plan(planOf(t, c.q), Profile{Label: c.label})
+		// The lowering's own reason, before the template stages decision (Plan answers TemplateStagesError for a
+		// template stage the proxy evaluates).
+		_, err := planOp(planOf(t, c.q), Profile{Label: c.label})
 		var nl *NotLoweredError
 		if !errors.As(err, &nl) || nl.Construct != c.construct {
 			t.Errorf("%s: got %v, want not lowered: %s", c.q, err, c.construct)
