@@ -609,6 +609,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `quality/field-value-translation-aliases` — A query with an alias of a field value reads the canonical value the operator named (-field-value-translation) | #1954 | 0 | 0 |
 | `quality/fleet-rf2-query-steps-reach-peers` — At a replication factor of 2 the settled steps one replica kept answer the moved window on another, with no VictoriaLogs stats read (fixed) | #2160 | 0 | 0 |
 | `quality/fuzz-smoke-go` — The Go fuzz smoke command gives the keys, the shard lists, the printed lines and the ledger the Python script gave | pending | 0 | 0 |
+| `quality/line-count-asked-twice-when-busy` — A read asked beside a window's line count waits for that count, whichever goroutine runs first | this change | 0 | 0 |
 | `quality/loki-comparison-on-other-settings` — A Go comparison with Loki runs on the settings a replica starts with, or names the settings it uses and why (fixed) | this change | 0 | 0 |
 | `quality/matrix-link-go` — The Go matrix report writes the same compatibility report and JSON as the script it replaced | pending | 0 | 0 |
 | `quality/metric-recording-scheduler-independent` — A recorded metric row replays with the same VictoriaLogs requests on one thread as on many | this branch (fix/outer-by-level-label); the PR number once it is opened | 0 | 0 |

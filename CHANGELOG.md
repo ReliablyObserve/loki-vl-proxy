@@ -7,14 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
-  without `sort` around it) works out each series' matching labels once per request, not once per step, and reads the
-  samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
-  proxy's CPU there. The join of two 50-series, 360-step operands takes 6.6 ms against 46 ms, with 8,400 allocations
-  against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
-
 ### Fixed
 
 - A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
@@ -34,6 +26,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `label_format` template that calls a function, now add the samples of each group in time order, as Loki does. Before,
   each inner series was added up first, so large and small values could give another floating point result. Answers
   cached before are not reused.
+
+## [2.500.0] - 2026-12-28
+
+### Changed
+
+- A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
+  without `sort` around it) works out each series' matching labels once per request, not once per step, and reads the
+  samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
+  proxy's CPU there. The join of two 50-series, 360-step operands takes 6.6 ms against 46 ms, with 8,400 allocations
+  against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
 
 ## [2.499.1] - 2026-12-27
 
