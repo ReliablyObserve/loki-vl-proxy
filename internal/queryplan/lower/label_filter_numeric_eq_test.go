@@ -331,7 +331,8 @@ func numericErrorMarkText(field string, e *logql.LabelFilterExpr) string {
 // numericGuardedText is the text of the guarded exact form of e on field with its flag (numericGuardedFilters): the
 // guard's pipe, the pipe that marks the flagged values Loki fails to convert, the error mark and the filter.
 func numericGuardedText(field, flag string, e *logql.LabelFilterExpr) string {
-	guard, classify, filter, failure := numericGuardedFilters(field, flag, e)
+	guard, classifier, filter, failure := numericGuardedFilters(field, flag, e)
+	classify := classifier.pipe(false)
 	return guard.String() + " " + classify.String() + " " + (logsql.PipeFormat{Template: "LabelFilterErr", ResultField: "__error__", If: failure}).String() + " | filter " + filter.String()
 }
 
@@ -344,7 +345,8 @@ func numericGuardedKeysText(cmp string) string {
 	var guards, marks, filters []string
 	var failure logsql.FilterExpr
 	for _, field := range []string{"http_status", `"http.status"`, `"http-status"`} {
-		guard, classify, filter, fail := numericGuardedFilters(field, flag, e)
+		guard, classifier, filter, fail := numericGuardedFilters(field, flag, e)
+		classify := classifier.pipe(false)
 		classify.If = logsql.AllOf{logsql.Exclude{Expr: fieldFilter(field, logsql.FieldOpExact, "")}, classify.If}
 		guards, marks, filters, failure = append(guards, guard.String()), append(marks, classify.String()), append(filters, filter.String()), fail
 	}

@@ -30,23 +30,18 @@ func emptyLabelRows(s0 time.Time) []pushdownRow {
 	return rows
 }
 
-// emptyLabelLogRequests are log query_range requests of q, backward with a limit of 100, with each encoding; the
-// categorized request is held at the registry case categorizedKnown when it is not empty.
-func emptyLabelLogRequests(categorizedKnown string, rows []struct{ id, q string }) []templatePipelineRequest {
+// emptyLabelLogRequests are log query_range requests of q, backward with a limit of 100, with each encoding: plain and
+// categorized (the comparison runs on the shipped settings, where the categorized answer carries the captures as Loki does).
+func emptyLabelLogRequests(rows []struct{ id, q string }) []templatePipelineRequest {
 	var out []templatePipelineRequest
 	for _, m := range rows {
 		out = append(out,
 			templatePipelineRequest{id: m.id, query: m.q, limit: 100},
-			templatePipelineRequest{id: m.id + "/categorized", query: m.q, limit: 100, categorized: true, known: categorizedKnown},
+			templatePipelineRequest{id: m.id + "/categorized", query: m.q, limit: 100, categorized: true},
 		)
 	}
 	return out
 }
-
-// categorizedCaptures is the registry case the categorized log requests of a regexp or pattern stage are held at: in
-// this configuration (no line field exposure) the categorized answer carries a capture in the stream labels where
-// Loki keeps it in the entry's parsed category, empty or not.
-const categorizedCaptures = "semantics/regexp-captures-in-categorized-stream-labels"
 
 // regexpEmptyGroupVLAnswers holds what VictoriaLogs answered the proxy for TestRegexpEmptyGroupLabelsMatchLoki.
 const regexpEmptyGroupVLAnswers = "testdata/regexp_empty_group_vl_answers.json.gz"
@@ -86,7 +81,7 @@ func TestRegexpEmptyGroupLabelsMatchLoki(t *testing.T) {
 		{"without-env", `sum without (env) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" [5m]))`},
 		{"without-it", `sum without (g) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" [5m]))`},
 	})
-	logs := emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
+	logs := emptyLabelLogRequests([]struct{ id, q string }{
 		{"log-empty-match", `{app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\""`},
 		{"log-optional-never", `{app="a"} | regexp "(?P<g>zzz_never)?"`},
 		{"log-filter-empty", `{app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" | g=""`},
@@ -96,10 +91,10 @@ func TestRegexpEmptyGroupLabelsMatchLoki(t *testing.T) {
 	// A later drop: no capture is left, so the categorized answer carries none in the stream labels and answers as
 	// Loki in both encodings. A later rename: the renamed capture is the empty label (regexpCaptureFields follows
 	// the rename), in the stream labels of the categorized answer like the captures above.
-	logs = append(logs, emptyLabelLogRequests("", []struct{ id, q string }{
+	logs = append(logs, emptyLabelLogRequests([]struct{ id, q string }{
 		{"log-drop", `{app="a"} | regexp "(?P<g>zzz_never)?" | drop g`},
 	})...)
-	logs = append(logs, emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
+	logs = append(logs, emptyLabelLogRequests([]struct{ id, q string }{
 		{"log-rename", `{app="a"} | regexp "(?P<g>zzz_never)?" | label_format h=g`},
 	})...)
 	compareRowsWithLoki(t, "regexp_empty_group", regexpEmptyGroupVLAnswers, emptyLabelRows, append(metrics, logs...))
@@ -141,7 +136,7 @@ func TestPatternEmptyCaptureLabelsMatchLoki(t *testing.T) {
 		{"trailing-literal", "sum by (g) (count_over_time({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"` [5m]))"},
 		{"trailing-literal-missing", "sum by (oid, g) (count_over_time({app=\"a\"} | pattern `<_>: <oid>, reason: <g>!` [5m]))"},
 	})
-	logs := emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
+	logs := emptyLabelLogRequests([]struct{ id, q string }{
 		{"log-empty-between-quotes", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>`"},
 		{"log-missing-tail-literal", "{app=\"a\"} | pattern `orderId: <oid>, reason: <g>`"},
 		{"log-two-placeholders", "{app=\"a\"} | pattern `<a>:<b>`"},
@@ -188,16 +183,10 @@ func TestLabelFormatEmptyValueLabelsMatchLoki(t *testing.T) {
 		{"drop-after", `sum by (x) (count_over_time({app="l"} | label_format x="{{.missing}}" | drop x [5m]))`},
 		// The text of a line filter is no stage: nothing reads it as a label_format.
 		{"filter-text", "sum by (z) (count_over_time({app=\"l\"} != \"x | format `y` as z q\" [5m]))"},
+		// Ungrouped: the series carries the parsed labels and x="" as Loki names them.
+		{"logfmt-ungrouped", `count_over_time({app="l"} | logfmt | label_format x="{{.key}}" [5m])`},
 	})
-	for _, m := range []struct{ id, q, known string }{
-		{"logfmt-ungrouped", `count_over_time({app="l"} | logfmt | label_format x="{{.key}}" [5m])`, "semantics/ungrouped-metric-after-logfmt-label-format-drops-parsed-labels"},
-	} {
-		metrics = append(metrics,
-			templatePipelineRequest{id: m.id, query: m.q, step: time.Minute, metric: true, known: m.known},
-			templatePipelineRequest{id: m.id + "/instant", query: m.q, metric: true, known: m.known},
-		)
-	}
-	logs := emptyLabelLogRequests("", []struct{ id, q string }{
+	logs := emptyLabelLogRequests([]struct{ id, q string }{
 		{"log-logfmt-format", `{app="l"} | logfmt | label_format x="{{.key}}"`},
 		{"log-logfmt-format-filter", `{app="l"} | logfmt | label_format x="{{.key}}" | x=""`},
 		{"log-no-parser-format", `{app="l"} | label_format x="{{.missing}}"`},

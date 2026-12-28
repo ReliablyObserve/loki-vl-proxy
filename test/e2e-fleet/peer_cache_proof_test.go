@@ -758,7 +758,7 @@ const (
 	labelValuesSnapshotKey = "__label_values_index_snapshot:v2"
 )
 
-// conformance: quality/index-volume-settled-segments, quality/query-range-settled-steps, peer-cache-stats-extent, peer-cache-query-replies, peer-cache-metadata, peer-cache-query-range-windows, peer-cache-patterns, peer-cache-label-values-index, peer-cache-fleet-recovery, peer-cache-replication
+// conformance: quality/fleet-rf2-query-steps-reach-peers, quality/index-volume-settled-segments, quality/query-range-settled-steps, peer-cache-stats-extent, peer-cache-query-replies, peer-cache-metadata, peer-cache-query-range-windows, peer-cache-patterns, peer-cache-label-values-index, peer-cache-fleet-recovery, peer-cache-replication
 func TestFleetPeerCacheProof(t *testing.T) {
 	for _, addr := range proxyAddrs {
 		waitProxyReady(t, addr)

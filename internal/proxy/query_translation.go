@@ -1716,6 +1716,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	// A metric checked for JSON parser errors marks the lines VictoriaLogs
 	// cannot vouch for in the same read; the mark is taken off each row below.
 	jsonCheck := jsonErrorCheckFrom(ctx)
+	logsqlQuery = unwrapCheckFrom(ctx).legacyNumericSumRows(logsqlQuery)
 	resp, err := p.vlPost(ctx, "/select/logsql/query", bareParserRawRowsParams(jsonCheck, logsqlQuery, rowLimit, start, end))
 	if err != nil {
 		return nil, err
@@ -2546,6 +2547,17 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	if served {
 		return
 	}
+	// The merge declined: a query whose series the rows' stored fields leave unproven keeps the stats fast path it
+	// had before the merge served it (rootListUnproven).
+	if p.rootListUnproven(r.Context(), originalQuery, spec, startNanos, endNanos) {
+		if raw != nil {
+			raw.stop()
+		}
+		if p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+			return
+		}
+		raw = nil
+	}
 	series, err := p.rawBareResult(r.Context(), raw, rawRead)
 	if err != nil && rawMeter.over && p.serveRawChunks(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
 		// Oversized raw reads split at step boundaries (bare_raw_chunks.go).
@@ -2557,6 +2569,9 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 		p.queryTracker.Record("query_range", originalQuery, time.Since(start), true)
 		return
 	}
+	// The row evaluator answered: a root sum's settled steps are kept only for this route (queryStepsRootPrefix).
+	markQueryStepsEvaluated(r.Context())
+	markQueryStepsRoute(r.Context(), "bare-rows")
 	p.writeBoundedBareParserMetric(w, r, start, originalQuery, series, startNanos, endNanos, stepNanos, spec, true)
 }
 

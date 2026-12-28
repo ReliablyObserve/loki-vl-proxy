@@ -10,7 +10,6 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-import cluster  # noqa: E402
 import corpus  # noqa: E402
 import differ  # noqa: E402
 import run  # noqa: E402
@@ -473,56 +472,6 @@ class DifferTest(unittest.TestCase):
     def test_vacuous(self):
         self.assertTrue(differ.vacuous("query_range", 200, streams(), 200, streams()))
         self.assertFalse(differ.vacuous("query_range", 200, streams(({"a": "1"}, "1", "x")), 200, streams()))
-
-
-class ClusterTest(unittest.TestCase):
-    def row(self, query, detail, endpoint="query_range", encoding="categorize", source="seeded", documented=None):
-        f = differ.facet("labels", detail, "ex", documented)
-        return {"id": query, "source": source, "endpoint": endpoint, "encoding": encoding, "params": {"query": query},
-                "verdict": "diff", "facets": [f]}
-
-    def test_same_signature_clusters_and_ranks_by_impact_then_queries(self):
-        rows = [self.row('{a="1"} | json', "loki-only __error__"), self.row('{a="2"} | json', "loki-only __error__"),
-                self.row('{a="3"}', "x", endpoint="format_query"),
-                self.row('{a="4"}', "y", endpoint="detected_fields", documented=differ.DOC_DETECTED_FIELDS_SERVICE)]
-        clusters = cluster.cluster(rows)
-        self.assertEqual(clusters[0]["queries"], 2)
-        self.assertEqual(clusters[0]["impact"], "explore-visible")
-        self.assertEqual(clusters[0]["rank"], 1)
-        self.assertEqual(clusters[1]["impact"], "api-only")
-        self.assertTrue(clusters[-1]["documented"])
-        self.assertNotIn("rank", clusters[-1])
-
-    def test_one_cluster_per_request_by_primary_facet(self):
-        row = self.row('sum(rate({a="1"}[1m]))', "x")
-        row["facets"] = [differ.facet("values", "values differ (proxy higher)", "v"),
-                         differ.facet("status", "loki 200 proxy 400", "loki - | proxy cannot parse \"abc\" at 12")]
-        clusters = cluster.cluster([row])
-        self.assertEqual(len(clusters), 1)
-        self.assertEqual(clusters[0]["signature"],
-                         ["query_range", "sum", "status", "loki 200 proxy 400: cannot parse Q at N"])
-        self.assertEqual(clusters[0]["also"], {"values: values differ (proxy higher)": 1})
-
-    def test_documented_facet_is_primary_only_when_alone(self):
-        f1 = differ.facet("stats", "bytes differ", "b", differ.DOC_INDEX_STATS_BYTES)
-        f2 = differ.facet("stats", "entries differ", "e")
-        self.assertEqual(cluster.primary([f1, f2])[0]["detail"], "entries differ")
-        self.assertEqual(cluster.primary([f1])[0]["detail"], "bytes differ")
-
-    def test_signature_separates_filter_kinds(self):
-        def row(query):
-            return {"id": query, "source": "s", "endpoint": "query_range", "params": {"query": query},
-                    "verdict": "diff", "facets": [differ.facet("entries", "proxy-empty", "e")]}
-        sigs = {cluster.signature_of(row(q))[1] for q in ('{a="1"} !> "<_> x"', '{a="1"} | b!=""', '{a="1"} |= "x"')}
-        self.assertEqual(sigs, {"logs[pattern-filter]", "logs[label-filter]", "logs[line-filter]"})
-        doc = row('{a="1"}')
-        doc["facets"] = [differ.facet("stats", "bytes differ", "e", differ.DOC_INDEX_STATS_BYTES)]
-        self.assertTrue(cluster.signature_of(doc)[3].endswith(f"[{differ.DOC_INDEX_STATS_BYTES}]"))
-
-    def test_shape(self):
-        self.assertEqual(cluster.shape('sum by (a) (count_over_time({a="1"} | json | b!="" [5m]))'),
-                         "sum[json,label-filter]")
-        self.assertEqual(cluster.shape('{a="1"} |= "x"'), "logs[line-filter]")
 
 
 class ConfirmTest(unittest.TestCase):

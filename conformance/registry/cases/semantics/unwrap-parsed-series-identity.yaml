@@ -15,9 +15,7 @@ why: |
   that share a series, `count(sum_over_time({app="till"} | logfmt currency,
   amount | unwrap amount [5m]))` answers 13 where Loki answers 8 (10 with the
   bare parser), `max(sum_over_time(...))` 12 where Loki answers 33,
-  `avg(rate(...))` 0.238 where Loki answers 0.0596, `stddev(sum_over_time(...))`
-  0.78 where Loki answers 7.88, and `topk(1, sum_over_time(...))` answers a
-  series that carries the line as a `_msg` label. A sum over a sum by labels
+  `avg(rate(...))` 0.238 where Loki answers 0.0596. A sum over a sum by labels
   of such a function, with a step shorter than the range, answers per step:
   `sum by (env) (sum by (env, service_name) (sum_over_time(... | logfmt |
   unwrap amount [5m])))` answers 10 where Loki answers 66. The same answers
@@ -31,10 +29,29 @@ why: |
   extractionListSeriesIdentityQueries (count, max, avg, stddev and topk over
   sum_over_time, rate, max_over_time and quantile_over_time, with a list and
   with the bare parser) and the nested sums, recorded in
-  testdata/extraction-list-parent-hints-loki-diff.jsonl.gz: 42 queries differ
-  from Loki in 624 runs, each listed under this case in
+  testdata/extraction-list-parent-hints-loki-diff.jsonl.gz: 40 queries differ
+  from Loki in 580 runs, each listed under this case in
   extractionListParentHintsKnown, and the test fails the day one matches. The
-  request below is a probe that equals Loki on the payment fixture
+  `stddev(sum_over_time(...))` and `topk(1, sum_over_time(...))` over the bare
+  logfmt parser left the list once `sum_over_time` named Loki's series at the
+  root of a parser (semantics/unwrap-bare-root-sum-series): they equal Loki in
+  all their runs.
+
+  A range function over an unwrapped label at the root of a list of plain keys (not under an aggregation) left this
+  case once the root identity named the listed labels (semantics/unwrap-bare-root-sum-series): `sum_over_time`,
+  `avg`, `max`, `min`, `first`, `last` and `stddev` over time equal Loki in the recorded differentials, and so do
+  `topk(1, sum_over_time(...))` and `stddev(sum_over_time(...))` over the list. What stays open here is an
+  aggregation that reads one value per series of a function the root identity does not serve under it (count, max,
+  avg over a sum; rate, quantile and max_over_time under count and stddev), and an alias or a path in the list.
+  A list of the unwrapped label alone keeps the stats fast path and the listed read it had. Also open: the raw
+  evaluator (the lowering off, and a window shorter than the step) reads a list's line with the translator's bare
+  `unpack_json` or `unpack_logfmt`, which writes a `detected_level` key the line carries over the one the stream's
+  entry holds, where Loki keeps the entry's value (`sum_over_time({app="till-detected"} | json currency, amount |
+  unwrap amount [5m])` in TestExtractionListParentHintsMatchLoki). Measured: a raw read narrowed to the listed keys
+  (`unpack_json fields (...)`) equals Loki on those rows, but it needs a string rewrite of the read (the string-read
+  ratchet of TestQueryTextSites forbids a new one) or a translator option, and an alias list (`a="amount"`) must read
+  the key, not the label.
+  The request below is a probe that equals Loki on the payment fixture
   (TestPlanMatchesLokiOnMetricQueries), so the plan corpus holds no differing
   row of this case.
 request:

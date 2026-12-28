@@ -16,7 +16,7 @@ func TestLogfmtEmptyValuePins(t *testing.T) {
 		{"pin-logfmt-empty-filter", `sum by (key) (count_over_time({app="l"} | logfmt | key="" [5m]))`},
 		{"pin-logfmt-other", `sum by (other) (count_over_time({app="l"} | logfmt [5m]))`},
 	})
-	logs := emptyLabelLogRequests("", []struct{ id, q string }{
+	logs := emptyLabelLogRequests([]struct{ id, q string }{
 		{"log-pin-logfmt-empty", `{app="l"} | logfmt`},
 		{"log-pin-logfmt-empty-filter", `{app="l"} | logfmt | key=""`},
 	})

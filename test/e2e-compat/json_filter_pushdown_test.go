@@ -214,6 +214,10 @@ func TestRangeMetricCompatibilityJSONFilterPushdown(t *testing.T) {
 			)
 		}
 		ingestJSONVolumeFixture(t, map[string][]jsonVolumeStreamLine{storedApp: lines})
+		// Its probes all run out (newJSONVolumeRouteProxyDeterministic): a probe cancelled before it reached the recorder
+		// would be one guard fewer, as on an unmarked proxy in 1 of 25 requests.
+		route, recorder := newJSONVolumeRouteProxyDeterministic(t)
+		targets := map[string]string{"proxy": proxyURL, "patterns-autodetect": patternsAutodetectProxyURL, "in-process": route}
 		query := `sum by (level) (count_over_time({app="` + storedApp + `"} | json | pipeline="logs/loki" [1m]))`
 		lokiStatus, lokiBody, _ := queryRangeGET(t, lokiURL, rangeParams(query, start, end, time.Minute), map[string]string{"X-Scope-OrgID": "0"})
 		if lokiStatus != http.StatusBadRequest || !strings.Contains(lokiBody, "pipeline error") {
