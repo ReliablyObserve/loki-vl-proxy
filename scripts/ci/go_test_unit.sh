@@ -33,6 +33,10 @@
 #   UNIT_RACE=0                  no -race (the PR quality report's coverage run); default on
 #   UNIT_COUNT1=1                -count=1 on every package: no replay from the test cache (the PR quality report)
 #   UNIT_TAGS                    -tags value of every go test (corpuscapture, for the PR quality report's corpus)
+#   UNIT_UNTAGGED                with UNIT_TAGS, split packages whose files differ with the tag: their share runs with
+#                                the tag for what it records, and again without it, and the list of tests, the events
+#                                and the coverage come from the run without it (that is the build the base commit is
+#                                measured with); the tagged run's events are written only when it fails
 #   UNIT_TIMEOUT                 the go test package timeout (default 50m)
 #   UNIT_ROOT                    the module to test (default: this checkout)
 #   UNIT_SHARD_DIR               where a numbered shard writes all-tests.txt and assigned.txt: one
@@ -97,7 +101,23 @@ if [ -n "$shard" ] && [ "$shard" != "rest" ]; then
   i=0
   for pkgdir in "${split_dirs[@]}"; do
     i=$((i + 1))
-    if ! go test ${race[@]+"${race[@]}"} ${tags[@]+"${tags[@]}"} -coverprofile="$tmp/list-$i.out" -list '.*' "./$pkgdir/" > "$tmp/list-$i.txt" 2> "$tmp/list-$i.err"; then
+    pkgtags=(${tags[@]+"${tags[@]}"})
+    if [ "${#tags[@]}" -gt 0 ] && [[ " ${UNIT_UNTAGGED:-} " == *" $pkgdir "* ]]; then
+      # What this share records with the tag; a test only that build has is listed, so sharded, on its own.
+      pkgtags=()
+      if ! go test ${race[@]+"${race[@]}"} "${tags[@]}" -list '.*' "./$pkgdir/" > "$tmp/tagged-$i.txt" 2> "$tmp/tagged-$i.err"; then
+        cat "$tmp/tagged-$i.txt" "$tmp/tagged-$i.err" >&2
+        echo "go_test_unit: go test -list failed for $pkgdir with the tags" >&2
+        exit 2
+      fi
+      run="$("$ci_dir/test_shards.py" regex --package "$pkgdir" "${joint[@]}" --shards "$shards" --shard "$shard" --list "$tmp/tagged-$i.txt")" || exit 2
+      if [ -n "$run" ]; then
+        tagged=0
+        go test "./$pkgdir/" ${race[@]+"${race[@]}"} "${tags[@]}" ${count1[@]+"${count1[@]}"} -timeout="$timeout" -run "$run" -json "$@" > "$tmp/tagged-$i.json" || tagged=$?
+        if [ "$tagged" -ne 0 ]; then cat "$tmp/tagged-$i.json"; status=$tagged; fi
+      fi
+    fi
+    if ! go test ${race[@]+"${race[@]}"} ${pkgtags[@]+"${pkgtags[@]}"} -coverprofile="$tmp/list-$i.out" -list '.*' "./$pkgdir/" > "$tmp/list-$i.txt" 2> "$tmp/list-$i.err"; then
       cat "$tmp/list-$i.txt" "$tmp/list-$i.err" >&2
       echo "go_test_unit: go test -list failed for $pkgdir" >&2
       exit 2
@@ -113,7 +133,7 @@ if [ -n "$shard" ] && [ "$shard" != "rest" ]; then
       continue
     fi
     profiles+=("$tmp/shard-$i.out")
-    go test "./$pkgdir/" ${race[@]+"${race[@]}"} ${tags[@]+"${tags[@]}"} ${count1[@]+"${count1[@]}"} -timeout="$timeout" -run "$run" -coverprofile="$tmp/shard-$i.out" -json "$@" || status=$?
+    go test "./$pkgdir/" ${race[@]+"${race[@]}"} ${pkgtags[@]+"${pkgtags[@]}"} ${count1[@]+"${count1[@]}"} -timeout="$timeout" -run "$run" -coverprofile="$tmp/shard-$i.out" -json "$@" || status=$?
   done
   merge_profiles "$COVERPROFILE" "${profiles[@]}"
   exit "$status"
