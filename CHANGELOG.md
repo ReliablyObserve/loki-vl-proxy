@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
+  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
+  beside the window's line count could start before that count was registered and sent a narrower count of its own.
+  Answers are unchanged.
+
+## [2.500.0] - 2026-12-28
+
 ### Changed
 
 - A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
@@ -14,13 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
   proxy's CPU there. The join of two 50-series, 360-step operands takes 6.6 ms against 46 ms, with 8,400 allocations
   against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
-
-### Fixed
-
-- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
-  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
-  beside the window's line count could start before that count was registered and sent a narrower count of its own.
-  Answers are unchanged.
 
 ## [2.499.1] - 2026-12-27
 
