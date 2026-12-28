@@ -35,6 +35,26 @@ why: |
   The full response bodies and source-row identity trace are not present
   in the discovery snapshot. Preserve that proof gap until replay or the
   original response evidence establishes the complete contract.
+  Measured on 2026-12-28 for `| logfmt`, on the shipped settings against
+  VictoriaLogs v1.49.0 and v1.56.0, over the data sets of
+  TestParserProbeDropMatchesRecordedLoki: 30 requests (max, min, avg and
+  count without a clause over `count_over_time({app="pp"} | logfmt [5m])`,
+  with and without `| drop __error__, __error_details__`, instant and
+  range) differ from Loki's recorded answers. Loki folds one series per set
+  of parsed labels: its fold equals, in all 30, the fold of the series it
+  answers for the range function alone. The proxy answers that series set
+  for the range function alone, but under the fold it adds the parsed
+  labels' series up first: in all 30 its first differing value is the fold
+  of the counts per stream, or per stream and detected_level. Example:
+  `max(count_over_time({app="pp"} | logfmt [5m]))` over 14 lines with 10
+  label sets: Loki 2, proxy 14. The logfmt half is therefore a wrong value,
+  not a projection to prove: Loki's series are the default for a bare
+  `| logfmt`. Its requests are listed under this case in
+  internal/proxy/testdata/parser_probe_drop_known_differences.json, and the
+  test fails while a request that answers as Loki stays listed. Not
+  measured there: a `by` clause, rate and the bytes functions. The JSON half
+  is as before.
+
   Original requests/facets: GitHub Actions run 44910591975,
   parity-refresh artifact 14714026577:
   https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/44910591975/artifacts/14714026577
@@ -72,7 +92,7 @@ gap:
   area: Source-controlled identity projection proof and existing typed AST/planner evaluation
   loki: HTTP 200 with the recorded values or timestamped points on the original source rows.
   proxy: HTTP 200 with the recorded difference; no implementation fix or coverage closure is claimed.
-  planned_test: Expand the existing registry-driven Loki/VictoriaLogs replay using identical source-row projections
+  planned_test: TestParserProbeDropMatchesRecordedLoki (internal/proxy) for the logfmt folds; expand the existing registry-driven Loki/VictoriaLogs replay using identical source-row projections
     before functions/windows/aggregations; retain full raw and projected comparisons.
   clusters:
     - 7940bebc
