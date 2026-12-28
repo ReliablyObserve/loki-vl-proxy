@@ -21,3 +21,4 @@ test/registry/settlepatterns	its recording mode runs the retired Python script a
 test/registry/syncerrors	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/registry/vlsurface	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/fuzzsmoke	its tests run the go tool and git (child processes) on throwaway modules and on this repository, whose module cache and Go version the test cache cannot see
+test/releasecommit	its tests build throwaway repositories and run git on them (child processes), whose version and output the test cache cannot see
