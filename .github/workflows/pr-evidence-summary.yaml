@@ -28,15 +28,27 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/ci
+          sparse-checkout: |
+            test/previdence
+            test/registry/pyjson
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: "1.27.5"
+          cache: false
       - name: Summarize existing evidence
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # The command needs the standard library only: nothing is downloaded to build it.
+          GOPROXY: "off"
+          GOTOOLCHAIN: local
         run: |
-          python3 scripts/ci/pr_evidence.py --out "$RUNNER_TEMP/pr-quality-report.md"
+          status=0
+          go run ./test/previdence -out "$RUNNER_TEMP/pr-quality-report.md" || status=$?
           if [ -f "$RUNNER_TEMP/pr-quality-report.md" ]; then
             cat "$RUNNER_TEMP/pr-quality-report.md" >> "$GITHUB_STEP_SUMMARY"
           fi
+          # Evidence that could not be read fails this run; the comment, already written, names what is missing.
+          exit "$status"
       - name: Retain summary and source identities
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
