@@ -45,6 +45,8 @@ type Row struct {
 	P50, Cold, LokiP50, LokiCold  *judge.Seconds
 	Parity, Verdict               string
 	LokiColdComputed, LikeForLike *bool // nil: not known
+	// The median repeat of the proxy: calls to VictoriaLogs, bytes read from it, the proxy's CPU. nil: not recorded.
+	Calls, Bytes, CPU *judge.Seconds
 }
 
 // coldServed: Loki's results cache answered its cold run, so its time is no reference.
@@ -228,7 +230,8 @@ func (c layout) row(v any) (Row, error) {
 	r := Row{Key: Key{text("shape"), text("range")}, Status: status("status"), LokiStatus: status("loki_status"),
 		P50: seconds("p50"), Cold: seconds("cold"), LokiP50: seconds("loki_p50"), LokiCold: seconds("loki_cold"),
 		Parity: text("parity"), Verdict: text("verdict"),
-		LokiColdComputed: flag("loki_cold_computed"), LikeForLike: flag("like_for_like")}
+		LokiColdComputed: flag("loki_cold_computed"), LikeForLike: flag("like_for_like"),
+		Calls: seconds("vl_calls"), Bytes: seconds("vl_bytes"), CPU: seconds("cpu_seconds")}
 	if bad == nil && (r.Shape == "" || r.Range == "") {
 		bad = errors.New("no shape or range")
 	}

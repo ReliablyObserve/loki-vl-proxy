@@ -1,6 +1,7 @@
 package history
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,7 +14,8 @@ import (
 
 // Columns is the columns of a line written today.
 var Columns = []string{"shape", "range", "status", "p50", "cold", "loki_p50", "loki_cold", "loki_status", "parity",
-	"base_p50", "verdict", "loki_cold_computed", "like_for_like"}
+	"base_p50", "verdict", "loki_cold_computed", "like_for_like",
+	"vl_calls", "vl_bytes", "cpu_seconds"}
 
 // builder makes a JSON object with its keys in the order they are added.
 type builder struct{ *pyjson.Object }
@@ -44,7 +46,8 @@ func NewLine(summary *pyjson.Object, commit string) (*pyjson.Object, error) {
 		if err != nil {
 			return nil, fmt.Errorf("row %d: %w", n+1, err)
 		}
-		rows = append(rows, append(row, !has(s["not_like_for_like"], candidate)))
+		row = append(row, !has(s["not_like_for_like"], candidate))
+		rows = append(rows, append(row, work(r.Map, candidate)...))
 	}
 	cols := make([]any, len(Columns))
 	for i, c := range Columns {
@@ -107,6 +110,30 @@ func newRow(r *pyjson.Object, candidate, reference, baseline string) ([]any, err
 	return []any{r.Map["shape"], r.Map["range"], sides["status"][candidate], sides["p50"][candidate], sides["cold"][candidate],
 		sides["p50"][reference], sides["cold"][reference], sides["status"][reference], parity,
 		sides["p50"][baseline], r.Map["verdict"], coldComputed(r.Map, reference)}, nil
+}
+
+// work is the median repeat of the candidate: its calls to VictoriaLogs, the bytes it read and its CPU. A counter that
+// did not move is left out of a summary, so it is 0 there; without counters there is nothing.
+func work(row map[string]any, candidate string) []any {
+	at := row["reuse"]
+	for _, k := range []string{candidate, "repeat"} {
+		o, _ := at.(*pyjson.Object)
+		if o == nil {
+			return []any{nil, nil, nil}
+		}
+		at = o.Map[k]
+	}
+	repeat, _ := at.(*pyjson.Object)
+	if repeat == nil || len(repeat.Keys) == 0 {
+		return []any{nil, nil, nil}
+	}
+	counter := func(k string) any {
+		if v, given := repeat.Map[k]; given {
+			return v
+		}
+		return json.Number("0")
+	}
+	return []any{counter("vl_calls"), counter("vl_bytes"), repeat.Map["cpu_seconds"]}
 }
 
 // coldComputed: whether Loki computed its cold run. False when its results cache answered (its own counters, or

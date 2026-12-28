@@ -20,6 +20,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/judge"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/pyjson"
 )
 
 // The replay holds this package to bench/ab/history.py on the whole history: for every run of it, the files as they were
@@ -44,6 +45,31 @@ var scripts = []string{"bench/ab/history.py", "bench/ab/over2x.py"}
 type recording struct {
 	Scripts map[string]string            `json:"scripts"`
 	Steps   map[string]map[string]string `json:"steps"` // step -> file -> SHA-256
+}
+
+// asScript takes out what this package adds to the script's files: the note that a slowdown could not be judged by its
+// calls and CPU, which no line of the archive holds, and in a line the columns for them.
+func asScript(t *testing.T, name string, b []byte) []byte {
+	t.Helper()
+	if filepath.Ext(name) != ".jsonl" {
+		return bytes.ReplaceAll(b, []byte(noWork), nil)
+	}
+	v, err := pyjson.DecodeOrdered(bytes.TrimSpace(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := v.(*pyjson.Object)
+	const added = 3
+	cut := func(l any) []any { row := l.([]any); return row[:len(row)-added] }
+	if got := fmt.Sprint(line.Map["cols"].([]any)[len(Columns)-added:]); got != "[vl_calls vl_bytes cpu_seconds]" {
+		t.Fatalf("the added columns are %s", got)
+	}
+	line.Map["cols"] = cut(line.Map["cols"])
+	rows := line.Map["rows"].([]any)
+	for i := range rows {
+		rows[i] = cut(rows[i])
+	}
+	return append(pyjson.Line(line), '\n')
 }
 
 func sum(b []byte) string {
@@ -151,7 +177,7 @@ func collect(t *testing.T, dir, out string) outputs {
 		}
 	}
 	for _, name := range []string{outTrend, outJSON, outMarkdown, outBody, outLastCommit} {
-		got[name] = mustRead(t, filepath.Join(out, name))
+		got[name] = asScript(t, name, mustRead(t, filepath.Join(out, name)))
 	}
 	return got
 }
@@ -358,7 +384,7 @@ func TestReplay(t *testing.T) {
 			t.Errorf("%s: added twice (%v)", name, err)
 		}
 		step, file := "append "+name, filepath.Base(path)
-		got := mustRead(t, path)
+		got := asScript(t, file, mustRead(t, path))
 		if py != nil {
 			for range 2 {
 				py.ask(map[string]any{"append": []string{filepath.Join(dir, "in.json")}, "dir": filepath.Join(dir, "py"), "commit": "0123456789abcdef"})

@@ -41,6 +41,14 @@ func modeLine(i judge.Item) string {
 		judge.Text(i, "mode"), judge.Text(i, "detail"))
 }
 
+func sectionLine(i judge.Item) string {
+	text := fmt.Sprintf("- `%s` %s · %s: %s", judge.Text(i, "set"), judge.Text(i, "shape"), judge.Text(i, "range"), judge.Text(i, "detail"))
+	if c := judge.Text(i, "commits"); c != "" {
+		text += " (`" + c + "`)"
+	}
+	return text
+}
+
 // Markdown is the alerts as a report: whole for the job summary, or shortened for the body of a pull request.
 func (a *Alerts) Markdown(short bool) string {
 	listCap := func(rows []judge.Item) int {
@@ -64,10 +72,7 @@ func (a *Alerts) Markdown(short bool) string {
 	}
 	section := func(name string, rows []judge.Item) []string {
 		return bullets(rows, shown[name], func(i judge.Item) string {
-			text := fmt.Sprintf("- `%s` %s · %s: %s", judge.Text(i, "set"), judge.Text(i, "shape"), judge.Text(i, "range"), judge.Text(i, "detail"))
-			if c := judge.Text(i, "commits"); c != "" {
-				text += " (`" + c + "`)"
-			}
+			text := sectionLine(i)
 			if r := []rune(text); short && len(r) > prLine {
 				text = string(r[:prLine-1]) + "…"
 			}
@@ -97,6 +102,16 @@ func (a *Alerts) Markdown(short bool) string {
 	}
 	put("## Regressions", "")
 	put(section("regressions", a.Regressions)...)
+	if n := len(a.SlowerNotes); n > 0 {
+		put("", "## Slower as the runner is", "", fmt.Sprintf("%d rows slower on two runs in a row without more calls or proxy CPU, and the other rows slowed down by a similar share. "+
+			"It becomes a regression if it holds for a third run. VictoriaLogs' own CPU is not recorded.", n))
+		if short {
+			put("", "The rows are in the job summary.")
+		} else {
+			put("")
+			put(bullets(a.SlowerNotes, n, sectionLine)...)
+		}
+	}
 	put("", "## Improvements", "")
 	put(section("improvements", a.Improvements)...)
 	put("", "## Ratchet", "", fmt.Sprintf("Lost (%d):", len(a.RatchetLost)), "")

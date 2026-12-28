@@ -41,6 +41,7 @@ type Against struct {
 // state many rows are already in.
 type Alerts struct {
 	Regressions, Improvements, RatchetLost, LokiFailed []judge.Item
+	SlowerNotes                                        []judge.Item // slower for two runs as the runner is; no regression
 
 	Ratchet, RatchetAdded []judge.Item
 	RatchetUnmeasured     int // held rows whose set was measured, or no longer exists, but whose shape and range were not
@@ -80,6 +81,7 @@ type report struct {
 	listed   map[judge.Key]judge.Item
 	colds    map[string]map[RunID]map[rowKey]float64
 	speeds   map[string]map[[2]RunID]float64
+	moves    map[moveKey]medianMove
 	items    map[string]*itemCount
 	cur      map[bandKey]banded
 	prev     map[bandKey]banded
@@ -91,7 +93,7 @@ type itemCount struct{ within, above int }
 // Compare is the alerts of a history. It writes nothing.
 func (h *History) Compare(in Inputs) (*Alerts, error) {
 	r := &report{h: h, in: in, firstAsk: in.Spec.FirstAsk(), colds: map[string]map[RunID]map[rowKey]float64{},
-		speeds: map[string]map[[2]RunID]float64{}, items: map[string]*itemCount{},
+		speeds: map[string]map[[2]RunID]float64{}, items: map[string]*itemCount{}, moves: map[moveKey]medianMove{},
 		cur: map[bandKey]banded{}, prev: map[bandKey]banded{}, week: map[bandKey]banded{}}
 	r.Commits = map[string]string{}
 	r.AcceptanceProblem = in.BoundsProblem
@@ -148,7 +150,7 @@ func (h *History) Compare(in Inputs) (*Alerts, error) {
 			c.ratchet(held)
 		}
 	}
-	for _, l := range [][]judge.Item{r.Regressions, r.Improvements, r.RatchetLost, r.LokiFailed} {
+	for _, l := range [][]judge.Item{r.Regressions, r.SlowerNotes, r.Improvements, r.RatchetLost, r.LokiFailed} {
 		sortAlerts(l, "kind")
 	}
 	for _, l := range [][]judge.Item{r.Over2xNew, r.Over2xAdded, r.Over2xRemoved, r.Over2xPending} {
@@ -329,12 +331,8 @@ func (r *report) speed(old, new *Line) float64 {
 		}
 	}
 	v := 1.0
-	if n := len(ratios); n >= speedMinRows {
-		sort.Float64s(ratios)
-		v = ratios[n/2]
-		if n%2 == 0 {
-			v = (ratios[n/2-1] + ratios[n/2]) / 2
-		}
+	if len(ratios) >= speedMinRows {
+		v = median(ratios)
 	}
 	if r.speeds[new.Profile] == nil {
 		r.speeds[new.Profile] = map[[2]RunID]float64{}
@@ -375,12 +373,17 @@ type earlier struct {
 }
 
 func (r *report) compare(row *Row, line *Line, older []*Line) *comparison {
-	c := &comparison{r: r, line: line, row: row}
+	var hist []earlier
 	for _, l := range older {
 		if was := l.Row(row.Key); was != nil {
-			c.hist = append(c.hist, earlier{l, was})
+			hist = append(hist, earlier{l, was})
 		}
 	}
+	return r.comparisonOf(row, line, hist)
+}
+
+func (r *report) comparisonOf(row *Row, line *Line, hist []earlier) *comparison {
+	c := &comparison{r: r, line: line, row: row, hist: hist}
 	if len(c.hist) > 0 {
 		c.prev, c.old = c.hist[0].line, c.hist[0].row
 	}
@@ -436,24 +439,18 @@ func (c *comparison) transitions() {
 func (c *comparison) warm() {
 	r, row, old := c.r, c.row, c.old
 	speed := r.speed(c.prev, c.line)
-	span := "warm p50 " + secs(old.P50) + " → " + secs(row.P50)
-	switch {
-	case faster(atSpeed(old.P50, speed), row.P50):
-		add(&r.Improvements, c.alert("faster", span+speedNote(speed), c.prev.Commit))
-	case slower(atSpeed(old.P50, speed), row.P50) && row.Verdict == "slower" && old.Verdict != "slower":
-		add(&r.Regressions, c.alert("slower", span+", and slower than the release in the same run"+speedNote(speed), c.prev.Commit))
-	case c.heldForTwoRuns():
-		add(&r.Regressions, c.alert("slower", "warm p50 "+secs(c.old2.P50)+" → "+secs(old.P50)+" → "+secs(row.P50)+
-			", held for two runs"+speedNote(r.speed(c.prev2, c.line)), c.prev2.Commit))
+	s := c.slow()
+	if faster(atSpeed(old.P50, speed), row.P50) {
+		add(&r.Improvements, c.alert("faster", "warm p50 "+secs(old.P50)+" → "+secs(row.P50)+speedNote(speed), c.prev.Commit))
+		s = c.heldForThreeRuns() // faster than the last run, and still slower than the run it started from
 	}
-}
-
-// heldForTwoRuns: slower than the run before both of them, in both. One run of noise is not a regression, and one
-// whose first slow run was slower than the release was reported then.
-func (c *comparison) heldForTwoRuns() bool {
-	return c.old2 != nil && c.old2.Status == judge.OK && c.old.Verdict != "slower" &&
-		slower(atSpeed(c.old2.P50, c.r.speed(c.prev2, c.prev)), c.old.P50) &&
-		slower(atSpeed(c.old2.P50, c.r.speed(c.prev2, c.line)), c.row.P50)
+	switch {
+	case s == nil:
+	case s.Note:
+		add(&r.SlowerNotes, c.alert("slower", s.Detail, s.Since))
+	default:
+		add(&r.Regressions, c.alert("slower", s.Detail, s.Since))
+	}
 }
 
 // ratchet: a held row that is no longer as good as Loki is lost, one that became as good is added.
@@ -755,7 +752,7 @@ func (a *Alerts) JSON() []byte {
 	for _, r := range a.DistributionRatchet {
 		ratchet = append(ratchet, map[string]any{"profile": r.Profile, "against": r.Run, "old": distributionJSON(r.Old), "new": distributionJSON(r.New)})
 	}
-	return pyjson.File(map[string]any{
+	doc := map[string]any{
 		"regressions": list(a.Regressions), "improvements": list(a.Improvements), "loki_failed": list(a.LokiFailed), "range": commits,
 		"ratchet": list(a.Ratchet), "ratchet_lost": list(a.RatchetLost), "ratchet_added": list(a.RatchetAdded),
 		"ratchet_unmeasured": a.RatchetUnmeasured, "ratchet_problem": a.RatchetProblem,
@@ -765,5 +762,9 @@ func (a *Alerts) JSON() []byte {
 		"locked_pending": list(a.LockedPending), "lost_below": list(a.LostBelow), "between": list(a.Between),
 		"lockable": list(a.Lockable), "acceptance_active": a.AcceptanceActive, "acceptance_problem": a.AcceptanceProblem,
 		"distribution": byProfile, "distribution_ratchet": ratchet,
-	})
+	}
+	if len(a.SlowerNotes) > 0 {
+		doc["slower_notes"] = list(a.SlowerNotes)
+	}
+	return pyjson.File(doc)
 }
