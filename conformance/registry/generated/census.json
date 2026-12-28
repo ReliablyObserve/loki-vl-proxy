@@ -343,6 +343,8 @@
     "profiles/volume-detected-level-extension | query",
     "quality/ab-loki-process-deaths-recorded | compare:exact",
     "quality/ab-loki-process-deaths-recorded | gap:fixed",
+    "quality/ab-loki-reads-each-line-once | compare:exact",
+    "quality/ab-loki-reads-each-line-once | gap:fixed",
     "quality/ab-pass-step-grid | compare:exact",
     "quality/ab-pass-step-grid | gap:fixed",
     "quality/ab-reference-slow-read-go | compare:exact",
@@ -5557,6 +5559,7 @@
     "test/registry/errorregistry/errorregistry_test.go | quality/error-registry-go",
     "test/registry/errorregistry/repository_test.go | error-registry-report",
     "test/registry/errorregistry/repository_test.go | quality/error-registry-go",
+    "test/registry/lokireads/lokireads_test.go | quality/ab-loki-reads-each-line-once",
     "test/registry/matrixlink/matrixlink_test.go | matrix-link-report",
     "test/registry/matrixlink/matrixlink_test.go | quality/matrix-link-go",
     "test/registry/pyjson/pyjson_test.go | census-sync-errors-report",
@@ -5585,10 +5588,10 @@
       "drilldown": 91,
       "explore": 432,
       "grafana-datasource": 5,
-      "operator": 32
+      "operator": 33
     },
     "claiming_tests": {
-      "go": 1335,
+      "go": 1336,
       "playwright": 3
     },
     "page_kinds": {
@@ -5612,8 +5615,8 @@
     },
     "shape_covers_distinct": 186,
     "shapes_path_only": 10,
-    "unwired_items": 204,
-    "wired_items": 718
+    "unwired_items": 205,
+    "wired_items": 719
   },
   "gates": [
     "A/B shape selection",
