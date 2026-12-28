@@ -592,8 +592,8 @@ func (m orderMetric) project(base map[string]string, rows []any, pos []byte, num
 	return &verifiedMetricSamples{stamp: m.hint.stamp, series: series}
 }
 
-// Visit verified rows from the requested end. Without positions check every
-// label and conversion but never add a sample to the result.
+// Visit verified rows from the requested end. For unranked groups every
+// contribution at the winning timestamp must agree for each output label.
 func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map[string]string, rows []any, pos []byte, numbers []uint64, budget int) bool {
 	if len(numbers) != len(rows) || len(pos) != 0 && len(pos) != len(rows) {
 		return false
@@ -622,7 +622,7 @@ func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map
 			v, found := labels[m.group]
 			// The preceding row already proved this exact identity, including
 			// the difference between a missing label and the empty value.
-			if j > 0 && v == previous && found == present {
+			if len(pos) > 0 && j > 0 && v == previous && found == present {
 				continue
 			}
 			previous, present = v, found
@@ -638,10 +638,13 @@ func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map
 		if len(key) > budget {
 			return false
 		}
-		if _, found := series[key]; found {
+		if prior, found := series[key]; found {
+			if len(pos) == 0 && prior.Samples[0].ts == m.hint.stamp && prior.Samples[0].value != float64(numbers[i]) {
+				return false
+			}
 			continue
 		}
-		if len(pos) == 0 {
+		if len(pos) == 0 && m.group == "" {
 			return false
 		}
 		if m.group != "" {
@@ -735,8 +738,8 @@ func (m orderMetric) verifyTimes(p *Proxy, r *http.Request, o *logOrderObservati
 	return out
 }
 
-// Process the winning edge first. A group without trusted positions may
-// validate labels and conversions but cannot contribute a new series.
+// Process the winning edge first. A later group cannot displace an
+// already selected sample, but it must still pass conversion checks.
 func (m orderMetric) projectTimes(groups []*orderMetricGroup, budget int) *verifiedMetricSamples {
 	if m.discover && m.group == "" && m.step == 0 && !slices.ContainsFunc(groups, func(g *orderMetricGroup) bool { return len(g.pos) != len(g.rows) }) {
 		return m.orderedProjection(groups, budget)
@@ -745,14 +748,24 @@ func (m orderMetric) projectTimes(groups []*orderMetricGroup, budget int) *verif
 		return m.projectStream(groups, budget)
 	}
 	out := &verifiedMetricSamples{series: make(map[string]manualSeriesSamples)}
+	unranked := false
 	for i := range groups {
 		j := i
 		if m.fn == "last" {
 			j = len(groups) - 1 - i
 		}
 		g := groups[j]
+		unranked = unranked || len(g.pos) == 0
 		m.hint.stamp = g.stamp
 		if !m.projectInto(out.series, g.labels, g.rows, g.pos, g.numbers, budget) {
+			return nil
+		}
+	}
+	// A missing grouping label sorts before named values in Loki, while
+	// the generic vector encoder sorts its serialized key last. Keep the
+	// original evaluator for mixed identities on the unranked path.
+	if unranked && len(out.series) > 1 {
+		if _, absent := out.series["{}"]; absent {
 			return nil
 		}
 	}
@@ -785,12 +798,22 @@ func (m orderMetric) projectStream(groups []*orderMetricGroup, budget int) *veri
 	if m.fn == "last" {
 		winner = groups[len(groups)-1]
 	}
-	if len(winner.pos) == 0 || len(winner.pos) != len(winner.rows) {
+	var idx byte
+	switch {
+	case len(winner.numbers) == 0:
 		return nil
-	}
-	idx := winner.pos[0]
-	if m.fn == "last" {
+	case len(winner.pos) == 0:
+		for _, v := range winner.numbers[1:] {
+			if v != winner.numbers[0] {
+				return nil
+			}
+		}
+	case len(winner.pos) != len(winner.rows):
+		return nil
+	case m.fn == "last":
 		idx = winner.pos[len(winner.pos)-1]
+	default:
+		idx = winner.pos[0]
 	}
 	m.hint.stamp = winner.stamp
 	return &verifiedMetricSamples{series: map[string]manualSeriesSamples{key: m.sample(labels, winner.numbers[idx])}}

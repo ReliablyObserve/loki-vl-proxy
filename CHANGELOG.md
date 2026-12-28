@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Avoid a second evaluation of eligible grouped first and last samples when all values for each winning series agree at a tied timestamp.
 - Stage an immutable log order proof in explicitly named Kubernetes namespaces and verify each copy before rollout.
 - Compact verified partial sender history without saving message text in the proof. A Helm example restores the archive before each replica starts.
 - Rebuild a sorted log archive from retained ties and complete writer positions in other groups, subject to the original archive digest.

@@ -132,10 +132,13 @@ page for a single stream can contain several ties. Positions may restart
 at each timestamp. Concurrent first and last queries over the same read
 can share verification. Each query selects its own winner per output series.
 
-At least one tie must have verified positions. A batch with missing or
-invalid positions may only repeat series already decided by a verified
-earlier batch for first, or a later batch for last. The proxy still checks
-all labels and numeric conversions. Distinct timestamps within the same
+At least one tie must have verified positions. Other batches can repeat
+series already decided at a better timestamp. For a grouped instant query
+a batch without positions may also decide a series when all its values at
+the winning timestamp agree. The check is per output label, so two groups
+may have different values. It establishes a sample, never a writer order.
+Mixed missing and present grouping labels on this path fall back to the
+ordinary evaluator. The proxy still checks all labels and numeric conversions. Distinct timestamps within the same
 millisecond, excessive identity components, incomplete pages and unproven winners
 use the ordinary evaluator. It cannot guarantee writer order in a tie.
 Overlapping first and last requests for the same scoped selector, field

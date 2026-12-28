@@ -846,3 +846,48 @@ func TestLogOrderMetricStreamProjection(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricOrderIndependentWinner(t *testing.T) {
+	batch := func(ts int64, values ...uint64) *orderMetricGroup {
+		g := &orderMetricGroup{stamp: ts, labels: map[string]string{"app": "api"}, numbers: values}
+		for i, v := range values {
+			line := fmt.Sprintf(`{"ms":%d,"tag":"%d","row":%d}`, v, i%2, i)
+			g.rows = append(g.rows, []any{fmt.Sprint(ts), line, map[string]any{"structuredMetadata": map[string]string{"key": "v"}}})
+		}
+		return g
+	}
+	for _, fn := range []string{"first", "last"} {
+		for _, group := range []string{"app", "tag", "missing"} {
+			m := orderMetric{field: "ms", source: "app", group: group, value: "api", discover: true, fn: fn}
+			check := func(g *orderMetricGroup, ok bool) {
+				t.Helper()
+				other := batch(2, 8, 9)
+				other.pos = []byte{1, 0}
+				groups := []*orderMetricGroup{g, other}
+				if fn == "last" {
+					g.stamp = 3
+					groups[0], groups[1] = other, g
+				}
+				got := m.projectTimes(groups, 128)
+				if (got != nil) != ok {
+					t.Fatalf("%s %s %v accepted=%t", fn, group, g.numbers, got != nil)
+				}
+				if ok {
+					for _, pos := range [][]byte{{0, 1, 2, 3}, {3, 0, 1, 2}, {2, 3, 1, 0}} {
+						g.pos = pos
+						if !reflect.DeepEqual(got, m.projectTimes(groups, 128)) {
+							t.Fatal("order affected projection")
+						}
+					}
+				}
+			}
+			check(batch(1, 7, 7, 7, 7), true)
+			check(batch(1, 7, 4, 7, 4), group == "tag")
+			check(batch(1, 7, 7, 7, 4), false)
+			bad := batch(1, 7, 7, 7, 7)
+			bad.rows[3].([]any)[2].(map[string]any)["structuredMetadata"].(map[string]string)[errorLabel] = "failure"
+			check(bad, false)
+		}
+	}
+}
