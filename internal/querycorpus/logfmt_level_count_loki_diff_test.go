@@ -1,6 +1,7 @@
 package querycorpus_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -16,7 +17,7 @@ import (
 // translations against the same stored rows, including a stored field that
 // shadows the stream tag and two groups whose instant order must be stable.
 //
-// conformance: semantics/logfmt-level-group-membership-residual
+// conformance: semantics/logfmt-count-by-level-windows
 func TestBareLogfmtLevelCountMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	const path = "testdata/logfmt-level-count-loki-diff.jsonl.gz"
@@ -64,6 +65,71 @@ func TestBareLogfmtLevelCountMatchesLoki(t *testing.T) {
 		}
 		queries = append(queries, mq)
 	}
+	compareLevelCounts(t, path, queries)
+}
+
+// The windows of issue #2206 on the 5s step it reports: 1h, where Loki answered one group and the proxy two, and the 3h
+// control, over a line every 40s. Each level a line can hold (stream, parsed, structured metadata, a metadata level
+// beside the stream's) is a service of its own. The operand, the count before the outer grouping, is compared too:
+// every label of its series and the order of the series are Loki's, so equal groups are not equal by their sums only.
+//
+// conformance: semantics/logfmt-count-by-level-windows
+func TestBareLogfmtLevelCountWindowsMatchLoki(t *testing.T) {
+	t.Cleanup(querycorpus.PauseRecording())
+	var queries []metricQuery
+	for _, tc := range []struct{ service, stream, meta string }{
+		{"cache-redis", "debug", ""}, {"parsed", "", ""}, {"metadata", "", "warn"}, {"shadow", "debug", "warn"},
+	} {
+		var fix metricFixture
+		labels := map[string]string{"service_name": tc.service}
+		if tc.stream != "" {
+			labels["level"] = tc.stream
+		}
+		fix.Streams = []map[string]string{labels}
+		for i, age := 0, 3*time.Hour+time.Minute; age > 0; i, age = i+1, age-40*time.Second {
+			entry := metricEntry{TS: metricEnd.Add(-age).UnixNano(), Line: "level=info msg=miss", LokiLevel: "info"}
+			if i%3 == 0 {
+				entry.Line, entry.LokiLevel = "level=debug msg=hit", "debug"
+			}
+			// The level Loki's push stores beside the line, which the engine fixture skips: the stream's, else the
+			// metadata's, else the line's (recorded from a live Loki in
+			// ../proxy/testdata/detected_level_golden.json).
+			if level := cmp.Or(tc.stream, tc.meta); level != "" {
+				entry.LokiLevel = level
+			}
+			if tc.meta != "" {
+				entry.Metadata = map[string]string{"level": tc.meta}
+			}
+			fix.Entries = append(fix.Entries, entry)
+		}
+		operand := fmt.Sprintf(`count_over_time({service_name="%s"} | logfmt [1m])`, tc.service)
+		for _, q := range []string{"sum by (level) (" + operand + ")", operand} {
+			plan, err := planOfText(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mq := metricQuery{q: q, id: queryID("logql", q), plan: plan, fix: fix}
+			for _, hours := range []int{0, 1, 3} {
+				form := url.Values{"query": {q}, "time": {metricEnd.Format(time.RFC3339)}}
+				kind := "instant"
+				if hours > 0 {
+					kind = fmt.Sprintf("%dh", hours)
+					form = url.Values{"query": {q}, "step": {"5"}, "end": {metricEnd.Format(time.RFC3339)},
+						"start": {metricEnd.Add(-time.Duration(hours) * time.Hour).Format(time.RFC3339)}}
+				}
+				for _, off := range []bool{false, true} {
+					mq.reqs = append(mq.reqs, metricRequest{kind: fmt.Sprintf("%s lowering=%t", kind, !off), form: form, instant: hours == 0, loweringOff: off})
+				}
+			}
+			queries = append(queries, mq)
+		}
+	}
+	compareLevelCounts(t, "testdata/logfmt-level-count-windows-loki-diff.jsonl.gz", queries)
+}
+
+// compareLevelCounts holds every run to Loki's recorded answer: the labels, the samples and the order.
+func compareLevelCounts(t *testing.T, path string, queries []metricQuery) {
+	t.Helper()
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, path, queries)
 	}

@@ -1743,7 +1743,7 @@
      "name": "P4 logfmt count by level",
      "query": "sum by (level) (count_over_time({service_name=\"cache-redis\"} | logfmt [1m]))",
      "covers": [
-      "semantics/logfmt-level-group-membership-residual",
+      "semantics/logfmt-count-by-level-windows",
       "semantics/plain-name-after-parser-reads-stream-label",
       "semantics/logfmt-unterminated-quote-ends-line",
       "loki-compatible-profile",
