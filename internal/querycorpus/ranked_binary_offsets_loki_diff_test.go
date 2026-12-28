@@ -24,7 +24,7 @@ var rankedBinaryOffsetQueries = []string{
 // take the same route (topk, bottomk, sort_desc, stddev, stdvar and the aggregations over a binary operation) are held
 // to it by TestEvaluatesSidesApart; they join no corpus row here, which would grow the plan's delegated counts.
 //
-// conformance: semantics/sort-offset-ratio-evaluation-failure, semantics/offset-different-per-range-vector
+// conformance: semantics/sort-offset-ratio-evaluation-failure, semantics/offset-different-per-range-vector, quality/offset-pair-side-cache
 func TestRankedBinaryOffsetsMatchLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every row on a fresh proxy per request; run without -short")
