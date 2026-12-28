@@ -9,12 +9,16 @@ import (
 
 // rankedBinaryOffsetQueries are the plan corpus rows whose range vectors carry an offset on some sides only, or
 // different offsets, under a query the proxy evaluates side by side: a sort over a ratio with one offset (the request
-// of semantics/sort-offset-ratio-evaluation-failure) and two binary operations with different offsets. The plan
-// delegates all three (Rank operand BinOp, BinOp route mixed offsets): the handlers answer them.
+// of semantics/sort-offset-ratio-evaluation-failure), two binary operations with different offsets, and the three requests
+// of issue #2177 (quality/offset-pair-side-cache). The plan delegates them all (Rank operand BinOp, BinOp route mixed
+// offsets): the handlers answer them.
 var rankedBinaryOffsetQueries = []string{
 	`sort (rate({namespace="prod"}[5m]) / rate({namespace="prod"}[5m] offset 1h))`,
 	`rate({app="a"}[5m] offset 1h) + rate({app="b"}[5m] offset 2h)`,
 	`count_over_time({app="a"}[5m] offset 1h) + count_over_time({app="b"}[5m] offset 2h)`,
+	`sort (sum by (service_name) (rate({namespace="prod"}[5m])) / sum by (service_name) (rate({namespace="prod"}[5m] offset 5m)))`,
+	`sort_desc (sum by (service_name) (count_over_time({namespace="prod"}[5m])) - sum by (service_name) (count_over_time({namespace="prod"}[5m] offset 5m)))`,
+	`sum by (service_name) (count_over_time({namespace="prod"}[5m] offset 5m)) / sum by (service_name) (count_over_time({namespace="prod"}[5m] offset 10m))`,
 }
 
 // TestRankedBinaryOffsetsMatchLoki holds the rows of rankedBinaryOffsetQueries to the recorded answers of Loki's engine
@@ -24,7 +28,7 @@ var rankedBinaryOffsetQueries = []string{
 // take the same route (topk, bottomk, sort_desc, stddev, stdvar and the aggregations over a binary operation) are held
 // to it by TestEvaluatesSidesApart; they join no corpus row here, which would grow the plan's delegated counts.
 //
-// conformance: semantics/sort-offset-ratio-evaluation-failure, semantics/offset-different-per-range-vector
+// conformance: semantics/sort-offset-ratio-evaluation-failure, semantics/offset-different-per-range-vector, quality/offset-pair-side-cache
 func TestRankedBinaryOffsetsMatchLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every row on a fresh proxy per request; run without -short")
