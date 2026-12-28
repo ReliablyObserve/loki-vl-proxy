@@ -67,6 +67,38 @@ func TestIngestTakesTheNewestCompletedRun(t *testing.T) {
 	}
 }
 
+// The last run on main stays the last run; the newest one that ran to its end is kept next to a cancelled one.
+func TestIngestKeepsTheLastFinishedRunBehindACancelledOne(t *testing.T) {
+	dir := t.TempDir()
+	w := workflow(t, "on:\n  schedule:\n    - cron: \"0 4 * * *\"\n  push:\n")
+	w.File = "corpus.yaml"
+	main := filepath.Join(dir, "corpus.yaml.main.json")
+	stopped := apiRun("completed", "cancelled", "2026-11-14T06:00:00Z")
+	for name, c := range map[string]struct{ answer, finished string }{
+		"cancelled":      {apiAnswer(stopped, stopped, apiRun("completed", "failure", "2026-11-14T04:00:00Z")), "failure"},
+		"only cancelled": {apiAnswer(stopped), ""},
+		"not cancelled":  {apiAnswer(apiRun("completed", "success", "2026-11-14T06:00:00Z")), ""},
+	} {
+		writeFile(t, main, c.answer)
+		runs, err := Ingest(dir, []Workflow{w}, fetched)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := runs.Workflows["corpus.yaml"]
+		finished := ""
+		if got.Finished != nil {
+			finished = got.Finished.Conclusion
+		}
+		if got.Main == nil || got.Main.At != "2026-11-14T06:00:00Z" || finished != c.finished {
+			t.Errorf("%s: main %+v, finished %+v", name, got.Main, got.Finished)
+		}
+	}
+	writeFile(t, main, apiAnswer(stopped, apiRun("completed", "success", "yesterday")))
+	if _, err := Ingest(dir, []Workflow{w}, fetched); err == nil {
+		t.Error("a finished run without a time is an error")
+	}
+}
+
 func TestCheckHealth(t *testing.T) {
 	mk := func(file, cron string) Workflow {
 		w := workflow(t, "on:\n  schedule:\n    - cron: \""+cron+"\"\n")
