@@ -89,19 +89,35 @@ func TestQueryRange_SumByService(t *testing.T) {
 	}
 }
 
-// TestQueryRange_LogfmtUnwrap verifies the unwrap path for logfmt-parsed fields,
-// routing through the manual range metric compat layer.
+// TestQueryRange_LogfmtUnwrap verifies the unwrap path for logfmt-parsed fields. Every seeded line has its own
+// trace_id, so the range aggregation alone has one series per line; aggregated by service it has one per service.
 func TestQueryRange_LogfmtUnwrap(t *testing.T) {
 	// worker and cache services produce logfmt logs with duration_ms field.
-	result := queryRange(t, `avg_over_time({service_name=~"worker|cache"}|logfmt|unwrap duration_ms[5m])`, "matrix")
-	requireNonEmpty(t, "logfmt_unwrap", result)
+	result := queryRange(t, `avg by (service_name) (avg_over_time({service_name=~"worker|cache"}|logfmt|unwrap duration_ms[5m]))`, "matrix")
+	requireSeries(t, "logfmt_unwrap", result, 2)
 }
 
 // TestQueryRange_JSONUnwrap verifies the unwrap path for json-parsed fields.
 func TestQueryRange_JSONUnwrap(t *testing.T) {
 	// api-gw, auth, db services produce JSON logs with duration_ms field.
-	result := queryRange(t, `max_over_time({service_name="api-gw"}|json|unwrap duration_ms[5m])`, "matrix")
-	requireNonEmpty(t, "json_unwrap", result)
+	result := queryRange(t, `max by (service_name) (max_over_time({service_name="api-gw"}|json|unwrap duration_ms[5m]))`, "matrix")
+	requireSeries(t, "json_unwrap", result, 1)
+}
+
+// TestQueryRange_UnwrapPerLineSeriesAboveTheLimit: without an aggregation each line is a series of its own (its
+// trace_id is a label), 3,500 and 2,500 of them, above the series limit. Loki refuses such a query with a 400 and
+// its series-limit message (registry case limits/series-limit-error); the proxy answers the same.
+func TestQueryRange_UnwrapPerLineSeriesAboveTheLimit(t *testing.T) {
+	for _, q := range []string{
+		`avg_over_time({service_name=~"worker|cache"}|logfmt|unwrap duration_ms[5m])`,
+		`max_over_time({service_name="api-gw"}|json|unwrap duration_ms[5m])`,
+	} {
+		code, body := queryRangeStatus(t, q)
+		if code != http.StatusBadRequest || !strings.Contains(body, "maximum number of series (") ||
+			!strings.Contains(body, ") reached for a single query") {
+			t.Errorf("query_range %q: status %d body %.300s, want 400 with the series-limit message", q, code, body)
+		}
+	}
 }
 
 // TestSeries verifies the /series endpoint returns stream descriptors.
@@ -303,6 +319,43 @@ func requireNonEmpty(t *testing.T, name string, result []interface{}) {
 	} else {
 		t.Logf("%s: %d series returned", name, len(result))
 	}
+}
+
+// requireSeries fails unless result holds exactly want series.
+func requireSeries(t *testing.T, name string, result []interface{}, want int) {
+	t.Helper()
+	if len(result) != want {
+		t.Errorf("%s: got %d result series, want %d", name, len(result), want)
+	} else {
+		t.Logf("%s: %d series returned", name, len(result))
+	}
+}
+
+// queryRangeStatus asks query_range over the window queryRange uses and returns the status and the body.
+func queryRangeStatus(t *testing.T, query string) (int, string) {
+	t.Helper()
+	now := time.Now()
+	params := url.Values{
+		"query": []string{query},
+		"start": []string{fmt.Sprintf("%d", now.Add(-35*time.Minute).UnixNano())},
+		"end":   []string{fmt.Sprintf("%d", now.UnixNano())},
+		"step":  []string{"5m"},
+	}
+	rawURL := proxyURL + "/loki/api/v1/query_range?" + params.Encode()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rawURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", rawURL, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body from %s: %v", rawURL, err)
+	}
+	return resp.StatusCode, string(body)
 }
 
 func getEndpoint(t *testing.T, rawURL string) []byte {
