@@ -10,13 +10,15 @@ import subprocess
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-COMMAND = ["go", "run", "./test/perf/cmd/perfhistory"]
+BIN_ENV = "PERFHISTORY_BIN"
+GO_RUN = ["go", "run", "./test/perf/cmd/perfhistory"]
 
 
 def run(*args):
-    """The standard output of `perfhistory args`. Its own messages go to this process's standard error; a failure
-    raises subprocess.CalledProcessError."""
-    return subprocess.run([*COMMAND, *args], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
+    """The standard output of `perfhistory args`: run with `go run`, or from the binary $PERFHISTORY_BIN names. Its own
+    messages go to this process's standard error; a failure raises subprocess.CalledProcessError."""
+    command = [os.environ[BIN_ENV]] if os.environ.get(BIN_ENV) else GO_RUN
+    return subprocess.run([*command, *args], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
 @contextlib.contextmanager

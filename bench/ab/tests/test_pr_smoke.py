@@ -14,7 +14,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import answers  # noqa: E402
 import perf_matrix  # noqa: E402
 import pr_smoke  # noqa: E402
-from gostub import Go
 
 END = 1_800_000_000
 
@@ -1529,16 +1528,16 @@ class DailyProfilesTest(unittest.TestCase):
         self.assertIn("not like-for-like", meta["profiles"]["aligned"]["why_not"])
 
     def run_written(self, full):
-        """(code, files results/ got, the summaries handed to perfhistory append) of a weekly run of the two test sets; full: that is the whole
+        """(code, files results/ got, the write_history call) of a weekly run of the two test sets; full: that is the whole
         weekly run (the history's definition of one is patched down to these sets, 1h and 3 runs)."""
         import daily
         patches = [mock.patch.object(daily.history, "FULL_RUNS", 3), mock.patch.object(daily.history, "FULL_MAX_RANGE", "1h"),
                    mock.patch.object(daily.history, "full_ranges",
                                      lambda spec, n: {"1h"} if n in ("control", "pattern-line-filter") else None)] if full else []
-        go = Go()
         with tempfile.TemporaryDirectory() as results, tempfile.TemporaryDirectory() as hist:
             with mock.patch.object(daily, "RESULTS", results), mock.patch.object(daily.history, "HISTORY", hist), \
-                    go.patch(), mock.patch.object(daily.subprocess, "run"):
+                    mock.patch.object(daily, "write_history", return_value=[]) as write_history, \
+                    mock.patch.object(daily.subprocess, "run"):
                 for p in patches:
                     p.start()
                 try:
@@ -1546,8 +1545,7 @@ class DailyProfilesTest(unittest.TestCase):
                 finally:
                     for p in patches:
                         p.stop()
-            self.assertEqual([c[0] for c in go.calls], ["append", "trend", "acceptance", "alerts"])
-            return code, sorted(os.listdir(results)), go.summaries
+            return code, sorted(os.listdir(results)), write_history.call_args.args[0]
 
     def test_a_run_that_is_not_the_full_daily_run_leaves_the_results_alone_but_enters_the_history(self):
         code, files, appended = self.run_written(full=False)

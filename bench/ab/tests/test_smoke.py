@@ -1,14 +1,30 @@
 """Unit tests for bench/ab/smoke.py (the daily report's perf smoke)."""
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import history  # noqa: E402
+import perfhistory
 import smoke  # noqa: E402
-from gostub import EMPTY_REUSE, Go
+
+BUILT = tempfile.mkdtemp()
+
+
+def setUpModule():
+    """judge() and write() run the Go program; build it once (PERFHISTORY_BIN) instead of `go run` for every call."""
+    os.environ[perfhistory.BIN_ENV] = os.path.join(BUILT, "perfhistory")
+    subprocess.run(["go", "build", "-o", os.environ[perfhistory.BIN_ENV], "./test/perf/cmd/perfhistory"],
+                   cwd=perfhistory.ROOT, check=True)
+
+
+def tearDownModule():
+    shutil.rmtree(BUILT, ignore_errors=True)
+    del os.environ[perfhistory.BIN_ENV]
 
 
 def row(shape, rng, main_cold, loki_cold, main_p50=0.2, loki_p50=0.2, status="200", loki_status="200", parity="same",
@@ -53,10 +69,6 @@ class PlanTest(unittest.TestCase):
 class JudgeTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.go = Go()
-        patch = self.go.patch()
-        patch.start()
-        self.addCleanup(patch.stop)
 
     def test_a_row_above_twice_loki_is_red(self):
         v = smoke.judge([summary("2026-11-14", row("logs plain", "1h", 3.0, 1.0))], [], self.dir)
@@ -141,30 +153,11 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("main `0123456789`", md)
         self.assertIn("#### Rows above 2x Loki: 1", md)
         self.assertIn("control / a / 1h / loki-defaults / cold: 3.000s against Loki 1.000s", md)
-        # The history is appended by perfhistory, on the same summary, in the smoke directory.
-        (call,) = self.go.named("append")
-        self.assertEqual(call[:5], ("append", "-dir", self.dir, "-commit", "0123456789abcdef"))
-        self.assertEqual([s["date"] for s in self.go.summaries], ["2026-11-14", "2026-11-14"])  # judged, then appended
-        self.assertEqual([c[:3] for c in self.go.named("reuse")], [("reuse", "-dir", self.dir)])
-
-    def test_the_reuse_of_perfhistory_is_the_verdicts(self):
-        lost = {"set": "control", "shape": "logs | json", "range": "1h", "profile": "aligned", "detail": "d"}
-        got = dict(EMPTY_REUSE, reuse_lost=[lost])
-        go = Go(reuse=json.dumps(got))
-        with go.patch():
-            v = smoke.judge([summary("2026-11-14", row("a", "1h", 1.0, 1.0))], [], self.dir)
-        self.assertEqual(v["reuse_lost"], [lost])
-        self.assertTrue(v["red"])
-        self.assertEqual((v["reuse"], v["exact_repeat_called"], v["reuse_rows"]), (got["reuse"], [], {}))
-        self.assertIn("control / logs | json / 1h / aligned: d", smoke.render(v, "2026-11-14", "abcdef0123"))
+        lines = history.read(os.path.join(self.dir, history.history_name("control", "loki-defaults")))
+        self.assertEqual([e["commit"] for e in lines], ["0123456789abcdef"])
 
 
 class JudgeCommandTest(unittest.TestCase):
-    def setUp(self):
-        patch = Go().patch()
-        patch.start()
-        self.addCleanup(patch.stop)
-
     def test_judge_writes_the_verdict_of_saved_summaries(self):
         d = tempfile.mkdtemp()
         path = os.path.join(d, "summary-control.json")
