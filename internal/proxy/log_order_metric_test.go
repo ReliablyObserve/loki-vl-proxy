@@ -1147,3 +1147,103 @@ func TestLogOrderMetricLateWriteTTL(t *testing.T) {
 		t.Fatal("changed ordinary request")
 	}
 }
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricCoveredRange(t *testing.T) {
+	row := func(line string) any {
+		return []any{"1", line, map[string]any{"structuredMetadata": map[string]string{}}}
+	}
+	m := orderMetric{field: "ms", group: "tag", fn: "first", step: time.Minute, window: 5 * time.Minute, to: time.Unix(600, 0)}
+	early := &orderMetricGroup{labels: map[string]string{"app": "api"}, stamp: time.Unix(301, 0).UnixNano(), rows: []any{row(`{"tag":"a","ms":9}`), row(`{"tag":"a","ms":7}`)}, numbers: []uint64{9, 7}, pos: []byte{1, 0}}
+	late := &orderMetricGroup{labels: map[string]string{"app": "api"}, stamp: time.Unix(400, 0).UnixNano(), rows: []any{row(`{"tag":"a","ms":3}`), row(`{"tag":"a","ms":4}`)}, numbers: []uint64{3, 4}}
+	check := func(want bool) {
+		t.Helper()
+		got := m.projectRangeTimes([]*orderMetricGroup{early, late}, 128)
+		if (got != nil) != want {
+			t.Fatalf("want accepted=%t got %+v", want, got)
+		}
+		if got != nil {
+			s := got.series[`{tag="a"}`].Samples
+			if len(got.series) != 1 || len(s) != 1 || s[0].value != 7 || s[0].ts != early.stamp {
+				t.Fatalf("unexpected winner %+v", got.series)
+			}
+		}
+	}
+	check(true)
+	m.fn = "last"
+	check(false)
+	early.pos, late.pos = nil, []byte{0, 1}
+	m.from = time.Unix(400, 0)
+	got := m.projectRangeTimes([]*orderMetricGroup{early, late}, 128)
+	if got == nil || got.series[`{tag="a"}`].Samples[0].value != 4 {
+		t.Fatal("later verified sample must win from the first step")
+	}
+	m.from = m.from.Add(-time.Nanosecond)
+	check(false)
+	early.pos, late.pos = []byte{1, 0}, nil
+	m.fn = "first"
+	m.to = time.Unix(601, 0)
+	check(false)
+	m.to = time.Unix(600, 0)
+	for _, line := range []string{`{"tag":"b","ms":4}`, `{"ms":4}`, `{"tag":"a","ms":8}`, `not json`} {
+		late.rows[1] = row(line)
+		check(false)
+	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricShortPartitions(t *testing.T) {
+	for _, first := range []string{"older", "newer"} {
+		o := logOrderObservation{rowsAllowed: 64, partition: &metricReadPartition{}}
+		for i := range 64 {
+			for _, stamp := range []string{first, "other"} {
+				if !o.acceptMetricRow(stamp) {
+					t.Fatalf("rejected row %d of %s", i, stamp)
+				}
+				o.count++
+			}
+		}
+		if o.acceptMetricRow("other") || o.acceptMetricRow(first) {
+			t.Fatal("accepted a 65th row")
+		}
+	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricShortReadBudget(t *testing.T) {
+	const cut = "2026-12-24T05:30:00.000000001Z"
+	for _, tc := range []struct {
+		pages, newest, limit int
+		served               bool
+	}{
+		{65, 64, 65, false}, {128, 64, 65, false}, {129, 64, 129, true}, {129, 65, 129, false},
+	} {
+		p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: tc.pages, EmitStructuredMetadata: true})
+		p.backendHeavyQueryMinRange = 6 * time.Hour
+		var calls atomic.Int32
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls.Add(1)
+			if r.FormValue("limit") != fmt.Sprint(tc.limit) {
+				return nil, fmt.Errorf("wrong read bound: %v", r.Form)
+			}
+			var data strings.Builder
+			for i := range tc.newest + 2 {
+				if i >= tc.limit {
+					break
+				}
+				line := orderFixture("fixed", fmt.Sprintf(`{"ms":%d,"seq":%d}`, i+1, i))
+				if i < 2 {
+					line = strings.Replace(line, cut, "2026-12-24T05:29:00.000000001Z", 1)
+				}
+				data.WriteString(line)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data.String())), Header: make(http.Header)}, nil
+		})
+		q := tiedMetricRequest("first").FormValue("query")
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?start=1798090200&end=1798090380&step=60&query="+url.QueryEscape(q), nil)
+		w := httptest.NewRecorder()
+		if ok := p.serveOrderMetric(w, req, q, false); ok != tc.served || calls.Load() != 1 || w.Code != 200 || ok && !strings.Contains(w.Body.String(), `[1798090380,"1"]`) {
+			t.Fatalf("%+v served=%t calls=%d body=%s", tc, ok, calls.Load(), w.Body.String())
+		}
+	}
+}

@@ -875,6 +875,13 @@ Set `-log-order-history-max-pages=16` to keep the smaller budget, which
 at limit 1 verifies at most 15 rows. Explicit budgets and tenant caps always
 apply. A saturated read still falls back.
 
+For grouped JSON range queries, a later tie with missing positions can
+be ignored for `first_over_time` only if each affected series has an
+earlier verified sample still inside the final window. For `last_over_time`
+the later verified sample must already be visible at the first step.
+The proxy still checks every row for parse errors and new label values.
+If an unverified tie could win, the ordinary evaluator handles the query.
+
 For eligible first and last queries, the answer and first/last pair caches
 reuse results for at most one second, even for settled windows. Shorter
 configured answer lifetimes still apply. A direct late write can be invisible
@@ -886,12 +893,15 @@ timestamp against the complete group before using its positions.
 For JSON `first_over_time` and `last_over_time`, an explicit larger budget
 can save one backend request. This applies to instant queries with an
 archive or a trusted JSON position as the sole source of order, and to
-eligible grouped range queries with JSON positions alone. Positions can
+eligible grouped range queries with either source alone. Positions can
 restart at each timestamp. Each range step uses the samples in its own
 window. Missing or ambiguous positions can require the general evaluator. For example, a count of 94 requires at least 95 page equivalents
 for a single read. A budget of 129 can cover two groups of 64 with a
-sentinel. The default remains 65. The latest timestamp and all earlier
-rows each have a separate 64-row cap. The count check, tenant, row and
+sentinel. The default remains 65. For counted windows the newest timestamp and all
+earlier rows each have a separate 64-row cap. For short grouped ranges
+without a count, a budget of at least 129 allows the first timestamp
+encountered and all other rows to use separate 64-row caps. This can
+increase transfer even if the proxy falls back. The count check, tenant, row and
 byte limits still apply. A changed count or boundary invalidates the proof.
 A larger budget also applies to historical log pages and can increase
 transfer. Separate reads can share the latest group across overlapping

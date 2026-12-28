@@ -298,7 +298,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	// admission threshold, including the final nanosecond.
 	span := m.to.Add(1).Sub(start)
 	count := p.needsRawMetricCount(q, span)
-	scope := orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes})
+	scope := orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, o.allowTimes, m.step > 0, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes})
 	reuse := m.discover && r.Method == http.MethodGet && r.Header.Get("Cache-Control") == "" && r.Header.Get("Pragma") == ""
 	if reuse {
 		o.metricScope = scope
@@ -338,7 +338,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 				return nil, err
 			}
 		}
-		g, err := m.readWindow(p, proofRequest.WithContext(callCtx), o, params, edge, scope, count)
+		g, err := m.readWindow(p, proofRequest.WithContext(callCtx), o, params, edge, scope, count, o.metricReadBudget(budget, tenantLimit))
 		if err != nil {
 			return nil, err
 		}
@@ -422,6 +422,9 @@ func (o *logOrderObservation) acceptMetricRow(stamp string) bool {
 	if part == nil {
 		return o.count < o.rowsAllowed
 	}
+	if o.count == 0 && part.cut == "" {
+		part.cut = stamp
+	}
 	if stamp == part.cut {
 		part.newest++
 		return part.newest <= o.rowsAllowed
@@ -437,8 +440,20 @@ type metricWindowEdge struct {
 
 // A count can suggest a cut, never a result. Both halves must independently
 // fit a complete observation. Keep a single byte budget across both reads.
-func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, edge *metricWindowEdge, scope [32]byte, counted bool) (*orderMetricGroup, error) {
+func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, edge *metricWindowEdge, scope [32]byte, counted bool, readBudget int) (*orderMetricGroup, error) {
 	remaining := int64(p.limits().BufferedBackendBodyBytes) + 1
+	// A short range has no count or known seam. With an explicit two-page
+	// budget, bound the first timestamp seen and all other rows separately.
+	// No VL ordering is assumed. The sentinel and byte cap still apply.
+	if !counted && m.step > 0 && o.allowTimes && o.limit == o.rowsAllowed+1 {
+		maxRows := 2*o.rowsAllowed + 1
+		if readBudget >= maxRows {
+			o.partition = &metricReadPartition{}
+			o.limit = maxRows
+			params = maps.Clone(params)
+			params.Set("limit", strconv.Itoa(maxRows))
+		}
+	}
 	if edge == nil || edge.rows <= o.rowsAllowed || edge.rows > 2*o.rowsAllowed || !edge.newest.After(m.from.Add(-m.window+1)) || edge.newest.After(m.to) {
 		if counted && !p.breaker.Allow() {
 			return nil, errBreakerOpen
@@ -496,10 +511,9 @@ func (m orderMetric) readCombinedWindow(p *Proxy, r *http.Request, o logOrderObs
 		return nil, nil
 	}
 	newest := g.groups[len(g.groups)-1]
-	// A separate newest read requires a complete permutation. The
-	// general multi-time projection can also accept invariant values,
-	// but it must not broaden that contract for a combined read.
-	if newest.stamp != edge.newest.UnixNano() || len(newest.rows) != o.partition.newest || len(newest.pos) != len(newest.rows) {
+	// Range callers validate each projected winner independently. Keep
+	// instant reads on their separate complete-permutation contract.
+	if newest.stamp != edge.newest.UnixNano() || len(newest.rows) != o.partition.newest || (m.step == 0 && len(newest.pos) != len(newest.rows)) {
 		return nil, nil
 	}
 	return g, nil
@@ -879,10 +893,10 @@ func (m orderMetric) verifyTimes(p *Proxy, r *http.Request, o *logOrderObservati
 func (m orderMetric) projectRangeTimes(groups []*orderMetricGroup, budget int) *verifiedMetricSamples {
 	out := &verifiedMetricSamples{series: make(map[string]manualSeriesSamples)}
 	for _, g := range groups {
-		if len(g.pos) != len(g.rows) {
-			return nil
-		}
 		m.hint.stamp = g.stamp
+		if len(g.pos) != len(g.rows) {
+			continue // validate after all proven samples have been projected
+		}
 		point := m.project(g.labels, g.rows, g.pos, g.numbers, budget)
 		if point == nil {
 			return nil
@@ -894,7 +908,35 @@ func (m orderMetric) projectRangeTimes(groups []*orderMetricGroup, budget int) *
 			out.series[key] = entry
 		}
 	}
+	for _, g := range groups {
+		if len(g.pos) != len(g.rows) && !m.coveredByVerifiedSamples(out.series, g, budget) {
+			return nil
+		}
+	}
 	return out
+}
+
+// An earlier sample still in the final window wins first over this tie
+// whenever the tie is visible. A later sample already present at the
+// first step similarly wins last. Check every projected identity.
+func (m orderMetric) coveredByVerifiedSamples(series map[string]manualSeriesSamples, g *orderMetricGroup, budget int) bool {
+	if m.step <= 0 || m.group == "" || len(g.pos) != 0 || len(series) == 0 {
+		return false
+	}
+	cut := m.to.Add(-m.window).UnixNano()
+	covered := make(map[string]manualSeriesSamples, len(series))
+	for key, prior := range series {
+		for _, sample := range prior.Samples {
+			if m.fn == "first" && sample.ts > cut && sample.ts < g.stamp ||
+				m.fn == "last" && sample.ts <= m.from.UnixNano() && sample.ts > g.stamp {
+				covered[key] = prior
+				break
+			}
+		}
+	}
+	m.hint.stamp = g.stamp
+	n := len(covered)
+	return n > 0 && m.projectInto(covered, g.labels, g.rows, nil, g.numbers, budget) && len(covered) == n
 }
 
 // Process the winning edge first. A later group cannot displace an

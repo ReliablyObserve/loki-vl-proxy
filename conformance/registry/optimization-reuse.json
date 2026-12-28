@@ -800,6 +800,12 @@
         "callers": ["log_order_metric.go#projectTimes"],
         "case": "semantics/verified-first-last",
         "test": "TestLogOrderMetricMultipleTimesHTTP"
+      },
+      {
+        "family": "validate non-winning ties across range steps",
+        "callers": ["log_order_metric.go#coveredByVerifiedSamples"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricCoveredRange"
       }
     ],
     "reviews": []
