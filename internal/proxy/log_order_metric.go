@@ -374,10 +374,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 		return m.projectTimes(g.groups, o.keyBytes), nil
 	}
 	if g.absent {
-		if absenceKey != "" && ctx.Err() == nil {
-			p.setLocalReadCacheWithTTL(absenceKey, []byte{1}, ttl)
-		}
-		return nil, nil
+		return m.projectAbsent(ctx, p, g, o.keyBytes, absenceKey, ttl), nil
 	}
 	if m.discover && len(g.rows) == 0 {
 		return &verifiedMetricSamples{series: map[string]manualSeriesSamples{}}, nil
@@ -390,6 +387,16 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	binary.BigEndian.PutUint64(pair, g.numbers[g.pos[0]])
 	binary.BigEndian.PutUint64(pair[8:], g.numbers[g.pos[len(g.pos)-1]])
 	return &verifiedMetricSamples{stamp: g.stamp, pair: pair}, nil
+}
+
+func (m orderMetric) projectAbsent(ctx context.Context, p *Proxy, g *orderMetricGroup, budget int, absenceKey string, ttl time.Duration) *verifiedMetricSamples {
+	if m.group != "" && len(g.rows) > 0 {
+		return m.projectTimes([]*orderMetricGroup{g}, budget)
+	}
+	if absenceKey != "" && ctx.Err() == nil {
+		p.setLocalReadCacheWithTTL(absenceKey, []byte{1}, ttl)
+	}
+	return nil
 }
 
 type orderMetricGroup struct {
@@ -676,6 +683,12 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 		}
 	}
 	if m.discover && !o.multipleTimes && archive == nil && positionsAbsent(rows, o.index.evidence.field) {
+		// The shared reader does not know which projection a waiter needs.
+		// Preserve a complete, validated tie only if every permutation has
+		// the same numeric winner. Never assign positions to these rows.
+		if !slices.ContainsFunc(numbers, func(n uint64) bool { return n != numbers[0] }) {
+			return &orderMetricGroup{absent: true, stamp: m.hint.stamp, labels: labels, rows: rows, numbers: numbers}
+		}
 		return &orderMetricGroup{absent: true}
 	}
 	pos := o.metricPositions(p, r, rows, archive, ranks)

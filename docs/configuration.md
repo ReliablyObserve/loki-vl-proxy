@@ -892,6 +892,10 @@ manual and tenant limits. An explicit 129-page budget lets the combined
 read detect overflow in smaller windows. Duplicate positions, conflicting
 labels or incomplete results leave evaluation to the ordinary path.
 This feature cannot recover missing writer positions.
+For grouped JSON first and last queries, a complete read of a single tied
+timestamp can still give an exact sample when every validated numeric value
+is identical. The proxy does not infer a write order or reuse this observation
+to order log lines.
 
 For grouped JSON range queries, a later tie with missing positions can
 be ignored for `first_over_time` only if each affected series has an

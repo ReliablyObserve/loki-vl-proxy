@@ -1250,3 +1250,42 @@ func TestLogOrderMetricShortReadBudget(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricUniformWithoutPositions(t *testing.T) {
+	var body atomic.Value
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reads.Add(1)
+		_, _ = io.WriteString(w, body.Load().(string))
+	}))
+	defer server.Close()
+	p := newGuardTestProxy(t, Config{BackendURL: server.URL, LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 4, EmitStructuredMetadata: true})
+	a := orderFixture("fixed", `{"ms":17,"tag":"東京","row":1}`)
+	b := orderFixture("fixed", `{"ms":17,"tag":"Łódź","row":2}`)
+	for _, fn := range []string{"first", "last"} {
+		for _, instant := range []bool{true, false} {
+			for _, tc := range []struct {
+				rows string
+				want bool
+			}{
+				{a + b, true}, {b + a, true},
+				{a + orderFixture("fixed", `{"ms":18,"tag":"東京"}`), false},
+				{a + orderFixture("fixed", `{"ms":"bad","tag":"東京"}`), false},
+			} {
+				body.Store(tc.rows)
+				r := tiedMetricRequest(fn)
+				if !instant {
+					r = httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?start=1798090260&end=1798090560&step=60&query="+url.QueryEscape(r.FormValue("query")), nil)
+				}
+				r.Header.Set("Cache-Control", "no-cache")
+				w := httptest.NewRecorder()
+				before := reads.Load()
+				ok := p.serveOrderMetric(w, r, r.FormValue("query"), instant)
+				if ok != tc.want || reads.Load()-before != 1 || ok && (w.Code != 200 || !strings.Contains(w.Body.String(), `[1798090260,"17"]`)) {
+					t.Fatalf("%s instant=%t want=%t served=%t reads=%d body=%s", fn, instant, tc.want, ok, reads.Load()-before, w.Body.String())
+				}
+			}
+		}
+	}
+}
