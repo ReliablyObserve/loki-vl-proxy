@@ -60,6 +60,54 @@ class ArchiveTests(unittest.TestCase):
                 self.spec["generations"][0] = original | override
                 self.publish("bad")
 
+    def test_recover_rotated_files_from_collector_events(self):
+        expected = self.publish()
+        for gen in self.spec["generations"]:
+            (self.root / gen.pop("source")).unlink()
+            gen["writer_order_confirmed"] = True
+        for kind in ("vector", "fluent-bit", "otel"):
+            for gen in self.spec["generations"]:
+                events = (self.root / f"{gen['sequence']}.events").read_text().splitlines()
+                batch = list(map(json.loads, reversed(events)))
+                if kind == "fluent-bit":
+                    for record in batch:
+                        record["log"] = record.pop("message")
+                elif kind == "otel":
+                    logs = [dict(body={"stringValue": r["message"]}, attributes=[
+                        dict(key="log.file.path", value={"stringValue": r["file"]}),
+                        dict(key="log.file.record_offset", value={"intValue": str(r["position"])}),
+                    ]) for r in batch]
+                    batch = [dict(resourceLogs=[dict(scopeLogs=[dict(logRecords=logs)])])]
+                gen.update(format=kind, events=f"{gen['sequence']}.{kind}")
+                (self.root / gen["events"]).write_text("\n".join(map(json.dumps, batch)))
+            self.assertEqual(self.publish(kind), expected)
+
+        attr = logs[0]["attributes"][1]["value"]
+        for invalid in (False, float(attr["intValue"]), " 0"):
+            attr["intValue"] = invalid
+            (self.root / gen["events"]).write_text(json.dumps(batch[0]))
+            with self.assertRaises(ValueError):
+                self.publish()
+
+    def test_recovery_requires_complete_independent_evidence(self):
+        gen = self.spec["generations"][0]
+        gen.pop("source")
+        with self.assertRaises(ValueError):
+            self.publish()
+        gen["writer_order_confirmed"] = True
+        path = self.root / gen["events"]
+        lines = path.read_text().splitlines()
+        for bad in (lines[:1], [lines[1]], lines + [lines[0].replace("demo", "oops")],
+                    [lines[1].replace("demo", "oops"), lines[0]], []):
+            path.write_text("\n".join(bad))
+            with self.assertRaises(ValueError):
+                self.publish()
+            self.assertFalse((self.root / "archive").exists())
+        path.write_text("\n".join(lines))
+        gen["source"] = "missing"
+        with self.assertRaises(FileNotFoundError):
+            self.publish()
+
     def test_generations(self):
         self.spec["generations"].reverse()
         with self.assertRaises(ValueError):

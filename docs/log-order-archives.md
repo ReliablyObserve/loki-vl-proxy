@@ -267,6 +267,21 @@ and default above are examples. Include them only if they match the actual
 categorized response. All non-stream fields except `_time` and `_msg` become
 structured metadata. The archive requires nonempty metadata.
 
+### Recover after file rotation
+
+When the original file is gone, the same command can rebuild it in memory
+from an intact Vector, Fluent Bit or OpenTelemetry export. In the generation
+above, omit `source`, keep `events`, `path`, `format`, `sequence` and
+`sha256`, and add `"writer_order_confirmed": true`. Only do this when file
+order is independently confirmed as publication order. Use the SHA-256
+recorded for the original LF-terminated file before rotation. A digest
+calculated from the recovered events cannot establish that the tail is complete.
+
+The builder verifies offsets, exact bytes and the digest before projecting
+any rows from that generation. It accepts identical retries and rejects
+gaps, overlaps and conflicting deliveries. A named but missing source still
+fails. This offline option adds no proxy reads or new runtime flags.
+
 For rotation, list successive immutable generations in known publication
 order with consecutive sequence numbers starting at zero. Set generation_count
 to the independently known total. Each new generation starts at offset zero.

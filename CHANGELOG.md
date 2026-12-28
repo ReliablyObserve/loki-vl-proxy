@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Recover log order after file rotation from complete collector offsets and a trusted original file digest.
 - An offline proof can rebuild a sealed log order archive from a reordered export of the same publication.
 - Share a concurrent read of the same newest timestamp across compatible first and last query windows.
 - Reuse temporary labels when projecting grouped first and last samples.

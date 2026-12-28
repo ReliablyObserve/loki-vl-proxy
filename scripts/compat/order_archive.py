@@ -41,18 +41,53 @@ def offsets(kind, path):
                 for scope in resource["scopeLogs"]:
                     for record in scope["logRecords"]:
                         attrs = unique_pairs([(a["key"], a["value"]) for a in record["attributes"]])
+                        offset = attrs["log.file.record_offset"]["intValue"]
+                        require(type(offset) is int or (type(offset) is str and
+                                re.fullmatch("[0-9]{1,20}", offset)), "invalid OTLP offset")
                         yield (attrs["log.file.path"]["stringValue"],
-                               int(attrs["log.file.record_offset"]["intValue"]),
+                               int(offset),
                                record["body"]["stringValue"])
         else:
             yield obj["file"], obj["position"], obj["message" if kind == "vector" else "log"]
 
 
+def recovered_lines(root, generation):
+    """Verify a rotated LF file against the original writer digest before use."""
+    require(generation.get("writer_order_confirmed") is True, "unconfirmed publication")
+    rows = {}
+    size = 0
+    for name, pos, message in offsets(generation["format"], root / generation["events"]):
+        require(name == generation["path"], "unexpected source path")
+        require(type(pos) is int and 0 <= pos < MAX_BYTES, "invalid offset")
+        require(isinstance(message, str) and message and "\n" not in message, "invalid record")
+        raw = message.encode() + b"\n"
+        if pos in rows:
+            require(rows[pos] == raw, "conflicting delivery")
+            continue
+        size += len(raw)
+        require(size <= MAX_BYTES and len(rows) < 1000000, "generation too large")
+        rows[pos] = raw
+
+    digest = hashlib.sha256()
+    cursor = 0
+    positions = sorted(rows)
+    for pos in positions:
+        require(pos == cursor, "gap or overlap")
+        digest.update(rows[pos])
+        cursor += len(rows[pos])
+    require(cursor and digest.hexdigest() == generation["sha256"], "wrong generation")
+    for pos in positions:
+        yield decode(rows.pop(pos))
+
+
 def verified_lines(root, generation):
     """Match every event to its exact byte range, including duplicate deliveries."""
-    source = root / generation["source"]
     sealed = generation["format"] == "sealed-writer"
     require(sealed or generation["format"] in ("otel", "vector", "fluent-bit"), "unknown sender")
+    if not sealed and "source" not in generation:
+        yield from recovered_lines(root, generation)
+        return
+    source = root / generation["source"]
     with source.open("rb") as f:
         data = f.read(MAX_BYTES + 1)
     require(0 < len(data) <= MAX_BYTES and data.endswith(b"\n"), "not a sealed LF generation")

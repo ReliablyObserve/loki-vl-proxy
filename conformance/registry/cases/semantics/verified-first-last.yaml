@@ -10,6 +10,8 @@ why: |
   TestLogOrderMetricPublicationIsolation replays opposite Loki publications
   against one unranked VL page and a shared cache. After archive removal the
   verifier must decline ambiguous rows and never serve the old answer.
+  ArchiveTests in scripts/compat/test_order_archive.py verifies rotated files
+  against the writer digest across three collectors in the CI compatibility suite.
   OrderProofTests in scripts/compat/test_order_proof.py checks exact archive
   reconstruction and rejects swapped publications and changed rows before use.
   TestBareParserStableLabelOrder verifies stable label ordering for shuffled

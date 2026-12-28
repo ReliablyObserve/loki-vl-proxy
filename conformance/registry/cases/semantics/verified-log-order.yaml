@@ -5,6 +5,8 @@ proves:
   - loki_api_v1_query_range
 consumer: explore
 why: |
+  ArchiveTests in scripts/compat/test_order_archive.py verifies rotated files
+  against the writer digest across three collectors in the CI compatibility suite.
   OrderProofTests in scripts/compat/test_order_proof.py checks exact archive
   reconstruction and rejects swapped publications and changed rows before use.
   At one nanosecond a limit can select different messages even when the
