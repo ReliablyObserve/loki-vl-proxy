@@ -42,7 +42,6 @@
   "q-56c2f5a341df": "semantics/translator-writes-signed-number-with-blank",
   "q-5a2b4a6e71be": "semantics/translator-writes-signed-number-with-blank",
   "q-5c9382f8c212": "semantics/translator-writes-signed-number-with-blank",
-  "q-63ccc3e60bac": "semantics/pattern-capture-before-bracket-text",
   "q-640a79bad53a": "semantics/translator-reads-quoted-text-as-syntax",
   "q-6493d99587a5": "semantics/translator-writes-signed-number-with-blank",
   "q-6ebf5abd279b": "semantics/translator-writes-signed-number-with-blank",
