@@ -7,9 +7,10 @@
 //	perfhistory acceptance [-dir DIR]
 //	perfhistory reuse [-dir DIR] SUMMARY.json...
 //
-// It runs from the root of the repository. alerts updates ratchet.json and over-2x-loki.json in DIR; without -markdown
+// It runs from the root of the repository. alerts looks at all sets, or at those of -sets; an empty -sets is none (a run that
+// recorded no line of its own has nothing to report). alerts updates ratchet.json and over-2x-loki.json in DIR; without -markdown
 // it prints its report. reuse prints the cache reuse of the daily smoke's summaries, and the rows that lost some against
-// the day before, as JSON; its DIR is that smoke's history.
+// the day before, as JSON; its DIR is that smoke's history. Without summaries, append does nothing and reuse judges nothing.
 package main
 
 import (
@@ -61,7 +62,7 @@ func command(args []string, stdout, stderr io.Writer) error {
 	case "trend":
 		out = fs.String("out", "", "the report (default: trend.md in the history directory of the repository)")
 	case "alerts":
-		sets = fs.String("sets", "", "comma-separated sets (default: all)")
+		sets = fs.String("sets", "", "comma-separated sets (default: all; an empty list is none)")
 		fs.StringVar(&files.JSON, "json", "", "the alerts as JSON")
 		fs.StringVar(&files.Markdown, "markdown", "", "the alerts as markdown")
 		fs.StringVar(&files.Body, "body", "", "markdown shortened for a pull request body")
@@ -71,7 +72,7 @@ func command(args []string, stdout, stderr io.Writer) error {
 	default:
 		return errUsage
 	}
-	if fs.Parse(args[1:]) != nil || (name == "append" || name == "reuse") != (fs.NArg() > 0) {
+	if fs.Parse(args[1:]) != nil || (fs.NArg() > 0 && name != "append" && name != "reuse") {
 		return errUsage
 	}
 	if name == "append" {
@@ -111,6 +112,11 @@ func command(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	in := history.Inputs{Spec: spec, Warn: stderr}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "sets" {
+			in.Sets = []string{}
+		}
+	})
 	for _, s := range strings.Split(*sets, ",") {
 		if s != "" {
 			in.Sets = append(in.Sets, s)

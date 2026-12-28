@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -56,6 +59,18 @@ func TestCommands(t *testing.T) {
 	if got := call(t, 0, "alerts", "-dir", hist, "-shapes", spec, "-registry", registry, "-sets", "control"); !strings.Contains(got, "Held: 1 rows (1 added by this run)") {
 		t.Error(got)
 	}
+	// A list of sets that is empty looks at none of them: nothing is held, and nothing is added to the ratchet.
+	other := filepath.Join(dir, "other")
+	alerts := func(extra ...string) string {
+		return call(t, 0, append([]string{"alerts", "-dir", other, "-shapes", spec, "-registry", registry}, extra...)...)
+	}
+	call(t, 0, "append", "-dir", other, "-commit", "0123456789ab", sum)
+	if got := alerts("-sets", ""); !strings.Contains(got, "Held: 0 rows (0 added by this run)") {
+		t.Error(got)
+	}
+	if got := alerts(); !strings.Contains(got, "Held: 1 rows (1 added by this run)") {
+		t.Error(got)
+	}
 	md := filepath.Join(dir, "alerts.md")
 	if got := call(t, 0, "alerts", "-dir", hist, "-shapes", spec, "-registry", filepath.Join(dir, "none"), "-markdown", md); got != "" {
 		t.Errorf("a report on stdout with -markdown: %q", got)
@@ -70,7 +85,7 @@ func TestUsageAndErrors(t *testing.T) {
 	bad := file(t, dir, "bad.jsonl", "{\n")
 	spec := file(t, dir, "shapes.json", shapes)
 	empty := filepath.Join(dir, "none")
-	for _, args := range [][]string{{}, {"over-2x-reseed"}, {"append"}, {"trend", "x"}, {"alerts", "-nope"}} {
+	for _, args := range [][]string{{}, {"over-2x-reseed"}, {"trend", "x"}, {"alerts", "-nope"}} {
 		if got := call(t, 2, args...); !strings.Contains(got, "usage: perfhistory") {
 			t.Errorf("%v: %s", args, got)
 		}
@@ -97,7 +112,29 @@ func TestReuseCommand(t *testing.T) {
 			t.Errorf("no %s in %s", want, got)
 		}
 	}
-	call(t, 2, "reuse", "-dir", dir)
+	// bench/ab/smoke.py reads these keys of the answer (and bench/ab/tests/gostub.py stands in for them).
+	var answer map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(call(t, 0, "reuse", "-dir", dir)), &answer); err != nil {
+		t.Fatal(err)
+	}
+	var totals map[string]json.RawMessage
+	if err := json.Unmarshal(answer["reuse"], &totals); err != nil {
+		t.Fatal(err)
+	}
+	keys := func(m map[string]json.RawMessage) []string { return slices.Sorted(maps.Keys(m)) }
+	if got := keys(answer); !slices.Equal(got, []string{"exact_repeat_called", "reuse", "reuse_lost", "reuse_rows"}) {
+		t.Errorf("keys %v", got)
+	}
+	if got := keys(totals); !slices.Equal(got, []string{"cold_vl_bytes", "cold_vl_calls", "exact_problems", "exact_repeat_vl_calls", "exact_rows",
+		"exact_without_vl_calls", "repeat_vl_bytes", "repeat_vl_calls", "repeat_without_vl_calls", "rows"}) {
+		t.Errorf("totals %v", got)
+	}
+	if got := call(t, 0, "reuse", "-dir", dir); !strings.Contains(got, `"reuse_lost": []`) || !strings.Contains(got, `"rows": 0`) {
+		t.Errorf("no summaries: %s", got)
+	}
+	if got := call(t, 0, "append", "-dir", dir); got != "" {
+		t.Errorf("no summaries to append: %q", got)
+	}
 	call(t, 1, "reuse", "-dir", dir, filepath.Join(dir, "none.json"))
 	call(t, 1, "reuse", "-dir", dir, file(t, dir, "bad.json", "{"))
 }

@@ -26,7 +26,7 @@ type Inputs struct {
 	// Bounds is the registry's perf: blocks; BoundsProblem is why there are none.
 	Bounds        *judge.Bounds
 	BoundsProblem string
-	// Sets limits the comparison to the sets a run just wrote; empty for all.
+	// Sets limits the comparison to the sets a run just wrote. Nil is all of them; empty is none (a run that wrote no set).
 	Sets []string
 	Warn io.Writer
 }
@@ -170,7 +170,7 @@ func (h *History) Compare(in Inputs) (*Alerts, error) {
 	r.Ratchet = nil
 	for k, i := range held {
 		r.Ratchet = append(r.Ratchet, i)
-		if !measured[k] && (looked[k.Set] || len(in.Sets) == 0 && !r.known(k.Set)) {
+		if !measured[k] && (looked[k.Set] || in.Sets == nil && !r.known(k.Set)) {
 			r.RatchetUnmeasured++
 		}
 	}
@@ -212,7 +212,7 @@ func (r *report) known(set string) bool { _, ok := r.in.Spec.Sets[set]; return o
 
 // wanted is the ranges of a set the comparison looks at, nil for one it does not.
 func (r *report) wanted(set string) []string {
-	if len(r.in.Sets) > 0 && !slices.Contains(r.in.Sets, set) {
+	if r.in.Sets != nil && !slices.Contains(r.in.Sets, set) {
 		return nil
 	}
 	return FullRanges(r.in.Spec, set)

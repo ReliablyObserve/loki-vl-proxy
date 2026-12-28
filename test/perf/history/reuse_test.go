@@ -106,6 +106,55 @@ func TestReuseLost(t *testing.T) {
 	}
 }
 
+// A small repeat that grows a lot stays under the floor: its bytes are judged only when they grew by more than it.
+func TestReuseBytesFloor(t *testing.T) {
+	for _, c := range []struct {
+		now  float64
+		want string
+	}{{900, ""}, {4196, ""}, {4197, "moved-window repeat VictoriaLogs bytes 100 -> 4197"}} {
+		dir := t.TempDir()
+		record(t, dir, "2026-11-13", judged(t, dir, reuseRun("2026-11-13", "s", "x", repeat{1, 100, 1, ""})))
+		var detail string
+		if lost := judged(t, dir, reuseRun("2026-11-14", "s", "x", repeat{1, c.now, 1, ""})).Lost; len(lost) > 0 {
+			detail = lost[0].Detail
+		}
+		if detail != c.want {
+			t.Errorf("%g bytes after 100: %q, want %q", c.now, detail, c.want)
+		}
+	}
+}
+
+// The exact repeat is judged by its calls alone, against the day before: more calls are a loss, the same or fewer are
+// not, and a day without a measurement of it on either side judges nothing.
+func TestReuseExactRepeatCalls(t *testing.T) {
+	exact := func(calls string) repeat {
+		return repeat{1, 100, 1, `,"exact_repeat":{"vl_calls":` + calls + `,"vl_bytes":5}`}
+	}
+	for name, c := range map[string]struct {
+		before, now repeat
+		want        string
+	}{
+		"the same calls":         {exact("2"), exact("2"), ""},
+		"fewer calls":            {exact("2"), exact("1"), ""},
+		"none left":              {exact("2"), exact("0"), ""},
+		"more calls":             {exact("1"), exact("1.5"), "exact repeat VictoriaLogs calls 1 -> 1.5"},
+		"a first call":           {exact("0"), exact("1"), "exact repeat VictoriaLogs calls 0 -> 1"},
+		"not measured before":    {repeat{1, 100, 1, ""}, exact("4"), ""},
+		"not measured any more":  {exact("0"), repeat{1, 100, 1, ""}, ""},
+		"a measurement that was": {exact("0"), repeat{1, 100, 1, `,"exact_repeat_problem":"moved"`}, ""},
+	} {
+		dir := t.TempDir()
+		record(t, dir, "2026-11-13", judged(t, dir, reuseRun("2026-11-13", "s", "x", c.before)))
+		var detail string
+		if lost := judged(t, dir, reuseRun("2026-11-14", "s", "x", c.now)).Lost; len(lost) > 0 {
+			detail = lost[0].Detail
+		}
+		if detail != c.want {
+			t.Errorf("%s: %q, want %q", name, detail, c.want)
+		}
+	}
+}
+
 func TestReuseMeasured(t *testing.T) {
 	dir := t.TempDir()
 	bare := []byte(`{"date":"2026-11-14","set":"b","candidate":"main","rows":[{"shape":"x","range":"1h"},{"shape":"y","range":"1h","reuse":{"main":{}}},{"shape":"z","range":"1h","reuse":{"release":{"cold":{}}}}]}`)
