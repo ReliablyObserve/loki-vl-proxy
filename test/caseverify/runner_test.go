@@ -281,7 +281,10 @@ func TestReplayFile(t *testing.T) {
 	if a := rp.Ask("loki", "a", 1, Request{}); a.Status != 200 {
 		t.Errorf("loki answer: %+v", a)
 	}
-	for _, missing := range []Answer{rp.Ask("proxy", "a", 1, Request{}), rp.Ask("loki", "a", 2, Request{}), rp.Ask("loki", "b", 1, Request{})} {
+	if a := rp.Ask("loki", "a", 2, Request{}); a.Status != 200 {
+		t.Errorf("an attempt the recording does not hold: %+v, want the last one it holds", a)
+	}
+	for _, missing := range []Answer{rp.Ask("proxy", "a", 1, Request{}), rp.Ask("loki", "b", 1, Request{})} {
 		if missing.Err != "no recorded answer" {
 			t.Errorf("missing answer: %+v", missing)
 		}
