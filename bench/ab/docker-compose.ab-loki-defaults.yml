@@ -32,5 +32,6 @@ services:
       - -compactor.retention-delete-delay=1h
       - -store.retention=72h
       - -validation.reject-old-samples.max-age=72h
+      - -ingester.wal-enabled=false
       - -querier.align-querier-with-step=false
       - -frontend.max-cache-freshness=10m

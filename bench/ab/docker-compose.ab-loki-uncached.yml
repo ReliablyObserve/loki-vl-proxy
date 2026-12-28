@@ -20,6 +20,7 @@ services:
       - -compactor.retention-delete-delay=1h
       - -store.retention=72h
       - -validation.reject-old-samples.max-age=72h
+      - -ingester.wal-enabled=false
       - -querier.cache-results=false
       - -querier.cache-index-stats-results=false
       - -querier.cache-volume-results=false

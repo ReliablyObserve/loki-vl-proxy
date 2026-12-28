@@ -454,6 +454,20 @@ class Stack:
             return ""
         return f"restarts={restarts} status={status} exit_code={code} {panic[:200]}"
 
+    def loki_reads(self, *args):
+        """test/registry/cmd/lokireads: what it finds wrong with this Loki as a reference is an error."""
+        done = subprocess.run(["go", "run", "./test/registry/cmd/lokireads", *map(str, args)], cwd=ROOT,
+                              stdout=sys.stderr, stderr=subprocess.PIPE, text=True)
+        if done.returncode:
+            raise RuntimeError(done.stderr.strip())
+
+    def fresh_loki(self, seconds, end, timeout=900):
+        """A new Loki process on the seeded data once the seed has left the old one's memory."""
+        self.loki_reads("wait", self.loki, timeout)
+        self.compose("up", "-d", "--no-deps", "--force-recreate", "loki")
+        wait_http(f"{self.loki}/ready", 180, "Loki")
+        self.wait_equal_counts(end - seconds, end, timeout)
+
     def seed_fresh(self, seconds, end, timeout=900, batch=BACKFILL_BATCH, interval=BACKFILL_INTERVAL, attempts=None):
         """seed() on this stack, and on a new one (down -v, up) when Loki crashed during an attempt or answered a push
         with its push deadline (the generator's exit status LOKI_PUSH_DEADLINE_EXIT); the attempt count.
@@ -476,12 +490,12 @@ class Stack:
                 what = f"failed ({type(error).__name__})"
             else:
                 # A Loki that exited after the last push (in the flush or the count wait) and came back may still
-                # count every line, but the first profile is to run on the process the seed wrote to.
+                # count every line, but it keeps no write-ahead log: what it held in memory is not proven stored.
                 crash = self.loki_crash()
                 if not crash:
                     if self.loki_restart_count():
                         error = RuntimeError("Loki restarted during the seed without a panic (killed for memory?): "
-                                             "the first profile would not run on the process the seed wrote to")
+                                             "lines it held in memory may be lost")
                         self.capture_seed_failure(error)
                         raise error
                     return attempt
