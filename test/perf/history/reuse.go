@@ -204,7 +204,8 @@ func (p *reusePhases) counts() ReuseCounts {
 
 // lost says why a row reuses less than the day before. The exact repeat is judged by its calls (expected: none), the
 // moved-window repeat by the bytes it reads. A lower hit ratio alone is no loss: a cache asked fewer times for the
-// same work has a lower ratio too. It counts when the repeat also cost more.
+// same work has a lower ratio too. It counts when the repeat also cost more, and a ratio that fell to zero counts as
+// soon as the repeat read any more bytes.
 func (c ReuseCounts) lost(old ReuseCounts) []string {
 	var why []string
 	if c.ExactCalls != nil && old.ExactCalls != nil && float(*c.ExactCalls) > float(*old.ExactCalls) {
@@ -213,15 +214,13 @@ func (c ReuseCounts) lost(old ReuseCounts) []string {
 	if now, was := float(c.RepeatBytes), float(old.RepeatBytes); now > was*bytesNoise && now-was > bytesFloor {
 		why = append(why, fmt.Sprintf("moved-window repeat VictoriaLogs bytes %s -> %s", figure(old.RepeatBytes), figure(c.RepeatBytes)))
 	}
-	calls, had := float(c.RepeatCalls), float(old.RepeatCalls)
-	if len(why) == 0 && calls <= had {
-		return nil
-	}
+	costlier := len(why) > 0 || float(c.RepeatCalls) > float(old.RepeatCalls)
+	reads := float(c.RepeatBytes) > float(old.RepeatBytes)
 	for _, tier := range slices.Sorted(maps.Keys(old.Hits)) {
 		was, now := float(old.Hits[tier]), float(c.Hits[tier])
-		if was-now > ratioNoise {
-			why = append(why, fmt.Sprintf("%s hit ratio %.2f -> %.2f (moved-window repeat VictoriaLogs calls %s -> %s)",
-				tier, was, now, figure(old.RepeatCalls), figure(c.RepeatCalls)))
+		if was-now > ratioNoise && (costlier || now == 0 && reads) {
+			why = append(why, fmt.Sprintf("%s hit ratio %.2f -> %.2f (moved-window repeat VictoriaLogs calls %s -> %s, bytes %s -> %s)",
+				tier, was, now, figure(old.RepeatCalls), figure(c.RepeatCalls), figure(old.RepeatBytes), figure(c.RepeatBytes)))
 		}
 	}
 	return why

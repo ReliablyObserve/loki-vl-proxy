@@ -72,7 +72,7 @@ func TestReuseNamesWithSeparators(t *testing.T) {
 }
 
 func TestReuseLost(t *testing.T) {
-	const ratio = "loki:l1_memory hit ratio 1.00 -> 0.50 (moved-window repeat VictoriaLogs calls 2 -> %s)"
+	const ratio = "loki:l1_memory hit ratio 1.00 -> 0.50 (moved-window repeat VictoriaLogs calls 2 -> %s, bytes 10000 -> %s)"
 	for name, c := range map[string]struct {
 		now  repeat
 		want string
@@ -80,12 +80,15 @@ func TestReuseLost(t *testing.T) {
 		"equal":                                {repeat{2, 10000, 1, ""}, ""},
 		"a lower ratio for the same calls":     {repeat{2, 10000, .5, ""}, ""},
 		"a lower ratio for fewer calls":        {repeat{1, 2000, .5, ""}, ""},
-		"a lower ratio and more calls":         {repeat{2.5, 10000, .5, ""}, fmt.Sprintf(ratio, "2.5")},
+		"no hit left, no more bytes":           {repeat{2, 10000, 0, ""}, ""},
+		"no hit left, a byte more":             {repeat{2, 10001, 0, ""}, "loki:l1_memory hit ratio 1.00 -> 0.00 (moved-window repeat VictoriaLogs calls 2 -> 2, bytes 10000 -> 10001)"},
+		"a lower ratio, a byte more":           {repeat{2, 10001, .5, ""}, ""},
+		"a lower ratio and more calls":         {repeat{2.5, 10000, .5, ""}, fmt.Sprintf(ratio, "2.5", "10000")},
 		"a ratio within the noise, more calls": {repeat{3, 10000, .95, ""}, ""},
 		"more calls alone":                     {repeat{3, 10000, 1, ""}, ""},
 		"bytes within the noise":               {repeat{2, 14000, 1, ""}, ""},
 		"more bytes":                           {repeat{2, 1727390, 1, ""}, "moved-window repeat VictoriaLogs bytes 10000 -> 1.72739e+06"},
-		"more bytes and a lower ratio":         {repeat{2, 40000, .5, ""}, "moved-window repeat VictoriaLogs bytes 10000 -> 40000; " + fmt.Sprintf(ratio, "2")},
+		"more bytes and a lower ratio":         {repeat{2, 40000, .5, ""}, "moved-window repeat VictoriaLogs bytes 10000 -> 40000; " + fmt.Sprintf(ratio, "2", "40000")},
 	} {
 		dir := t.TempDir()
 		record(t, dir, "2026-11-13", judged(t, dir, reuseRun("2026-11-13", "s", "x", repeat{2, 10000, 1, ""})))
