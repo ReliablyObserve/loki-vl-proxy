@@ -33,6 +33,9 @@ type WeeklyLine struct {
 	Commit  string             `json:"commit"`
 	Numbers map[string]float64 `json:"numbers"`
 	Notes   map[string]string  `json:"notes,omitempty"`
+	// ReuseRows is the repeats' VictoriaLogs calls of every measured row, per A/B (floor, pin) and set|shape|range|profile,
+	// so the next week compares the rows both weeks have. Only the newest weeks keep it (reuseWeeks).
+	ReuseRows map[string]map[string]float64 `json:"reuse_rows,omitempty"`
 	// Red is why the week is red against the week before: reuse that dropped, a fleet proof that failed.
 	Red []string `json:"red,omitempty"`
 }
@@ -140,6 +143,21 @@ func weeklyPerf(l *WeeklyLine, key string, v map[string]any) {
 			l.put(prefix+"reuse."+k, num(r[k]))
 		}
 	}
+	rows, _ := v["reuse_rows"].(map[string]any)
+	for id, r := range rows {
+		row, _ := r.(map[string]any)
+		calls, measured := row["repeat_vl_calls"].(float64)
+		if !measured {
+			continue
+		}
+		if l.ReuseRows == nil {
+			l.ReuseRows = map[string]map[string]float64{}
+		}
+		if l.ReuseRows[key] == nil {
+			l.ReuseRows[key] = map[string]float64{}
+		}
+		l.ReuseRows[key][id] = calls
+	}
 }
 
 // weeklyFleet reads the fleet cache proof of each replication factor: whether its tests passed, and the
@@ -183,13 +201,85 @@ func weeklyFleet(l *WeeklyLine, dir string) error {
 	return nil
 }
 
+// reuseTotals sums the repeats' calls of the rows both weeks measured, and counts the ones that made none.
+type reuseTotals struct{ calls, without float64 }
+
+func (r *reuseTotals) add(calls float64) {
+	r.calls += calls
+	if calls == 0 {
+		r.without++
+	}
+}
+
+// commonReuse compares the rows both weeks have. A row the week before did not have cannot have lost reuse, so the new
+// ones that call VictoriaLogs are listed apart in the notes, most calls first, and so is the number of rows that left.
+func commonReuse(l *WeeklyLine, key string, before map[string]float64) (now, then reuseTotals, common int) {
+	var fresh []string
+	var freshCalls float64
+	added := 0
+	rows := l.ReuseRows[key]
+	for id, calls := range rows {
+		old, ok := before[id]
+		if !ok {
+			added++
+			if calls > 0 {
+				fresh, freshCalls = append(fresh, id), freshCalls+calls
+			}
+			continue
+		}
+		common++
+		now.add(calls)
+		then.add(old)
+	}
+	if l.Notes == nil {
+		l.Notes = map[string]string{}
+	}
+	if added > 0 {
+		sort.Slice(fresh, func(i, j int) bool {
+			if rows[fresh[i]] != rows[fresh[j]] {
+				return rows[fresh[i]] > rows[fresh[j]]
+			}
+			return fresh[i] < fresh[j]
+		})
+		text := fmt.Sprintf("%d, whose repeats call VictoriaLogs %s times", added, trimFloat(freshCalls))
+		for i, id := range fresh {
+			if i == newRowsShown {
+				text += fmt.Sprintf("; and %d more", len(fresh)-i)
+				break
+			}
+			text += fmt.Sprintf("; %s %s", strings.ReplaceAll(id, "|", " / "), trimFloat(rows[id]))
+		}
+		l.Notes[key+" rows the week before did not have"] = text
+	}
+	if gone := len(before) - common; gone > 0 {
+		l.Notes[key+" rows only the week before had"] = fmt.Sprintf("%d", gone)
+	}
+	return now, then, common
+}
+
+// newRowsShown is how many new rows the notes name.
+const newRowsShown = 10
+
 // judgeReuse adds the reuse that dropped against the week before: more VictoriaLogs calls on the repeats, or
-// fewer rows that repeat without calling VictoriaLogs.
+// fewer rows that repeat without calling VictoriaLogs. It compares the rows both weeks have; against a week that kept
+// no rows, the totals.
 func judgeReuse(now *WeeklyLine, before *WeeklyLine) {
 	if before == nil {
 		return
 	}
 	for _, key := range []string{"floor", "pin"} {
+		if old := before.ReuseRows[key]; len(old) > 0 && len(now.ReuseRows[key]) > 0 {
+			b, a, common := commonReuse(now, key, old)
+			if b.calls > a.calls+callsNoise {
+				now.Red = append(now.Red, fmt.Sprintf("%s: the repeats call VictoriaLogs %s times on the %d rows both weeks have, %s the week before",
+					key, trimFloat(b.calls), common, trimFloat(a.calls)))
+			}
+			if b.without < a.without {
+				now.Red = append(now.Red, fmt.Sprintf("%s: %s of the %d rows both weeks have repeat without calling VictoriaLogs, %s the week before",
+					key, trimFloat(b.without), common, trimFloat(a.without)))
+			}
+			continue
+		}
 		p := "perf." + key + ".reuse."
 		if a, ok := before.Numbers[p+"repeat_vl_calls"]; ok {
 			if b, ok := now.Numbers[p+"repeat_vl_calls"]; ok && b > a {
@@ -280,6 +370,9 @@ func weeklySweep(l *WeeklyLine, path string) error {
 	return nil
 }
 
+// callsNoise is below any call: the sums are of averages, added in no fixed order.
+const callsNoise = 1e-6
+
 // ReadWeekly reads the weekly history (one line per week); a missing file is no history yet.
 func ReadWeekly(path string) ([]WeeklyLine, error) {
 	raw, err := os.ReadFile(path)
@@ -303,6 +396,9 @@ func ReadWeekly(path string) ([]WeeklyLine, error) {
 	return out, nil
 }
 
+// reuseWeeks is how many weeks keep their rows: the newest, and the one a second run of its date compares with.
+const reuseWeeks = 2
+
 // AppendWeekly adds the week's line; a second run of the same date replaces that date's line.
 func AppendWeekly(lines []WeeklyLine, l WeeklyLine) []WeeklyLine {
 	out := make([]WeeklyLine, 0, len(lines)+1)
@@ -313,6 +409,9 @@ func AppendWeekly(lines []WeeklyLine, l WeeklyLine) []WeeklyLine {
 	}
 	out = append(out, l)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
+	for i := 0; i < len(out)-reuseWeeks; i++ {
+		out[i].ReuseRows = nil
+	}
 	return out
 }
 
@@ -416,6 +515,9 @@ func change(lines []WeeklyLine, key string) string {
 func trimFloat(v float64) string {
 	if v == float64(int64(v)) {
 		return fmt.Sprintf("%d", int64(v))
+	}
+	if v > 100 || v < -100 {
+		return fmt.Sprintf("%.1f", v)
 	}
 	return fmt.Sprintf("%.3g", v)
 }
