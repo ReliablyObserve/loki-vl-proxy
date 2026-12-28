@@ -1302,7 +1302,9 @@ jobs:
           retention-days: 7
 
       - name: Verify sender archive generation, rotation and replay
-        run: python3 -m unittest discover -s scripts/compat
+        run: |
+          python3 -m unittest discover -s scripts/compat
+          python3 scripts/compat/check_vector_order.py
 
       - name: Differential parity harness unit tests (corpus, diff, clusters)
         run: python3 -m unittest discover -s bench/parity/tests

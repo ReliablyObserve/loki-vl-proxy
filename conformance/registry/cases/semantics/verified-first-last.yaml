@@ -13,6 +13,8 @@ why: |
   ArchiveTests in scripts/compat/test_order_archive.py verifies rotated files
   against the writer digest across three collectors in the CI compatibility suite.
   It checks automatic path selection and rejects missing files and mixed formats.
+  scripts/compat/check_vector_order.py runs the shipped Vector configuration
+  with identical file prefixes, a restart and a third generation in conformance CI.
   OrderProofTests in scripts/compat/test_order_proof.py checks exact archive
   reconstruction and rejects swapped publications and changed rows before use.
   TestBareParserStableLabelOrder verifies stable label ordering for shuffled

@@ -178,7 +178,17 @@ redaction or multiline processing. Keep the existing ingestion branch and
 strip the new tracking fields there. Use a separate export per physical file
 generation. A reused path alone is ambiguous after rotation.
 
-Vector file source:
+For Vector, start with the [dedicated order reader](../examples/vector/order.yaml).
+It reads sealed, immutable files named by generation and writes a local NDJSON
+export. It sends nothing to VL. Mount the writer files read-only at `/sealed`
+and a private persistent directory at `/var/lib/vector`. Use a separate state
+directory per reader. Never point it at another Vector instance's checkpoints.
+The export contains raw logs. Limit access and retire old exports after
+verification. Use a fresh export and checkpoint directory for each bounded
+batch when files can be deleted and inode numbers reused. Keep every input
+file until verification completes. Never truncate or overwrite a watched file.
+
+Vector file source for a filesystem with stable device and inode identities:
 
 ```yaml
 sources:
@@ -186,6 +196,8 @@ sources:
     type: file
     include: ["/sealed/app.log"]
     read_from: beginning
+    fingerprint:
+      strategy: device_and_inode
     offset_key: position
 ```
 
@@ -314,6 +326,39 @@ if the manifest itself is incorrect.
 ```sh
 python3 scripts/compat/order_archive.py publication.json order.jsonl
 ```
+
+### Verify an export inside the deployment
+
+For the dedicated Vector reader, set `format` to `auto`, `events` to a
+completed snapshot of `/var/lib/vector/order-events.ndjson`, and `path` to
+the exact path such as `/sealed/app.0.jsonl`. Omit `source` and supply the
+independent writer confirmation and file digest described above.
+
+Run this check on the host holding the export. It prints only the canonical
+archive digest on success and writes no archive. A successful check alone
+does not authenticate the manifest or establish writer order.
+
+```sh
+python3 scripts/compat/order_archive.py publication.json --verify-only
+```
+
+As a deployment initialization step, use the expected **archive** digest
+from a trusted release record. Never derive that expectation from the
+unverified input in the same step. Mount the manifest and exports read-only.
+Use a fresh private output directory shared with the proxy for each rollout.
+
+```sh
+set -eu
+python3 scripts/compat/order_archive.py publication.json /run/order/archive.jsonl \
+  --expected-sha256 "${ORDER_ARCHIVE_SHA256:?missing independent archive digest}"
+```
+
+Start the proxy only on success with `-log-order-history=true`,
+`-log-order-archive=/run/order/archive.jsonl` and the same digest in
+`-log-order-archive-sha256`. Repeat on every replica. An incomplete export
+or digest mismatch blocks publication. Existing files are never replaced.
+The reader does not hot-reload archives. Roll out a new immutable publication
+when the input changes.
 
 The command prints the SHA-256 of the completed archive. Save it with the
 publication identifier and backend scope in an independent deployment

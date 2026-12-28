@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Verify an order archive in memory or require its expected digest before publication. A Vector example keeps files with identical first lines separate on stable local filesystems.
 - Recover log order after file rotation from complete collector offsets and a trusted original file digest. The offline adapter can detect the collector format and select one file by path.
 - An offline proof can rebuild a sealed log order archive from a reordered export of the same publication.
 - Share a concurrent read of the same newest timestamp across compatible first and last query windows.

@@ -140,6 +140,18 @@ class ArchiveTests(unittest.TestCase):
                 self.publish()
             self.assertFalse((self.root / "archive").exists())
 
+    def test_verify_without_writing_and_gate_publication(self):
+        pin = self.publish()
+        manifest = self.root / "manifest"
+        before = set(self.root.iterdir())
+        self.assertEqual(build(manifest, None), pin)
+        for target in (None, self.root / "failed"):
+            with self.assertRaises(ValueError):
+                build(manifest, target, expected="0"*64)
+        self.assertEqual(set(self.root.iterdir()), before)
+        self.assertEqual(build(manifest, self.root / "verified", expected=pin), pin)
+        self.assertEqual((self.root / "verified").read_bytes(), (self.root / "archive").read_bytes())
+
     def test_generations(self):
         self.spec["generations"].reverse()
         with self.assertRaises(ValueError):

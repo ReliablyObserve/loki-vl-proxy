@@ -1,0 +1,19 @@
+# Vector 0.49.0. Dedicated reader for immutable files with unique generation names.
+# Keep the checkpoint directory on persistent local storage.
+data_dir: /var/lib/vector
+sources:
+  writer_files:
+    type: file
+    include: ["/sealed/*.jsonl"]
+    read_from: beginning
+    fingerprint:
+      strategy: device_and_inode
+    offset_key: position
+sinks:
+  order_events:
+    type: file
+    inputs: [writer_files]
+    path: /var/lib/vector/order-events.ndjson
+    idle_timeout_secs: 1
+    encoding:
+      codec: json

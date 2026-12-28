@@ -150,7 +150,7 @@ def nanos(text):
     return str(calendar.timegm(dt.timetuple()) * 10**9 + int(text[20:29]))
 
 
-def build(manifest, output):
+def build(manifest, output, expected=None):
     spec = decode(manifest.read_bytes())
     require(isinstance(spec["tenant"], str) and isinstance(spec["publication"], str)
             and spec["publication"], "missing scope")
@@ -191,38 +191,50 @@ def build(manifest, output):
             require(len(raw) < 65536, "archive exceeds proxy bounds")
             yield raw
 
-    return publish(output, chunks())
+    if output is None:
+        return check_chunks(chunks(), expected)
+    return publish(output, chunks(), expected)
 
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
 
-def publish(output, chunks, expected=None):
+def check_chunks(chunks, expected, target=None):
     digest = hashlib.sha256()
     size = 0
+    for raw in chunks:
+        size += len(raw)
+        require(size <= MAX_BYTES, "archive exceeds proxy bounds")
+        if target is not None:
+            target.write(raw)
+        digest.update(raw)
+    require(size and (expected is None or digest.hexdigest() == expected), "archive digest mismatch")
+    return digest.hexdigest()
+
+
+def publish(output, chunks, expected=None):
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as f:
         try:
-            for raw in chunks:
-                size += len(raw)
-                require(size <= MAX_BYTES, "archive exceeds proxy bounds")
-                f.write(raw)
-                digest.update(raw)
-            require(size and (expected is None or digest.hexdigest() == expected), "archive digest mismatch")
+            pin = check_chunks(chunks, expected, f)
             f.flush()
             os.fsync(f.fileno())
             os.link(f.name, output)
         finally:
             os.unlink(f.name)
-    return digest.hexdigest()
+    return pin
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
+    parser.add_argument("--verify-only", action="store_true", help="validate in memory without writing an archive")
+    parser.add_argument("--expected-sha256", help="require the independently pinned archive digest before publishing")
     args = parser.parse_args()
+    if args.verify_only != (args.output is None):
+        parser.error("provide either an output path or --verify-only")
     try:
-        print(build(args.manifest, args.output))
+        print(build(args.manifest, args.output, args.expected_sha256))
     except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
         parser.exit(1, f"archive rejected ({type(exc).__name__})\n")
