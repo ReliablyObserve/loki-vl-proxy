@@ -208,9 +208,9 @@ func (c *collector) workflow(ctx context.Context, w *workflowSpec, s *source) er
 		})
 		if len(mine) == 0 {
 			// A job that did not run or failed may leave nothing; one that succeeded, in any attempt, left its artifact.
-			if spec.job != "" && slices.ContainsFunc(jobs, func(j workflowJob) bool { return j.Name == spec.job && j.Conclusion == "success" }) &&
-				!slices.ContainsFunc(all, func(a runArtifact) bool { return a.Name == spec.name }) {
-				c.unread(s, spec.name, spec.numbers, absent(run.Started))
+			maker := slices.IndexFunc(jobs, func(j workflowJob) bool { return j.Name == spec.job && j.Conclusion == "success" })
+			if maker >= 0 && !slices.ContainsFunc(all, func(a runArtifact) bool { return a.Name == spec.name }) {
+				c.unread(s, spec.name, spec.numbers, absent(jobs[maker]))
 			}
 			continue
 		}
@@ -250,9 +250,10 @@ const keptFor = 24 * time.Hour
 
 var now = time.Now
 
-// absent says why an uploaded artifact is not there: nobody is at fault once GitHub may have deleted it.
-func absent(started string) error {
-	if t, err := time.Parse(time.RFC3339, started); err == nil && now().Sub(t) > keptFor {
+// absent says why the artifact of a job is not there: nobody is at fault once GitHub may have deleted it. A second
+// attempt of a run lists the jobs of the first that it did not repeat, so the age is the job's own.
+func absent(maker workflowJob) error {
+	if t, err := time.Parse(time.RFC3339, maker.Completed); err == nil && now().Sub(t) > keptFor {
 		return fail(expired, "its job succeeded more than a day ago, and GitHub no longer keeps the artifact")
 	}
 	return fail("missing", "its job succeeded, but the run has no such artifact")

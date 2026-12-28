@@ -36,49 +36,57 @@
      "id": 161595120076,
      "name": "scope / scope",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:02Z"
     },
     {
      "id": 161595288380,
      "name": "plan",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:22Z"
     },
     {
      "id": 161595456291,
      "name": "perf",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:24:56Z"
     },
     {
      "id": 161595456366,
      "name": "snapshot-compat (head)",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:21:46Z"
     },
     {
      "id": 161595456579,
      "name": "snapshot-tests (head 1)",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:25:52Z"
     },
     {
      "id": 161600444603,
      "name": "head",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:47:31Z"
     },
     {
      "id": 161600444623,
      "name": "base",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:27:57Z"
     },
     {
      "id": 161610478361,
      "name": "report",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:47:51Z"
     }
    ]
   }
@@ -124,25 +132,29 @@
      "id": 161595120790,
      "name": "scope / scope",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:00Z"
     },
     {
      "id": 161595267483,
      "name": "perf-plan",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:34Z"
     },
     {
      "id": 161595557969,
      "name": "perf-smoke-shard (1)",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:22:58Z"
     },
     {
      "id": 161604547399,
      "name": "perf-smoke",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:36:15Z"
     }
    ]
   }
@@ -191,37 +203,43 @@
      "id": 161595121341,
      "name": "scope / scope",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:16:59Z"
     },
     {
      "id": 161595265726,
      "name": "visual-plan",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:26Z"
     },
     {
      "id": 161595491060,
      "name": "visual-smoke-shard (0)",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:23:16Z"
     },
     {
      "id": 161600843475,
      "name": "visual-smoke",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:28:28Z"
     },
     {
      "id": 161601018971,
      "name": "visual-publish",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:28:45Z"
     },
     {
      "id": 161601160027,
      "name": "visual-comment",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:29:00Z"
     }
    ]
   }
@@ -267,97 +285,113 @@
      "id": 161595120750,
      "name": "helm",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:26Z"
     },
     {
      "id": 161595120859,
      "name": "lint",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:22:45Z"
     },
     {
      "id": 161595121156,
      "name": "scope / scope",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:03Z"
     },
     {
      "id": 161595296171,
      "name": "tuple-contract",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:18:04Z"
     },
     {
      "id": 161595296309,
      "name": "generators-stable",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:36Z"
     },
     {
      "id": 161595296318,
      "name": "image",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:18:28Z"
     },
     {
      "id": 161595296361,
      "name": "race-sensitive",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:23:39Z"
     },
     {
      "id": 161595296369,
      "name": "stress-tests",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:19:17Z"
     },
     {
      "id": 161595296375,
      "name": "bench",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:18:52Z"
     },
     {
      "id": 161596007385,
      "name": "e2e-fleet (rf2)",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:30:34Z"
     },
     {
      "id": 161596007424,
      "name": "e2e-ui (explore-core)",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:26:07Z"
     },
     {
      "id": 161596007475,
      "name": "e2e-compat (drilldown)",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:23:42Z"
     },
     {
      "id": 161601599463,
      "name": "e2e-compat",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:29:48Z"
     },
     {
      "id": 161602058865,
      "name": "e2e-fleet",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:30:42Z"
     },
     {
      "id": 161606105372,
      "name": "test",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:39:19Z"
     },
     {
      "id": 161606433046,
      "name": "conformance",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:40:18Z"
     }
    ]
   }
@@ -478,25 +512,29 @@
      "id": 161595120219,
      "name": "loki-matrix-source",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:16:58Z"
     },
     {
      "id": 161595120782,
      "name": "scope / scope",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:16:59Z"
     },
     {
      "id": 161595254859,
      "name": "loki-matrix",
      "status": "completed",
-     "conclusion": "skipped"
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T08:16:58Z"
     },
     {
      "id": 161595266791,
      "name": "loki-pinned",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:21:43Z"
     }
    ]
   }
@@ -530,37 +568,43 @@
      "id": 161595120724,
      "name": "drilldown-matrix-source",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:16:59Z"
     },
     {
      "id": 161595120966,
      "name": "scope / scope",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:17:00Z"
     },
     {
      "id": 161595263658,
      "name": "drilldown-grafana-runtime-matrix",
      "status": "completed",
-     "conclusion": "skipped"
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T08:16:59Z"
     },
     {
      "id": 161595263670,
      "name": "drilldown-contract-matrix",
      "status": "completed",
-     "conclusion": "skipped"
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T08:16:59Z"
     },
     {
      "id": 161595271608,
      "name": "drilldown-pinned-runtime",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:20:15Z"
     },
     {
      "id": 161595271646,
      "name": "drilldown-grafana-pr-matrix (12.4.14, previous_smoke, true, 2.6.0, ^(TestGrafanaDatasourceCatalog...",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:20:54Z"
     }
    ]
   }
@@ -597,25 +641,29 @@
      "id": 161595119862,
      "name": "vl-matrix-source",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:16:58Z"
     },
     {
      "id": 161595120372,
      "name": "scope / scope",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:16:59Z"
     },
     {
      "id": 161595265938,
      "name": "vl-pinned",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:20:44Z"
     },
     {
      "id": 161595267771,
      "name": "vl-matrix",
      "status": "completed",
-     "conclusion": "skipped"
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T08:17:00Z"
     }
    ]
   }
@@ -649,19 +697,22 @@
      "id": 161595121425,
      "name": "Security / static",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:20:52Z"
     },
     {
      "id": 161595121991,
      "name": "scope / scope",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:16:59Z"
     },
     {
      "id": 161597205360,
      "name": "Security / runtime",
      "status": "completed",
-     "conclusion": "success"
+     "conclusion": "success",
+     "completed_at": "2026-12-28T08:29:13Z"
     }
    ]
   }

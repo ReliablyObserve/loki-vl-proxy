@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -184,6 +185,13 @@ func TestExpiredEvidenceIsNamedAndDoesNotFail(t *testing.T) {
 	for path, a := range api.answers {
 		if strings.Contains(path, "/artifacts?") {
 			a.JSON = bytes.ReplaceAll(a.JSON, []byte(`"unit-results"`), []byte(`"other"`))
+			api.answers[path] = a
+		}
+	}
+	// The failed jobs were tried again today: the run is new, the job that made the artifact is not.
+	for path, a := range api.answers {
+		if strings.Contains(path, "actions/workflows/ci.yaml/runs?") {
+			a.JSON = regexp.MustCompile(`"run_started_at":\s*"[^"]+"`).ReplaceAll(a.JSON, []byte(`"run_started_at":"2026-12-30T11:00:00Z"`))
 			api.answers[path] = a
 		}
 	}

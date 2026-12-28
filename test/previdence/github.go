@@ -197,6 +197,7 @@ type workflowJob struct {
 	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
+	Completed  string `json:"completed_at"`
 }
 
 type runArtifact struct {
