@@ -287,7 +287,7 @@ func measureReuse(p Probe, req Request, first Answer, firstCost Snapshot, src So
 		return r
 	}
 	var why []string
-	if d := CompareWith(facets, first, repeat, o); len(d) > 0 {
+	if d := beyondLastDigits(CompareWith(facets, first, repeat, o)); len(d) > 0 {
 		names := make([]string, 0, len(d))
 		for _, x := range d {
 			names = append(names, x.Facet)

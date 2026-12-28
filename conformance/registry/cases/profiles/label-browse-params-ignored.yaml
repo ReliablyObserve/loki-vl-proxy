@@ -34,6 +34,7 @@ request:
     search: api
   headers:
     X-Scope-OrgID: "0"
+  proxy_flags: ["-label-values-indexed-cache=false"]
 compare:
   mode: exact
   fields: [status, data]

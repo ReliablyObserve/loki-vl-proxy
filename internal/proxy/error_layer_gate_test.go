@@ -176,8 +176,11 @@ type errLayerBackend struct {
 	seen         map[string]struct{}
 	order        []string
 	failHits     atomic.Int64
-	mu           sync.Mutex
-	cancel       context.CancelFunc // client_cancel: cancels the client request once VictoriaLogs is called
+	// failed, when set, holds every working call back until the failing one was answered (awaitFailure).
+	failed   chan struct{}
+	failOnce sync.Once
+	mu       sync.Mutex
+	cancel   context.CancelFunc // client_cancel: cancels the client request once VictoriaLogs is called
 	// tailHit and released serve a tail's client_cancel: the backend closes
 	// tailHit when the tail stream call arrives and released once the proxy
 	// has dropped that call (its request context is done).
@@ -203,10 +206,14 @@ func (b *errLayerBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	b.hits.Add(1)
 	if b.recordCall(r, raw) {
+		b.awaitFailure(r)
 		b.serveOK(w, r)
 		return
 	}
 	b.fail(w, r)
+	if b.failed != nil {
+		b.failOnce.Do(func() { close(b.failed) })
+	}
 }
 
 // fail answers one call in the backend's failure mode.

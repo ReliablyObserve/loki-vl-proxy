@@ -103,10 +103,5 @@ func TestStoredLevelBesideJSONLevelKeyMatchesLoki(t *testing.T) {
 			templatePipelineRequest{id: m.id + "/instant", query: m.q, metric: true, known: metricKnown[m.id]},
 		)
 	}
-	compareRowsWithLoki(t, "stored_level_beside_line", storedLevelBesideLineVLAnswers, storedLevelBesideLineRows, requests, func(c *Config) {
-		// The deployed defaults (-label-style=underscores -metadata-field-mode=translated).
-		c.LabelStyle = LabelStyleUnderscores
-		c.MetadataFieldMode = MetadataFieldModeTranslated
-		c.LabelFilterRefillMaxPages = DefaultLabelFilterRefillMaxPages
-	})
+	compareRowsWithLoki(t, "stored_level_beside_line", storedLevelBesideLineVLAnswers, storedLevelBesideLineRows, requests)
 }

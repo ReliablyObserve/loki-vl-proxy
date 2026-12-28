@@ -11,8 +11,9 @@ name: Parity refresh
 # A run that cannot speak for the whole corpus (a side not proven healthy, a
 # corpus source that sent nothing, no cluster) fails the job and opens nothing.
 # New difference signatures cannot be claimed by a script: the pull request is
-# opened anyway with the unclaimed clusters listed at its top, and the job ends
-# red, which is the notification that a registry case is needed.
+# opened anyway, as a draft, with the unclaimed clusters listed at its top, and
+# the job ends red, which is the notification that a registry case is needed.
+# A later run the gate passes marks the pull request ready for review.
 #
 # The schedule is a different weekday and hour from perf-daily.yaml (daily at
 # 03:17, up to four hours), so the two stacks never share a runner window.
@@ -246,11 +247,24 @@ jobs:
             "$SUMMARY" \
             "Differential run from \`main\` ($(git rev-parse --short HEAD^1)): the proxy against Loki on one fresh stack, the whole corpus (\`bench/parity\`). Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             "Updates \`conformance/registry/generated/parity-discovery.json\`, drops the cluster ids the run no longer shows from the registry cases (\`parity_gaps.py --prune\`) and regenerates the reports that read them.")"
+          # A run the conformance gate does not pass (a cluster no registry case claims) is a draft pull request:
+          # it cannot be merged until someone adds the cases and marks it ready. A run the gate passes is ready
+          # for review, also when it updates a pull request an earlier run left as a draft.
+          # No result (or no verdict in it) counts as not passing.
+          CONFORMANCE_OK="$(jq -r '.conformance_ok // false' "$OUT/result.json" 2>/dev/null || echo false)"
           PR_NUMBER="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
           if [ -n "$PR_NUMBER" ]; then
             gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+            IS_DRAFT="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+            if [ "$CONFORMANCE_OK" != "true" ] && [ "$IS_DRAFT" != "true" ]; then
+              gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --undo
+            elif [ "$CONFORMANCE_OK" = "true" ] && [ "$IS_DRAFT" = "true" ]; then
+              gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+            fi
           else
-            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" --body "$BODY"
+            DRAFT=()
+            if [ "$CONFORMANCE_OK" != "true" ]; then DRAFT=(--draft); fi
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" --body "$BODY" "${DRAFT[@]}"
             PR_NUMBER="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
           fi
           echo "number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"

@@ -54,7 +54,10 @@ why: |
   (the JSON parser error check does not run on a query naming both parsers: semantics/two-parsers-keep-one). The
   rows that still differ are that open difference (the probe keeps one parser where Loki runs both) and
   differences their one-parser forms share; they are listed in
-  internal/proxy/testdata/parser_probe_drop_known_differences.txt, a list that may only shrink.
+  internal/proxy/testdata/parser_probe_drop_known_differences.json, a list that may only shrink.
+  Those counts were taken on a fake VictoriaLogs and the tests' own settings. The comparison now runs on the shipped
+  settings against recorded VictoriaLogs v1.49.0 and v1.56.0 answers, with the registry case of every listed row; the
+  fake keeps the checks of the reads (TestParserProbeDropKeepsTheRange).
 request:
   method: GET
   path: /loki/api/v1/query
@@ -83,7 +86,7 @@ gap:
   area: "internal/proxy/query_translation.go preferWorkingParser (parserProbeLogQuery, rangeParserProbeWindow), internal/proxy/range_metric_compat.go twoParserMetricResponseKeyVersion, internal/logql/parser_stages.go ReadParserStages"
   loki: "200 with the metric answer; both stages run on every line"
   proxy: "the stage the probe does not keep is removed from the parsed query; the range and the rest of the query stay"
-  planned_test: 'TestParserProbeDropMatchesRecordedLoki, TestParserProbeDropReadsTheTree, TestRangeParserProbeReadsTheRequestWindow, TestLogRangeWithoutBoundsReadsLokisWindow, TestParserProbeDropRejectsOldCopies (internal/proxy), TestDropParserStages, TestDropParserStagesKeepsTheTree, TestReadParserStagesLogQuery, FuzzDropParserStages (internal/logql), TestCompat_ParserProbeDropKeepsTheRange, TestCompat_LogRangeWithoutBoundsReadsTheLastHour (test/e2e-compat, core)'
+  planned_test: 'TestParserProbeDropMatchesRecordedLoki, TestParserProbeDropKeepsTheRange, TestParserProbeDropReadsTheTree, TestRangeParserProbeReadsTheRequestWindow, TestLogRangeWithoutBoundsReadsLokisWindow, TestParserProbeDropRejectsOldCopies (internal/proxy), TestDropParserStages, TestDropParserStagesKeepsTheTree, TestReadParserStagesLogQuery, FuzzDropParserStages (internal/logql), TestCompat_ParserProbeDropKeepsTheRange, TestCompat_LogRangeWithoutBoundsReadsTheLastHour (test/e2e-compat, core)'
   visual: none
   visual_reason: 'the failing Drilldown and Explore panels showed an error or no data; the fixed answer is the Loki answer the recorded differential holds; live captures are owed'
   clusters: []

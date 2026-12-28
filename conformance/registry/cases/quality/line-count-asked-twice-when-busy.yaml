@@ -1,0 +1,48 @@
+id: quality/line-count-asked-twice-when-busy
+title: "A read asked beside a window's line count waits for that count, whichever goroutine runs first"
+pending: true
+proves:
+  - architecture-syntax-package-layering
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Two routes ask a part of the request beside the count of the window's distinct lines, so that a window within the
+  bound costs one round of VictoriaLogs calls: a wrapped `| logfmt --strict` or `--keep-empty` query the proxy found
+  neutral on its last request (serveFlagsNeutral), and `sum without` over `| logfmt` (serveWithoutPastBound). The part
+  bounds a narrower window of the same lines and waits for the wider count when it finds it in flight. Nothing made
+  the wider count register first: when the part's goroutine ran first, it sent a narrower count of its own, which does
+  not tell for the wider window, and VictoriaLogs counted the lines twice. The answer did not change.
+
+  Fixed: the part starts once the count is registered (countRegistration). The count registers before it is sent, so
+  the reads still overlap. A count that is never sent (held by the request, refused, failed, its client gone) ends the
+  wait too.
+
+  Shown by a test that holds the first registration back, not measured on a deployment. The recorded differential of
+  the flags rows holds the requests of the usual order, so it failed on a busy machine
+  (TestLogfmtIdentityFlagsMatchLoki, a request that was not recorded).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum without (app) (count_over_time({app="a"} | logfmt --keep-empty [1m]))'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: "Loki's answer, with the same VictoriaLogs calls whichever goroutine runs first."
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: edge
+  visual: none
+  visual_reason: 'the same answer with one VictoriaLogs count less on a busy proxy'
+  effort: S
+  area: 'internal/proxy/logfmt_identity_lines.go (logfmtIdentityLinesWithinFirst, countRegistration), internal/proxy/logfmt_identity_route.go (serveFlagsNeutral), internal/proxy/logfmt_identity_without.go (serveWithoutPastBound, startIdentityWithoutLead)'
+  loki: 'n/a (VictoriaLogs calls of the proxy)'
+  proxy: 'one count of the window, on every goroutine order'
+  planned_test: 'TestLineCountRegistersBeforeThePartsAskedBesideIt, TestLineCountRegistrationAlwaysEnds, TestLineCountRegistrationLeavesNoGoroutine (internal/proxy); TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus)'
+  clusters: []

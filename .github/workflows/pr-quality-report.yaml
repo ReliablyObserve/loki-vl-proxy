@@ -172,6 +172,8 @@ jobs:
           UNIT_COUNT1: "1"
           UNIT_TIMEOUT: 18m
           UNIT_TAGS: ${{ matrix.tree == 'head' && needs.plan.outputs.query_corpus == 'true' && 'corpuscapture' || '' }}
+          # its files differ with the tag: listed and covered as the base's tree is, without it
+          UNIT_UNTAGGED: internal/querycorpus
           # absolute: the runner changes into the tree under test
           UNIT_SHARD_DIR: ${{ github.workspace }}/shard-out
           COVERPROFILE: ${{ github.workspace }}/shard-out/coverage.out

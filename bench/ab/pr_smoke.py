@@ -1500,7 +1500,8 @@ def check_loki_survived(st, profile, set_name, before):
     if now != before:
         st.capture_backends(f"measure-{profile}", "measure", extra={"set": set_name, "loki_restarts": [before, now]})
         raise RuntimeError(f"Loki exited during the {profile} pass of {set_name} and Docker restarted it "
-                           f"(RestartCount {before} to {now}): its answers are no reference; see "
+                           f"(RestartCount {before} to {now}; {st.loki_deaths().get('text') or 'how it ended is not known'}): "
+                           f"its answers are no reference; see "
                            f"measure-{profile}-backends.json and the Loki log tail")
 
 

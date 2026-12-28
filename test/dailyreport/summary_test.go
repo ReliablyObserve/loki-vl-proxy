@@ -183,6 +183,15 @@ func TestRedReasons(t *testing.T) {
 			write(t, in.Runs, `{"workflows":{"query-corpus.yaml":{"main":{"conclusion":"failure","date":"2026-11-14"}}}}`)
 		}, "query-corpus.yaml: the live re-verification of the sweep and the differentials ended failure on 2026-11-14"},
 		{"sweep not run", func(t *testing.T, in *Inputs) { write(t, in.Runs, `{"workflows":{}}`) }, "query-corpus.yaml: no run on main recorded"},
+		{"sweep finished run red", func(t *testing.T, in *Inputs) {
+			write(t, in.Runs, `{"workflows":{"query-corpus.yaml":{"main":{"conclusion":"cancelled","date":"2026-11-14"},"finished":{"conclusion":"failure","date":"2026-11-13"}}}}`)
+		}, "query-corpus.yaml: the live re-verification of the sweep and the differentials ended failure on 2026-11-13"},
+		{"sweep always cancelled", func(t *testing.T, in *Inputs) {
+			write(t, in.Runs, `{"workflows":{"query-corpus.yaml":{"main":{"conclusion":"cancelled","date":"2026-11-14"}}}}`)
+		}, "query-corpus.yaml: every recorded run on main was cancelled"},
+		{"sweep finished too long ago", func(t *testing.T, in *Inputs) {
+			write(t, in.Runs, `{"workflows":{"query-corpus.yaml":{"main":{"conclusion":"cancelled","date":"2026-11-14"},"finished":{"conclusion":"success","date":"2026-11-11"}}}}`)
+		}, "query-corpus.yaml: no finished run on main newer than two days, the last is of 2026-11-11"},
 		{"parity unclaimed", func(t *testing.T, in *Inputs) { write(t, in.Parity, `{"exit":0,"unclaimed":12}`) }, "12 difference cluster(s) are claimed by no registry case"},
 		{"parity failed", func(t *testing.T, in *Inputs) { write(t, in.Parity, `{"exit":2}`) }, "could not speak for its slice (exit 2)"},
 		{"over 2x", func(t *testing.T, in *Inputs) { write(t, in.Smoke, `{"over_2x":[{}],"ratchet_lost":[]}`) }, "perf smoke: 1 row(s) above 2x Loki"},
@@ -221,6 +230,22 @@ func TestRedReasons(t *testing.T) {
 		}
 		if md := Markdown(s); !strings.Contains(md, ": red") || !strings.Contains(md, "### Red") {
 			t.Errorf("%s: markdown not red", c.name)
+		}
+	}
+}
+
+// A push run that a newer push replaced while it waited ends cancelled: the day is judged by the run before it.
+func TestACancelledSweepRunIsNotTheVerdict(t *testing.T) {
+	for _, date := range []string{"2026-11-13", "2026-11-12"} {
+		in := fixture(t)
+		write(t, in.Runs, `{"workflows":{"query-corpus.yaml":{"main":{"conclusion":"cancelled","date":"2026-11-14","url":"u2"},
+			"finished":{"conclusion":"success","date":"`+date+`","url":"u1"}}}}`)
+		s, _, err := Build(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Red || s.Sweep.LiveCheck["conclusion"] != "success" || s.Sweep.LiveCheck["date"] != date || s.Sweep.LiveCheck["url"] != "u1" {
+			t.Errorf("%s: red %v %q, live check %v", date, s.Red, s.Reasons, s.Sweep.LiveCheck)
 		}
 	}
 }

@@ -3024,6 +3024,13 @@
   "shape": "SG6 count by a parsed key, json, logfmt, drop (control)"
  },
  {
+  "added": "2026-12-28",
+  "commit": "577c12b418c3b85da46a5a481dc2135dd93e87c5",
+  "range": "6h",
+  "set": "parser-stream-grouped",
+  "shape": "SG6 count by a parsed key, json, logfmt, drop (control)"
+ },
+ {
   "added": "2026-12-07",
   "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
   "range": "1h",
@@ -4611,6 +4618,27 @@
   "range": "6h",
   "set": "unwrap-gate",
   "shape": "G9 json duration_ms max_over_time"
+ },
+ {
+  "added": "2026-12-28",
+  "commit": "577c12b418c3b85da46a5a481dc2135dd93e87c5",
+  "range": "1h",
+  "set": "unwrap-root-sum-series",
+  "shape": "RS1 original full-parser reproducer"
+ },
+ {
+  "added": "2026-12-28",
+  "commit": "577c12b418c3b85da46a5a481dc2135dd93e87c5",
+  "range": "6h",
+  "set": "unwrap-root-sum-series-lists",
+  "shape": "RS3 logfmt extraction-list"
+ },
+ {
+  "added": "2026-12-28",
+  "commit": "577c12b418c3b85da46a5a481dc2135dd93e87c5",
+  "range": "1h",
+  "set": "unwrap-root-sum-series-operands",
+  "shape": "RS4 json parsed-filter"
  },
  {
   "added": "2026-10-29",

@@ -7,14 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
-  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
-  Instant queries still rank by value.
-
 ### Fixed
 
+- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
+  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
+  beside the window's line count could start before that count was registered and sent a narrower count of its own.
+  Answers are unchanged.
 - A `sum`, `count`, `min`, `max` or `avg` `without (...)` over `count_over_time`, `rate`, `bytes_over_time` or
   `bytes_rate` of a bare `| logfmt` now keeps every parsed key, as Loki does, on a window of more than 2,000 distinct
   lines (a busy service whose lines carry their own ids). Such a window answered the stream labels alone. For
@@ -34,6 +32,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   buckets on each refresh. An aggregation over such a `without`,
   an instant query and a Logs Drilldown request keep the previous answer; the registry tracks them as an open case.
 
+## [2.500.0] - 2026-12-28
+
+### Changed
+
+- A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
+  without `sort` around it) works out each series' matching labels once per request, not once per step, and reads the
+  samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
+  proxy's CPU there. The join of two 50-series, 360-step operands takes 6.6 ms against 46 ms, with 8,400 allocations
+  against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
+
+## [2.499.1] - 2026-12-27
+
+### Fixed
+
 - The LogsQL parser keeps a field named like a keyword (`or`, `and`, `not`, `in`, `options` and the filter functions)
   quoted when it reads it bare as the first filter's field (`or:~"0.00"`, which VictoriaLogs accepts there). Before,
   the regexp guard wrote such a filter back bare after the `NOT` it adds, and the result did not parse. No query the
@@ -41,6 +53,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plan writes these names quoted. Found by the regexp guard fuzz target. A side effect, on the string translator's
   path only: a bare `in` or filter-function field that the regexp guard writes again is now quoted, which VictoriaLogs
   reads as the field (it rejects the bare name).
+
+## [2.499.0] - 2026-12-27
+
+### Changed
+
+- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
+  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
+  Instant queries still rank by value.
+
+### Fixed
 
 - A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
   `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that

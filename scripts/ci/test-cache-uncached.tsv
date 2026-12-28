@@ -9,6 +9,7 @@ cmd/proxy	exercises the host /proc and cgroup readers on Linux (runtime.GOOS bra
 internal/memlimit	stats /sys/fs/cgroup/memory.max and skips or asserts on what the host has, a file outside the module
 internal/metrics	reads /proc and /sys/fs/cgroup of the host on Linux, files outside the module
 test/ciworkflows	its -health run asks git (a child process) for the date each workflow file was added, which the repository history holds and the test cache cannot see
+test/ciworkflows/stepscript	runs a workflow step's shell script as a child process; it holds no test of its own, test/ciworkflows (listed above) calls it
 test/e2e-fleet	its e2e-tagged tests start docker compose and the fleet's containers (child processes); its untagged gate test is cheap, so the package always runs
 test/oraclerun	builds the oracle modules with the go tool and runs the oracle binaries (child processes) with the host environment
 test/registry/census	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
@@ -20,3 +21,4 @@ test/registry/settlepatterns	its recording mode runs the retired Python script a
 test/registry/syncerrors	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/registry/vlsurface	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/fuzzsmoke	its tests run the go tool and git (child processes) on throwaway modules and on this repository, whose module cache and Go version the test cache cannot see
+test/releasecommit	its tests build throwaway repositories and run git on them (child processes), whose version and output the test cache cannot see

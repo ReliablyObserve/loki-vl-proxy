@@ -363,6 +363,24 @@
     ]
   },
   {
+    "mechanism": "binary-operand-decode-once",
+    "package": "internal/proxy",
+    "helper": "decodeBinaryOperand",
+    "uses": [
+      {
+        "family": "join of two evaluated operands, label matching once per series",
+        "callers": [
+          "binary_matching.go#binarySamplesByTime",
+          "binary_matching.go#matchBinaryMetricResultsContext",
+          "vector_matching.go#validateVectorMatchCardinalityContext"
+        ],
+        "case": "quality/offset-pair-side-cache",
+        "test": "TestBinaryJoinMatchesLabelsOncePerSeries"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "stream-label-membership",
     "package": "internal/proxy",
     "helper": "streamLabelValuesByProof",
@@ -921,6 +939,31 @@
         "status": "candidate",
         "reason": "VictoriaLogs prints each regexp tree several times while it simplifies it; a class holding every rune but a few non-letters walks all of Unicode for a case fold, about 7 ms a class on every read and on the proxy's own guard. The logfmt identity screen spells its classes without U+212A plus a branch that reads it (exact, oracle-held); the guard could apply the same spelling to every regexp it sends. Not done: it changes every user regexp's text and needs its own oracle pass.",
         "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      }
+    ]
+  },
+  {
+    "mechanism": "line-count-registered-first",
+    "package": "internal/proxy",
+    "helper": "logfmtIdentityLinesWithinFirst",
+    "uses": [
+      {
+        "family": "count of a window's distinct lines that a part of the same request is asked beside: the part starts once the count is registered and reads it (lineBoundCounts), so VictoriaLogs counts the lines once on every goroutine order",
+        "callers": [
+          "logfmt_identity_route.go#serveFlagsNeutral",
+          "logfmt_identity_without.go#serveWithoutPastBound",
+          "logfmt_identity_lines.go#logfmtIdentityLinesWithin"
+        ],
+        "case": "quality/line-count-asked-twice-when-busy",
+        "test": "TestLineCountRegistersBeforeThePartsAskedBesideIt"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bound of the cold line read, asked beside its early read",
+        "status": "excluded",
+        "reason": "The early read is the line read itself, not a count: it never asks for the window's bound, so no order of the two sends a second count.",
+        "case": "quality/logfmt-line-read-early-start"
       }
     ]
   },

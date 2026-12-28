@@ -170,6 +170,7 @@ func run(cfg config, stdout, stderr io.Writer) int {
 		ChooseVariant(&p, strings.Fields(cfg.proxyFlags), variants)
 		f.Cases[p.ID] = Verify(p, src, cnt, meter, now, cfg.tenant)
 	}
+	linkOpenCases(f.Cases)
 	Summarize(&f)
 	if f.ProxyBuild.Stale {
 		// Another build than the commit measured: what differs is not this commit's regression.
@@ -199,13 +200,19 @@ func summarize(cfg config, f File, stdout, stderr io.Writer) int {
 	for _, v := range verdicts {
 		parts = append(parts, fmt.Sprintf("%d %s", f.Counts[v], v))
 	}
-	fmt.Fprintf(stdout, "caseverify: %d cases (%s): %s; %d regressions, %d differ with an owner-kept deviation, %d proposed closes, %d changed behaviours\n",
+	fmt.Fprintf(stdout, "caseverify: %d cases (%s): %s; %d regressions, %d differ with an owner-kept deviation, %d differ with an open case, %d in the last digits only, %d proposed closes, %d changed behaviours\n",
 		len(f.Cases), f.Mode, strings.Join(parts, ", "),
-		len(f.Flags[flagRegression]), len(f.Flags[flagOwnerKept]), len(f.Flags[flagProposedClose]), len(f.Flags[flagBehaviourChanged]))
+		len(f.Flags[flagRegression]), len(f.Flags[flagOwnerKept]), len(f.Flags[flagOpenCase]), len(f.Flags[flagLastDigits]), len(f.Flags[flagProposedClose]), len(f.Flags[flagBehaviourChanged]))
 	// A difference an owner-kept deviation explains is not a regression and does not fail -check, but it is
 	// said every run.
 	for _, id := range f.Flags[flagOwnerKept] {
 		fmt.Fprintf(stderr, "owner-kept: %s differs from Loki, subject to %s\n", id, strings.Join(f.Cases[id].OwnerKept, ", "))
+	}
+	for _, id := range f.Flags[flagOpenCase] {
+		fmt.Fprintf(stderr, "open case: %s differs from Loki, as %s\n", id, strings.Join(f.Cases[id].OpenCases, ", "))
+	}
+	for _, id := range f.Flags[flagLastDigits] {
+		fmt.Fprintf(stderr, "last digits: %s\n", id)
 	}
 	if cfg.check && len(f.Flags[flagRegression]) > 0 {
 		for _, id := range f.Flags[flagRegression] {
@@ -246,7 +253,9 @@ func loadVariants(path string) ([]Variant, error) {
 	if err != nil {
 		return nil, fmt.Errorf("-variants: %w", err)
 	}
-	for _, v := range variants {
+	for i, v := range variants {
+		// A container's name, as VariantsFromCompose names it: the preferred variant is found by name.
+		variants[i].Name = strings.TrimPrefix(v.Name, "e2e-proxy-")
 		if v.Name == "" || baseURL(v.URL) != nil {
 			return nil, fmt.Errorf("-variants: %q needs a name and an http(s) URL", v.Name)
 		}

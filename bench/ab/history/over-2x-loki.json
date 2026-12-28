@@ -6,13 +6,37 @@
  },
  "rows": [
   {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.206,
+   "mode": "cold",
+   "profile": "aligned",
+   "proxy_s": 0.495,
+   "range": "6h",
+   "ratio": 2.4,
+   "set": "field-mapping-alias-collision",
+   "shape": "FA2 breakdown of a renamed key, json rate",
+   "since": "2026-12-21"
+  },
+  {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.068,
+   "mode": "cold",
+   "profile": "aligned",
+   "proxy_s": 0.144,
+   "range": "6h",
+   "ratio": 2.12,
+   "set": "ip-label-filter",
+   "shape": "IP5 count, json ip=ip(range)",
+   "since": "2026-12-21"
+  },
+  {
    "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
-   "loki_s": 0.007,
+   "loki_s": 0.008,
    "mode": "warm",
    "profile": "aligned",
-   "proxy_s": 0.181,
+   "proxy_s": 0.189,
    "range": "24h",
-   "ratio": 25.86,
+   "ratio": 23.62,
    "set": "json-filter-pushdown",
    "shape": "K level count, logfmt exact filter, no drop",
    "since": "2026-12-14"
@@ -30,6 +54,18 @@
    "since": "2026-10-28"
   },
   {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.112,
+   "mode": "cold",
+   "profile": "aligned",
+   "proxy_s": 0.243,
+   "range": "6h",
+   "ratio": 2.17,
+   "set": "listed-logfmt-unwrap-wide",
+   "shape": "LW1r sum by app over a logfmt alias, range",
+   "since": "2026-12-21"
+  },
+  {
    "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
    "loki_s": 0.19,
    "mode": "cold",
@@ -42,13 +78,73 @@
    "since": "2026-11-30"
   },
   {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 1.676,
+   "mode": "cold",
+   "profile": "aligned",
+   "proxy_s": 3.711,
+   "range": "24h",
+   "ratio": 2.21,
+   "set": "mixed-parser-metrics",
+   "shape": "logfmt then JSON grouped count",
+   "since": "2026-12-21"
+  },
+  {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.457,
+   "mode": "cold",
+   "profile": "aligned",
+   "proxy_s": 0.956,
+   "range": "6h",
+   "ratio": 2.09,
+   "set": "mixed-parser-metrics",
+   "shape": "logfmt then JSON grouped count",
+   "since": "2026-12-21"
+  },
+  {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.078,
+   "mode": "warm",
+   "profile": "aligned",
+   "proxy_s": 0.163,
+   "range": "6h",
+   "ratio": 2.09,
+   "set": "offset-ranked-binary",
+   "shape": "O1 sort over a per-service ratio, offset on one side",
+   "since": "2026-12-21"
+  },
+  {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.055,
+   "mode": "warm",
+   "profile": "aligned",
+   "proxy_s": 0.154,
+   "range": "6h",
+   "ratio": 2.8,
+   "set": "offset-ranked-binary",
+   "shape": "O2 sort_desc over a per-service difference, offset on one side",
+   "since": "2026-12-21"
+  },
+  {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.004,
+   "mode": "warm",
+   "profile": "aligned",
+   "proxy_s": 0.077,
+   "range": "24h",
+   "ratio": 19.25,
+   "set": "unwrap-alike-keys",
+   "shape": "unwrap_alike_keys_nested",
+   "since": "2026-12-21"
+  },
+  {
    "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
-   "loki_s": 0.158,
+   "loki_s": 0.238,
    "mode": "cold",
    "profile": "loki-defaults",
-   "proxy_s": 0.352,
+   "proxy_s": 0.518,
    "range": "6h",
-   "ratio": 2.23,
+   "ratio": 2.18,
    "set": "field-mapping-alias-collision",
    "shape": "FA2 breakdown of a renamed key, json rate",
    "since": "2026-11-30"
@@ -66,6 +162,18 @@
    "since": "2026-12-14"
   },
   {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.031,
+   "mode": "cold",
+   "profile": "loki-defaults",
+   "proxy_s": 0.108,
+   "range": "1h",
+   "ratio": 3.48,
+   "set": "level-filter",
+   "shape": "LF10 drilldown logs, level pill multi-select, json service",
+   "since": "2026-12-21"
+  },
+  {
    "commit": "dfa8d0417d8e9483f298441ca6c75612e3ca961d",
    "loki_s": 0.199,
    "mode": "cold",
@@ -76,6 +184,30 @@
    "set": "level-filter-stored",
    "shape": "LS8 json count by level_extracted, collision",
    "since": "2026-10-27"
+  },
+  {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.046,
+   "mode": "warm",
+   "profile": "loki-defaults",
+   "proxy_s": 0.155,
+   "range": "6h",
+   "ratio": 3.37,
+   "set": "offset-ranked-binary",
+   "shape": "O2 sort_desc over a per-service difference, offset on one side",
+   "since": "2026-12-21"
+  },
+  {
+   "commit": "438f3b4e9899906299533281e784ff12b608243a",
+   "loki_s": 0.005,
+   "mode": "warm",
+   "profile": "loki-defaults",
+   "proxy_s": 0.096,
+   "range": "24h",
+   "ratio": 19.2,
+   "set": "unwrap-alike-keys",
+   "shape": "unwrap_alike_keys_nested",
+   "since": "2026-12-21"
   }
  ],
  "rule": "proxy time > 2 x Loki time and more than 50 ms slower; both answer 200; on cold, Loki's results cache did not answer"

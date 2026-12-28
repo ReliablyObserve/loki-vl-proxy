@@ -1,7 +1,7 @@
 name: Query Corpus
 
-# Builds the query corpus of main from one full, uncached test run: every query
-# a test or a client sends in, with the tests it comes from, the LogsQL sent to
+# Builds the query corpus of main from one full, uncached test run, split over
+# parallel jobs: every query a test or a client sends in, with the tests it comes from, the LogsQL sent to
 # VictoriaLogs, the goldens and a summary of the counts. The PR quality report
 # compares a PR's corpus with the one cached here for its base commit.
 on:
@@ -21,8 +21,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The same test run as the PR quality report (every test once, uncached, without -race), so a PR's corpus and its
+  # base corpus come from the same set of tests, and split the same way: internal/proxy and internal/querycorpus are
+  # nearly all of the time, and one process ran 19 to 29 minutes for internal/proxy alone, at the edge of its
+  # 30 minutes. Shards 1-6 each run a share of their tests, `rest` every other package.
+  record:
+    name: Record the tests' queries (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [rest, "1", "2", "3", "4", "5", "6"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Record the queries this shard's tests send in
+        shell: bash
+        env:
+          UNIT_SHARD: ${{ matrix.shard }}
+          UNIT_SHARDS: "6"
+          UNIT_RACE: "0"
+          UNIT_COUNT1: "1"
+          UNIT_TIMEOUT: 18m
+          UNIT_TAGS: corpuscapture
+          UNIT_SHARD_DIR: ${{ github.workspace }}/shard-out
+          COVERPROFILE: ${{ github.workspace }}/shard-out/coverage.out
+          LVP_QUERY_CORPUS_DIR: ${{ github.workspace }}/shard-out/recordings
+        run: |
+          set -uo pipefail
+          mkdir -p shard-out/recordings
+          status=0
+          scripts/ci/go_test_unit.sh > events-full.json || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the tests of shard ${UNIT_SHARD} failed (exit ${status})"
+            python3 scripts/ci/failing_test_output.py events-full.json
+            exit "$status"
+          fi
+          # The outcome of every test, for the check that the shards ran each one exactly once.
+          jq -cR 'fromjson? | select(.Test != null and (.Action == "pass" or .Action == "skip"))
+                  | {Action, Package, Test, Elapsed}' events-full.json > shard-out/unit-results.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: query-corpus-tests-${{ matrix.shard }}
+          path: shard-out/
+          retention-days: 1
+          if-no-files-found: error
+
   corpus:
     name: Build the query corpus
+    needs: record
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -40,15 +96,29 @@ jobs:
             test/oracle/vl/go.v*.sum
             test/oracle/loki/go.sum
 
-      # The same test run as the PR quality report (go test ./... -count=1), so
-      # a PR's corpus and its base corpus come from the same set of tests.
-      - name: Record the queries the tests send in
+      - name: Download the shards' recordings
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: query-corpus-tests-*
+          path: /tmp/corpus-tests
+
+      # Fails when a test of the split packages ran in no shard or in two. The recordings are named by process id, so
+      # each gets its shard's name in front.
+      - name: Join the shards
+        shell: bash
         env:
           LVP_QUERY_CORPUS_DIR: /tmp/query-corpus-capture
+          SHARDS: rest 1 2 3 4 5 6
         run: |
+          set -euo pipefail
+          python3 scripts/ci/merge_unit_shards.py --shards-dir /tmp/corpus-tests --dir-prefix query-corpus-tests- \
+            --out-dir /tmp/corpus-merged --shards "$SHARDS" --no-cache-profile --require-complete
           mkdir -p "$LVP_QUERY_CORPUS_DIR"
-          # internal/proxy alone runs about 10 minutes on a hosted runner, Go's default per-binary timeout.
-          go test -tags corpuscapture ./... -count=1 -timeout=30m
+          for shard in $SHARDS; do
+            for f in "/tmp/corpus-tests/query-corpus-tests-$shard"/recordings/*.jsonl; do
+              cp "$f" "$LVP_QUERY_CORPUS_DIR/$shard-$(basename "$f")"
+            done
+          done
 
       - name: Build the corpus
         shell: bash

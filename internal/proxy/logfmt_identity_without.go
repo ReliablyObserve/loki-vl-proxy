@@ -296,13 +296,14 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
 	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
 	var lead *identityWithoutLead
+	bound := newCountRegistration() // the lead starts once this count is registered, so it waits for it
 	// After an empty slice the handlers are asked beside the count instead, and the identity route waits for the verdict.
 	if !emptySlice && !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
-		lead = startIdentityWithoutLead(r, ask)
+		lead = startIdentityWithoutLead(r, bound, ask)
 	}
 	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
 	// from this one (lineBoundCounts) instead of another read.
-	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, lineByHour, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
+	within, known := p.logfmtIdentityLinesWithinFirst(ctx, bound.done, lineText, lineByHour, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 		if witness && p.identityWithoutWitnessed(ctx, plan, from, end) {
@@ -399,8 +400,8 @@ type identityWithoutLead struct {
 	got  bool
 }
 
-// startIdentityWithoutLead asks the leaf of r in the background, under a context its drop ends.
-func startIdentityWithoutLead(r *http.Request, ask func(*http.Request) *bufferedResponseWriter) *identityWithoutLead {
+// startIdentityWithoutLead asks the leaf of r in the background once bound is registered, under a context its drop ends.
+func startIdentityWithoutLead(r *http.Request, bound countRegistration, ask func(*http.Request) *bufferedResponseWriter) *identityWithoutLead {
 	ctx, stop := context.WithCancel(r.Context())
 	l := &identityWithoutLead{stop: stop, done: make(chan *bufferedResponseWriter, 1)}
 	go func() {
@@ -409,6 +410,7 @@ func startIdentityWithoutLead(r *http.Request, ask func(*http.Request) *buffered
 				l.done <- nil // the panic value can hold query text, so it is not logged: the caller asks again
 			}
 		}()
+		bound.wait(ctx)
 		l.done <- ask(r.WithContext(ctx))
 	}()
 	return l

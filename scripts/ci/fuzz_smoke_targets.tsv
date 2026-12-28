@@ -303,4 +303,5 @@ smoke	internal/logsql	FuzzFieldsKeepStreamID	12s	-	the fields rewrite that keeps
 smoke	internal/proxy	FuzzLineReadScanner	12s	-	a busy line read named as it arrives equals the read named whole, and neither panics
 smoke	internal/proxy	FuzzLabelOrderKey	12s	-	a label-order key reads back to its label set, writes the label map metric and sorts as the label sets compare
 smoke	internal/proxy	FuzzAppendSampleTextsMatchesReference	12s	-	the exact read of sample rows answers as the map decode does
+smoke	internal/proxy	FuzzBinaryPointsReadAsGeneric	12s	-	a sample of a binary operation's side reads as the generic decoder reads it, whatever its form
 smoke	internal/translate	FuzzUnwrapStreamLabelDrop	12s	-	unwrap stream label drop pattern

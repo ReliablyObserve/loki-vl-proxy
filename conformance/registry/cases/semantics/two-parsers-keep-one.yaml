@@ -150,14 +150,16 @@ why: |
   measures the probe route against recorded Loki engine answers over JSON, logfmt,
   mixed and plain lines, both parser orders with and without a drop of the error
   labels, under every wrapper, instant and range. The rows that still differ are
-  listed in internal/proxy/testdata/parser_probe_drop_known_differences.txt (a list
+  listed in internal/proxy/testdata/parser_probe_drop_known_differences.json (a list
   that may only shrink): series whose labels come from both parsers in Loki and from
   the kept one in the proxy, values of aggregations over those series, and Loki's
   400 JSONParserErr for a query without a drop of the error labels over lines that
   are not JSON, which the proxy answers 200 once the probe kept logfmt (the JSON
-  parser error check does not run on a query naming both parsers). The one-parser
-  controls of the same matrix differ on the same fake backend for some of the same
-  shapes (191 of 896 rows).
+  parser error check does not run on a query naming both parsers). The comparison
+  runs on the shipped settings against recorded VictoriaLogs v1.49.0 and v1.56.0
+  answers; each listed row names its case, and 274 rows are listed under this one.
+  55 of them show the difference their `| json` form alone has too, so running both
+  parsers would not close those.
 
 request:
   method: GET

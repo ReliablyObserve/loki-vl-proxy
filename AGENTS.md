@@ -69,6 +69,10 @@ by default.
   `lokiEngineAnswerOf` (one request where the test needs it), `lokiProcessAnswers` (pipeline verdicts per line),
   `lokiPushdownMatrix`. Every answer is keyed by a digest of its data (streams in a canonical order) and request:
   a changed generator or request finds no answer and asks to record again.
+- Build the proxy of a comparison in `internal/proxy` with `lokiComparisonConfig`: the defaults of the binary's flags.
+  A comparison on other settings names `LabelStyle` and `MetadataFieldMode` and says why it needs them;
+  `TestLokiComparisonsNameTheirProfile` fails otherwise. `testdata/loki_comparison_profiles.json` lists the older
+  ones and only shrinks.
 - Record with `GOMODCACHE=<a clean module cache> LVP_RUN_ORACLES=1 go test -count=1 -run <tests> ./internal/proxy/`,
   in full mode (not `-short`), so the inline recordings hold the keys of both modes; then replay both modes.
 - Generated test data must be deterministic: never take an order from a map (sort keys before a seeded shuffle;
