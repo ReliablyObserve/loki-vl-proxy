@@ -23,7 +23,10 @@ type apiRuns struct {
 }
 
 // newestCompleted is the newest finished run of an answer (GitHub lists the newest first); nil when none.
-func newestCompleted(path string) (*Run, error) {
+func newestCompleted(path string) (*Run, error) { return newestRun(path, "") }
+
+// newestRun is newestCompleted without the runs of one conclusion ("" leaves none out).
+func newestRun(path, without string) (*Run, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -36,7 +39,7 @@ func newestCompleted(path string) (*Run, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	for _, r := range answer.WorkflowRuns {
-		if r.Status != "completed" {
+		if r.Status != "completed" || (without != "" && r.Conclusion == without) {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, r.CreatedAt)
@@ -75,6 +78,9 @@ func jobsOf(path string) (map[string]string, error) {
 	return out, nil
 }
 
+// cancelled is the conclusion of a run that was stopped, or replaced while it waited, before it proved anything.
+const cancelled = "cancelled"
+
 // Ingest reads the API answers the daily report saved for every workflow (<file>.main.json: the runs on
 // main; <file>.schedule.json: the scheduled runs) into a runs record. A missing answer is a workflow with
 // no run of that kind.
@@ -85,6 +91,11 @@ func Ingest(dir string, workflows []Workflow, fetched time.Time) (RunsFile, erro
 		var err error
 		if runs.Main, err = newestCompleted(filepath.Join(dir, w.File+".main.json")); err != nil {
 			return out, err
+		}
+		if runs.Main != nil && runs.Main.Conclusion == cancelled {
+			if runs.Finished, err = newestRun(filepath.Join(dir, w.File+".main.json"), cancelled); err != nil {
+				return out, err
+			}
 		}
 		if runs.Main != nil {
 			if runs.Main.Jobs, err = jobsOf(filepath.Join(dir, w.File+".main.jobs.json")); err != nil {

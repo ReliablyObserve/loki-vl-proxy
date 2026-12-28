@@ -219,6 +219,72 @@ func TestWeeklyReuseAndFleet(t *testing.T) {
 	}
 }
 
+// Rows added to the A/B raise the total without any row losing reuse; a common row that calls more is still red.
+func TestWeeklyReuseComparesTheRowsBothWeeksHave(t *testing.T) {
+	week := func(date, rows string) WeeklyLine {
+		in := weeklyFixture(t)
+		in.Date = date
+		write(t, in.FloorPerf, `{"rows":1,"over_2x":[],"distribution":{},"reuse":{"rows":9,"repeat_vl_calls":900,"repeat_without_vl_calls":0},"reuse_rows":{`+rows+`}}`)
+		l, err := BuildWeekly(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	before := week("2026-11-09", `"s|A|1h|defaults":{"repeat_vl_calls":2},"s|B|1h|defaults":{"repeat_vl_calls":0},"s|G|1h|defaults":{"repeat_vl_calls":50}`)
+	const quiet = `"s|A|1h|defaults":{"repeat_vl_calls":2},"s|B|1h|defaults":{"repeat_vl_calls":0}`
+	const added = `,"s|N1|1h|defaults":{"repeat_vl_calls":3},"s|N2|1h|defaults":{"repeat_vl_calls":7.5},"s|N3|1h|defaults":{"repeat_vl_calls":0},"s|U|1h|defaults":{}`
+	now := week("2026-11-16", quiet+added)
+	before.Numbers["perf.floor.reuse.repeat_vl_calls"], before.Numbers["perf.floor.reuse.repeat_without_vl_calls"] = 1, 5
+	judgeReuse(&now, &before)
+	if len(now.Red) != 0 {
+		t.Errorf("new rows alone turned the week red: %v", now.Red)
+	}
+	if got := now.Notes["floor rows the week before did not have"]; got != "3, whose repeats call VictoriaLogs 10.5 times; s / N2 / 1h / defaults 7.5; s / N1 / 1h / defaults 3" {
+		t.Errorf("new rows %q", got)
+	}
+	if got := now.Notes["floor rows only the week before had"]; got != "1" {
+		t.Errorf("rows that left %q", got)
+	}
+	worse := week("2026-11-16", `"s|A|1h|defaults":{"repeat_vl_calls":2},"s|B|1h|defaults":{"repeat_vl_calls":1}`)
+	judgeReuse(&worse, &before)
+	want := []string{"floor: the repeats call VictoriaLogs 3 times on the 2 rows both weeks have, 2 the week before",
+		"floor: 0 of the 2 rows both weeks have repeat without calling VictoriaLogs, 1 the week before"}
+	if strings.Join(worse.Red, "\n") != strings.Join(want, "\n") {
+		t.Errorf("red %q", worse.Red)
+	}
+	many := week("2026-11-16", quiet+strings.Join(func() (rows []string) {
+		for i := range 12 {
+			rows = append(rows, `,"s|M`+string(rune('a'+i))+`|1h|defaults":{"repeat_vl_calls":1}`)
+		}
+		return rows
+	}(), ""))
+	judgeReuse(&many, &before)
+	if got := many.Notes["floor rows the week before did not have"]; !strings.HasPrefix(got, "12, ") || !strings.HasSuffix(got, "s / Mj / 1h / defaults 1; and 2 more") {
+		t.Errorf("many new rows %q", got)
+	}
+}
+
+// The rows of a week are only needed for the next comparison; a second run of a date still finds the week before.
+func TestWeeklyHistoryKeepsTheRowsOfTheNewestWeeks(t *testing.T) {
+	rows := map[string]map[string]float64{"floor": {"s|A|1h|defaults": 1}}
+	var lines []WeeklyLine
+	for _, date := range []string{"2026-11-02", "2026-11-09", "2026-11-16", "2026-11-16"} {
+		lines = AppendWeekly(lines, WeeklyLine{Date: date, ReuseRows: rows})
+	}
+	path := filepath.Join(t.TempDir(), "h.jsonl")
+	if err := WriteWeekly(path, lines); err != nil {
+		t.Fatal(err)
+	}
+	read, err := ReadWeekly(path)
+	if err != nil || len(read) != 3 {
+		t.Fatalf("%v %v", read, err)
+	}
+	if read[0].ReuseRows != nil || read[1].ReuseRows["floor"]["s|A|1h|defaults"] != 1 || read[2].ReuseRows["floor"]["s|A|1h|defaults"] != 1 {
+		t.Errorf("rows kept: %v", read)
+	}
+}
+
 func TestRunWeeklyCheckFailsARedWeek(t *testing.T) {
 	in := weeklyFixture(t)
 	dir := t.TempDir()
