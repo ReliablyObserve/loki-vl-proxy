@@ -1706,6 +1706,7 @@
       "test/registry/containerdeaths/containerdeaths_test.go"
     ],
     "quality/ab-loki-reads-each-line-once": [
+      "test/perf/history/reference_test.go",
       "test/registry/lokireads/lokireads_test.go"
     ],
     "quality/ab-reference-slow-read-go": [
@@ -10867,6 +10868,9 @@
       "observability-metrics-histograms-and-labels",
       "quality/metrics-duration-buckets-and-endpoint-label"
     ],
+    "test/perf/history/reference_test.go": [
+      "quality/ab-loki-reads-each-line-once"
+    ],
     "test/recordshapes/cmd/recordfixtures/main_test.go": [
       "semantics/record-shapes-match-loki"
     ],
@@ -10930,7 +10934,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1339,
+  "tests_with_markers": 1340,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",

@@ -5550,6 +5550,7 @@
     "test/helm/secrets_test.go | secrets-outside-process-arguments",
     "test/helm/servicemonitor_test.go | observability-metrics-histograms-and-labels",
     "test/helm/servicemonitor_test.go | quality/metrics-duration-buckets-and-endpoint-label",
+    "test/perf/history/reference_test.go | quality/ab-loki-reads-each-line-once",
     "test/recordshapes/cmd/recordfixtures/main_test.go | semantics/record-shapes-match-loki",
     "test/recordshapes/recordshapes_test.go | semantics/record-shapes-match-loki",
     "test/registry/census/repository_test.go | census-sync-errors-report",
@@ -5591,7 +5592,7 @@
       "operator": 33
     },
     "claiming_tests": {
-      "go": 1336,
+      "go": 1337,
       "playwright": 3
     },
     "page_kinds": {
