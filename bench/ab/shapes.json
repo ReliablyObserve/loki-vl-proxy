@@ -3565,6 +3565,10 @@
     {
      "name": "O1 sort over a per-service ratio, offset on one side",
      "query": "sort (sum by (service_name) (rate({namespace=\"prod\"}[5m])) / sum by (service_name) (rate({namespace=\"prod\"}[5m] offset 5m)))",
+     "ranges": [
+      "1h",
+      "6h"
+     ],
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
@@ -3575,6 +3579,10 @@
     {
      "name": "O2 sort_desc over a per-service difference, offset on one side",
      "query": "sort_desc (sum by (service_name) (count_over_time({namespace=\"prod\"}[5m])) - sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 5m)))",
+     "ranges": [
+      "1h",
+      "6h"
+     ],
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
@@ -3585,6 +3593,10 @@
     {
      "name": "O3 per-service ratio, different offsets on the two sides",
      "query": "sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 5m)) / sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 10m))",
+     "ranges": [
+      "1h",
+      "6h"
+     ],
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
@@ -3595,7 +3607,7 @@
    ]
   },
   "offset-ranked-binary-24h": {
-   "description": "The shapes of offset-ranked-binary at 24h (quality/offset-pair-side-cache). A set of its own: a range added to a set drops the set's earlier runs from the acceptance history. Run with the control set.",
+   "description": "The shapes of offset-ranked-binary at 24h (quality/offset-pair-side-cache). A set of its own: a range added to a set drops the set's earlier runs from the acceptance history. The shapes name their range, so a pull request measures them at it. Run with the control set.",
    "ranges": [
     "24h"
    ],
@@ -3603,6 +3615,9 @@
     {
      "name": "O1 sort over a per-service ratio, offset on one side",
      "query": "sort (sum by (service_name) (rate({namespace=\"prod\"}[5m])) / sum by (service_name) (rate({namespace=\"prod\"}[5m] offset 5m)))",
+     "ranges": [
+      "24h"
+     ],
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
@@ -3613,6 +3628,9 @@
     {
      "name": "O2 sort_desc over a per-service difference, offset on one side",
      "query": "sort_desc (sum by (service_name) (count_over_time({namespace=\"prod\"}[5m])) - sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 5m)))",
+     "ranges": [
+      "24h"
+     ],
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
@@ -3623,6 +3641,9 @@
     {
      "name": "O3 per-service ratio, different offsets on the two sides",
      "query": "sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 5m)) / sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 10m))",
+     "ranges": [
+      "24h"
+     ],
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
