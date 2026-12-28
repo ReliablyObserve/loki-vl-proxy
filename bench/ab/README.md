@@ -57,6 +57,7 @@ affected.
 | `cold.py` | The warm-up before a build's first measured request and the cold re-measure of a flagged row (below, "Cold cells that one sample cannot fail"). |
 | `daily.py` | The weekly run: last release vs `main` vs Loki, every set and range up to 24h. |
 | `history.py` | Appends the daily results to `history/<set>.jsonl` (`history/<set>.loki-defaults.jsonl` for the second profile) and renders `history/trend.md`. |
+| `perfhistory.py` | How `daily.py` and `smoke.py` call `go run ./test/perf/cmd/perfhistory`, the Go program that appends the runs' lines to the history, renders `history/trend.md`, `acceptance.json` and the alerts, and judges the smoke's cache reuse (`test/perf/history`). |
 | `results/` | Saved summaries, `<date>-<label>.json` from pull requests and `daily-<set>.json` (`daily-<set>.loki-defaults.json` for the second profile) from the weekly run. Commit these; keep raw rows out of the repository. |
 | `history/` | Written by the weekly run only: append-only JSONL per set and the generated trend report. |
 
