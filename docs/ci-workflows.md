@@ -64,7 +64,7 @@ The last-run columns are filled by the daily report from the GitHub API; recorde
 
 | Workflow | Triggers | Verifies | Required | Last run on main | Last scheduled run |
 |---|---|---|---|---|---|
-| `auto-release.yaml` Auto Release | push (main)<br />workflow_dispatch | On every push to main: decides from the changelog whether a release is due, validates, tags, builds, signs and publishes it, and refreshes the release metadata pull request. | no | [success 2026-12-28](https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/52254984397) | not scheduled |
+| `auto-release.yaml` Auto Release | push (main)<br />workflow_dispatch | On every push to main: decides from the changelog whether a release is due, validates, builds, tags, signs and publishes it, and refreshes the release metadata pull request. Leaves the release to the next run when main changed a workflow file after this run chose its commit. | no | [success 2026-12-28](https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/52254984397) | not scheduled |
 | `release.yaml` Release | workflow_dispatch (inputs: dry_run, tag) | Manual republish of a release tag: binaries, SBOMs, provenance, signatures, images (GHCR and Docker Hub), Helm chart and release assets. | no | [success 2026-12-28](https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/52216987091) | not scheduled |
 
 ## Maintenance
