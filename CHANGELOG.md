@@ -29,13 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
   direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.
 
+### Performance
+
+- A unique historical archive hint can combine the log page and its verification into one bounded read.
+
 ### Changed
 
 - The startup log identifies enabled log order modes and their page budget.
   The setup guide covers collector choices and archive verification.
-- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
-  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
-  Instant queries still rank by value.
 
 ### Fixed
 
@@ -48,7 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Instant `first_over_time` and `last_over_time` grouped by labels return stats groups in label order before applying a partial response limit.
 - A pinned historical archive can now resolve first and last numeric JSON samples tied at one timestamp.
   Matching settled reads can share the verified values.
-- The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
+
+## [2.499.1] - 2026-12-27
+
+### Fixed
+
 - The LogsQL parser keeps a field named like a keyword (`or`, `and`, `not`, `in`, `options` and the filter functions)
   quoted when it reads it bare as the first filter's field (`or:~"0.00"`, which VictoriaLogs accepts there). Before,
   the regexp guard wrote such a filter back bare after the `NOT` it adds, and the result did not parse. No query the
@@ -56,6 +61,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plan writes these names quoted. Found by the regexp guard fuzz target. A side effect, on the string translator's
   path only: a bare `in` or filter-function field that the regexp guard writes again is now quoted, which VictoriaLogs
   reads as the field (it rejects the bare name).
+
+## [2.499.0] - 2026-12-27
+
+### Changed
+
+- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
+  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
+  Instant queries still rank by value.
+
+### Fixed
 
 - A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
   `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that
@@ -84,7 +99,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
-- A unique historical archive hint can combine the log page and its verification into one bounded read.
 - A moved window of `sum_over_time` of an unwrapped label after `| json` or `| logfmt` with an extraction list, whose series pass the stats read so that the raw read answers the window, reads only the steps it does not hold; before, the whole window was read again on every request. Once a window of the query was answered by the raw read, the replica keeps the settled steps (older than `-query-range-freshness`) under the row evaluator's key, and an exact repeat reads VictoriaLogs 0 times. The youngest steps are always read again; a line that arrives late inside a step older than that bound is not seen while the kept step lives, as for every settled-steps route. The answer is byte-equal to the one without the steps (registry case `quality/query-range-settled-steps`).
 - A verdict probe for a bare range function over an unwrapped label after `| json` or `| logfmt` whose window holds more series than the series limit (a request id on every line over a day) is added and ships off (`rootSeriesVerdictOn`). When on, one VictoriaLogs count of the window's series, a key listing and the stream label listing beside the first chunk reads answer Loki's `maximum number of series (1000000) reached for a single query` 400 without waiting for the chunks, only when the request's own naming gives every parsed key its own new label (a renamed key counts: a stream label's name takes `_extracted`); any other window is read by the chunks as before. It is off because on the measured full-parser 24h window the parsed `level` key is shadowed by the stored level, so the proof never decided and the extra calls only cost about 1 s. Same status and text as Loki (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
 - Naming the series of a large root window (tens of thousands of series from a 12-hour `sum_over_time({...} | json | unwrap duration_ms [5m])`) runs on up to four goroutines, each with its own namer, instead of one: the profile of that window spent 2.8 s of a request there. The answer is the same series, keys and samples (`semantics/unwrap-bare-root-sum-series`).
