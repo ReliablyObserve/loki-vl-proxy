@@ -206,11 +206,6 @@ func templatePipelinePlanSplit(expr logqlpkg.Expr, instant bool, splitOf func([]
 			if lq = templateUnwrapPlan(plan, v, inner, u); lq == nil {
 				return nil
 			}
-			var parent *logqlpkg.VectorAggregation
-			if len(plan.aggs) > 0 {
-				parent = plan.aggs[0]
-			}
-			plan.errorHints = unwrapParserHints(v, parent, inner.Pipeline[:u], inner.Pipeline[u+1:], plan.unwrap.Label)
 		}
 	default:
 		return nil
@@ -241,8 +236,9 @@ func templatePipelinePlanSplit(expr logqlpkg.Expr, instant bool, splitOf func([]
 	return plan
 }
 
-// templateUnwrapPlan sets the unwrap of plan, the unwrap stage at u of inner, and the label filters after it, and is
-// the log query before it; nil when a stage after the unwrap is not a label filter the evaluator runs.
+// templateUnwrapPlan sets the unwrap of plan, the unwrap stage at u of inner, the label filters after it and the
+// labels an error may name (errorHints, read from the innermost of plan's aggregations), and is the log query before
+// it; nil when a stage after the unwrap is not a label filter the evaluator runs.
 func templateUnwrapPlan(plan *templatePipelinePlan, v *logqlpkg.RangeAggregation, inner *logqlpkg.LogQuery, u int) *logqlpkg.LogQuery {
 	plan.unwrap, plan.grouping, plan.quantile = inner.Pipeline[u].(*logqlpkg.UnwrapStage), v.Grouping, v.Param
 	for _, stage := range inner.Pipeline[u+1:] {
@@ -256,6 +252,11 @@ func templateUnwrapPlan(plan *templatePipelinePlan, v *logqlpkg.RangeAggregation
 		}
 		plan.post = append(plan.post, f)
 	}
+	var parent *logqlpkg.VectorAggregation
+	if len(plan.aggs) > 0 {
+		parent = plan.aggs[0]
+	}
+	plan.errorHints = unwrapParserHints(v, parent, inner.Pipeline[:u], inner.Pipeline[u+1:], plan.unwrap.Label)
 	return &logqlpkg.LogQuery{Selector: inner.Selector, Pipeline: inner.Pipeline[:u]}
 }
 
