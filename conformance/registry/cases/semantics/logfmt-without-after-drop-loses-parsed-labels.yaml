@@ -20,7 +20,6 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: 'sum without (route) (count_over_time({app="pp"} | logfmt | drop __error__, __error_details__ [5m]))'
     start: 'now-5m'
     end: 'now'
     step: '60'
@@ -28,7 +27,7 @@ request:
     X-Scope-OrgID: "0"
   verify:
     blocked_by: fixture
-    reason: "held by the recorded Loki and VictoriaLogs answers of TestParserProbeDropMatchesRecordedLoki (internal/proxy), over its own lines"
+    reason: "the query is the one named in why, kept out of the plan corpus, which takes no new row that differs from Loki; held by the recorded Loki and VictoriaLogs answers of TestParserProbeDropMatchesRecordedLoki (internal/proxy), over its own lines"
 compare:
   mode: exact
   fields: [data.result]
