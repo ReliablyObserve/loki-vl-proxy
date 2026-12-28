@@ -417,6 +417,9 @@
     "quality/labels-backfill-into-cached-bucket | gap:open",
     "quality/labels-just-pushed-stream-before-window | compare:observed",
     "quality/labels-just-pushed-stream-before-window | gap:open",
+    "quality/line-count-asked-twice-when-busy | compare:exact",
+    "quality/line-count-asked-twice-when-busy | gap:fixed",
+    "quality/line-count-asked-twice-when-busy | query",
     "quality/line-filtered-byte-fold-projection-unverified | compare:observed",
     "quality/line-filtered-byte-fold-projection-unverified | gap:open",
     "quality/line-filtered-byte-fold-projection-unverified | query",
@@ -3106,6 +3109,7 @@
     "internal/proxy/limit_sites_test.go | limits-group-d-resolver",
     "internal/proxy/limit_sites_test.go | operator-configurable-limits",
     "internal/proxy/limit_sites_test.go | semantics/limits-group-d-known-difference",
+    "internal/proxy/line_count_registration_test.go | quality/line-count-asked-twice-when-busy",
     "internal/proxy/line_fields_without_parser_test.go | loki-compatible-profile",
     "internal/proxy/line_fields_without_parser_test.go | loki_api_v1_query_range",
     "internal/proxy/line_fields_without_parser_test.go | profiles/parsed-fields-without-parser",
@@ -5579,12 +5583,12 @@
       "any": 66,
       "api": 134,
       "drilldown": 91,
-      "explore": 431,
+      "explore": 432,
       "grafana-datasource": 5,
       "operator": 32
     },
     "claiming_tests": {
-      "go": 1334,
+      "go": 1335,
       "playwright": 3
     },
     "page_kinds": {
@@ -5609,7 +5613,7 @@
     "shape_covers_distinct": 186,
     "shapes_path_only": 10,
     "unwired_items": 204,
-    "wired_items": 717
+    "wired_items": 718
   },
   "gates": [
     "A/B shape selection",
