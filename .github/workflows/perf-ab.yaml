@@ -52,14 +52,15 @@ jobs:
   perf-plan:
     name: perf-plan
     needs: [scope]
-    if: ${{ !cancelled() && (needs.scope.outputs.evidence == 'true' || contains(format(',{0},', needs.scope.outputs.jobs), ',perf-ab/perf-smoke,')) }}
+    # acceptance run: the plan runs on this tests-only change
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
     env:
       OUT: /tmp/ab-plan
-      BASELINE: ${{ needs.scope.outputs.baseline == 'true' || contains(format(',{0},', needs.scope.outputs.jobs), ',perf-ab/full,') }}
+      BASELINE: "true"  # acceptance run: every shape of every set
     outputs:
       run: ${{ steps.select.outputs.run }}
       base: ${{ steps.select.outputs.base }}
@@ -162,7 +163,8 @@ jobs:
               use="$(docker stats --no-stream --format '{{.MemUsage}}' "$1")" && [ -n "$use" ] && echo "$(date +%s) ${id:0:12} stats ${use%% /*}" && sleep 2
             fi
           }
-          docker run -d --rm --name memory-probe grafana/loki:3.7.10 -config.file=/etc/loki/local-config.yaml > /dev/null
+          probe_image="$(jq -er '.stack.loki | select(.image_repo and .pinned_version) | "\(.image_repo):\(.pinned_version)"' test/e2e-compat/compatibility-matrix.json)" || exit 1
+          docker run -d --rm --name memory-probe "$probe_image" -config.file=/etc/loki/local-config.yaml > /dev/null
           sleep 3
           first="$(reading memory-probe)"
           docker stop memory-probe > /dev/null
@@ -204,7 +206,7 @@ jobs:
   perf-smoke:
     name: perf-smoke
     needs: [scope, perf-plan, perf-smoke-shard]
-    if: ${{ !cancelled() && (needs.scope.outputs.evidence == 'true' || contains(format(',{0},', needs.scope.outputs.jobs), ',perf-ab/perf-smoke,')) }}
+    if: ${{ !cancelled() }}  # acceptance run
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -212,7 +214,7 @@ jobs:
       pull-requests: write
     env:
       OUT: /tmp/ab-smoke
-      BASELINE: ${{ needs.scope.outputs.baseline == 'true' || contains(format(',{0},', needs.scope.outputs.jobs), ',perf-ab/full,') }}
+      BASELINE: "true"  # acceptance run: every shape of every set
       RAN: ${{ needs.perf-plan.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
