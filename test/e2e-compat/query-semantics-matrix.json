@@ -174,7 +174,8 @@
       "expectation": "success",
       "expect_result_type": "streams",
       "compare": "log_entries",
-      "require_non_empty": true
+      "require_non_empty": true,
+      "min_loki_version": "3.7"
     },
     {
       "id": "regexp_negative_boundary",
@@ -194,7 +195,8 @@
       "expectation": "success",
       "expect_result_type": "streams",
       "compare": "log_entries",
-      "require_non_empty": true
+      "require_non_empty": true,
+      "min_loki_version": "3.7"
     },
     {
       "id": "regexp_dot_excludes_newline",
@@ -225,7 +227,8 @@
       "expect_result_type": "streams",
       "compare": "log_entries",
       "require_non_empty": true,
-      "proxy": "cold"
+      "proxy": "cold",
+      "min_loki_version": "3.7"
     },
     {
       "id": "regexp_long_dot_chain_exact",
