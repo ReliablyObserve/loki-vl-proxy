@@ -454,7 +454,13 @@ func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservatio
 			params.Set("limit", strconv.Itoa(maxRows))
 		}
 	}
-	if edge == nil || edge.rows <= o.rowsAllowed || edge.rows > 2*o.rowsAllowed || !edge.newest.After(m.from.Add(-m.window+1)) || edge.newest.After(m.to) {
+	// The count has already enforced the manual row limit. If even two
+	// complete partitions cannot fit, decline verification before fetching
+	// any rows. Only the normal evaluator can supply the answer.
+	if edge != nil && edge.rows > 2*o.rowsAllowed {
+		return nil, nil
+	}
+	if edge == nil || edge.rows <= o.rowsAllowed || !edge.newest.After(m.from.Add(-m.window+1)) || edge.newest.After(m.to) {
 		if counted && !p.breaker.Allow() {
 			return nil, errBreakerOpen
 		}

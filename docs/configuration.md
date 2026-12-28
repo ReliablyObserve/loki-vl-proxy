@@ -903,6 +903,9 @@ without a count, a budget of at least 129 allows the first timestamp
 encountered and all other rows to use separate 64-row caps. This can
 increase transfer even if the proxy falls back. The count check, tenant, row and
 byte limits still apply. A changed count or boundary invalidates the proof.
+If the admission count exceeds 128 rows, verification skips the extra
+page and lets the ordinary evaluator handle the query. A count alone
+never determines which sample wins.
 A larger budget also applies to historical log pages and can increase
 transfer. Separate reads can share the latest group across overlapping
 queries, so compare calls and bytes under your actual concurrency.

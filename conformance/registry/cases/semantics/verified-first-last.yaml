@@ -9,6 +9,8 @@ consumer: explore
 why: |
   TestLogOrderMetricPositionBoundary checks a trusted JSON field across
   the exact heavy-read threshold and its two neighbouring nanoseconds.
+  It also checks that a count of 128 still permits verification and
+  larger counts skip only the redundant verification page.
   TestLogOrderMetricRollingPositions checks interleaved ties entering
   and leaving overlapping windows and changed positions on a fresh read.
   TestLogOrderMetricCoveredRange requires a verified winner for each
