@@ -1,0 +1,19 @@
+# Not a package: it gives uv the overrides of requirements-semgrep.overrides for every compile in this directory.
+# Dependabot recompiles requirements-semgrep.txt without the --override flag, and uv reads this file on its own.
+# Keep the two lists equal (test/ciworkflows, TestSemgrepOverridesReachDependabot).
+[project]
+name = "semgrep-lock"
+version = "0"
+requires-python = ">=3.12"
+
+[tool.uv]
+package = false
+override-dependencies = [
+    "mcp==1.30.0",
+    "opentelemetry-api==1.45.2",
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
+    "opentelemetry-instrumentation-requests==0.66b2",
+    "opentelemetry-instrumentation-threading==0.66b2",
+    "wcmatch==13.0",
+]
