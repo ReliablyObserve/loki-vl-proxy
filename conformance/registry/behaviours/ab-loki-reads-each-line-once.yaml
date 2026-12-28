@@ -1,0 +1,39 @@
+id: ab-loki-reads-each-line-once
+kind: architecture
+title: The A/B harness measures a Loki that holds the seed once, in storage, and proves it from Loki's statistics
+
+loki: |
+  Not a Loki surface: the proxy's own A/B harness. A Loki that holds a line in memory and in storage reads both copies and
+  drops one. Its answer is right and its time is not. A new process replays its write-ahead log into memory.
+
+victorialogs: |
+  Not a VictoriaLogs surface. No query changes.
+
+proxy: |
+  The A/B Loki runs without a write-ahead log. After the seed, bench/ab waits until Loki holds no chunk in memory and has
+  no flush queued, and starts a new process; every profile runs on a new process. Before each profile the Go command
+  test/registry/cmd/lokireads asks for the seed's count and stops the run when Loki's statistics show a duplicate or
+  another number of lines than the count. A line of the weekly history names its reference (loki_reference), and the
+  alerts compare lines of one reference only.
+
+implementation:
+  - test/registry/lokireads/lokireads.go
+  - test/registry/cmd/lokireads/main.go
+  - bench/ab/docker-compose.ab.yml
+  - bench/ab/stack.py
+  - bench/ab/pr_smoke.py
+  - bench/ab/daily.py
+  - bench/ab/history.py
+
+decisions:
+  - id: ab-loki-without-write-ahead-log
+    chosen: 'no write-ahead log, and a new Loki process after the seed for every profile'
+    over: ['the process the seed wrote to', 'a new process with the write-ahead log', 'deleting the log between the processes']
+    why: |
+      The seed's process keeps the memory of the seed and part of its chunks, a state one backfill makes and no deployed
+      Loki is in. A new process with the log holds the whole seed in memory beside the copy in storage. The log protects
+      nothing here: a Loki that dies ends the run. The rows a deployed Loki has not flushed yet are not measured.
+    evidence: 'statistics of real Loki answers: 15,867 duplicates in 1,101,181 lines on the seed''s process, 0 on a new process without the log'
+    code: [test/registry/lokireads/lokireads.go, bench/ab/stack.py]
+    tests: [TestReadsRealLokiCounts, TestHarnessMeasuresANewLokiThatReadsEachLineOnce, TestLokiOverlaysAreTheBaseCommandAndTheirOwnFlags]
+    quality: 'A Loki that reads a line twice stops the run; it is never the reference of a published ratio.'
