@@ -15,7 +15,7 @@ import (
 
 // joinPerStep is the join written per evaluation, as LogQL describes it: every key and label set is built anew at every
 // step, and nothing is carried between steps. binaryJoin must answer as it does.
-func joinPerStep(left, right []byte, op string, vm *physical.Matching, returnBool bool) (string, error) {
+func joinPerStep(left, right []byte, op, resultType string, vm *physical.Matching, returnBool bool) (string, error) {
 	type sample struct {
 		labels map[string]string
 		value  float64
@@ -26,13 +26,18 @@ func joinPerStep(left, right []byte, op string, vm *physical.Matching, returnBoo
 				Result []struct {
 					Metric map[string]string `json:"metric"`
 					Values [][]any           `json:"values"`
+					Value  []any             `json:"value"`
 				} `json:"result"`
 			} `json:"data"`
 		}
 		_ = json.Unmarshal(body, &answer)
 		out := map[float64][]sample{}
 		for _, s := range answer.Data.Result {
-			for _, p := range s.Values {
+			points := s.Values
+			if resultType == "vector" {
+				points = [][]any{s.Value}
+			}
+			for _, p := range points {
 				out[p[0].(float64)] = append(out[p[0].(float64)], sample{s.Metric, parsePointValue(p[1])})
 			}
 		}
@@ -138,7 +143,7 @@ func joinPerStep(left, right []byte, op string, vm *physical.Matching, returnBoo
 			}
 		}
 	}
-	body, err := encodeBinarySeriesContext(binaryEvaluationContext(context.Background()), answer, "matrix", 64<<20)
+	body, err := encodeBinarySeriesContext(binaryEvaluationContext(context.Background()), answer, resultType, 64<<20)
 	return string(body), err
 }
 
@@ -149,10 +154,11 @@ func joinPerStep(left, right []byte, op string, vm *physical.Matching, returnBoo
 // conformance: quality/offset-pair-side-cache
 func TestBinaryJoinAnswersAsPerStep(t *testing.T) {
 	rng := rand.New(rand.NewSource(2177))
-	operand := func() []byte {
+	operand := func(resultType string) []byte {
 		type series struct {
 			Metric map[string]string `json:"metric"`
-			Values [][]any           `json:"values"`
+			Values [][]any           `json:"values,omitempty"`
+			Value  []any             `json:"value,omitempty"`
 		}
 		var out []series
 		seen := map[string]bool{}
@@ -168,14 +174,17 @@ func TestBinaryJoinAnswersAsPerStep(t *testing.T) {
 			}
 			seen[binaryLabelKey(m)] = true
 			s := series{Metric: m}
+			if resultType == "vector" {
+				s.Value = []any{1700000000, fmt.Sprint(rng.Intn(3))}
+			}
 			for step := range 8 {
-				if rng.Intn(4) > 0 {
+				if resultType == "matrix" && rng.Intn(4) > 0 {
 					s.Values = append(s.Values, []any{1700000000 + 60*step, fmt.Sprint(rng.Intn(3))})
 				}
 			}
 			out = append(out, s)
 		}
-		body, _ := json.Marshal(map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": out}})
+		body, _ := json.Marshal(map[string]any{"status": "success", "data": map[string]any{"resultType": resultType, "result": out}})
 		return body
 	}
 	matchings := []*physical.Matching{
@@ -190,13 +199,14 @@ func TestBinaryJoinAnswersAsPerStep(t *testing.T) {
 	ops := []string{"+", "-", "*", "/", "%", "^", "==", "!=", ">", "<", ">=", "<=", "and", "or", "unless"}
 	outcomes := map[string]int{}
 	for i := range 20000 {
-		left, right, vm, op := operand(), operand(), matchings[rng.Intn(len(matchings))], ops[rng.Intn(len(ops))]
+		resultType := []string{"matrix", "matrix", "vector"}[i%3]
+		left, right, vm, op := operand(resultType), operand(resultType), matchings[rng.Intn(len(matchings))], ops[rng.Intn(len(ops))]
 		if vm != nil && vm.GroupSide != "" && (op == "and" || op == "or" || op == "unless") {
 			continue // not LogQL
 		}
 		returnBool := rng.Intn(2) == 0 && strings.ContainsAny(op, "=<>")
-		want, wantErr := joinPerStep(left, right, op, vm, returnBool)
-		got, gotErr := matchBinaryMetricResults(left, right, op, "matrix", vm, returnBool)
+		want, wantErr := joinPerStep(left, right, op, resultType, vm, returnBool)
+		got, gotErr := matchBinaryMetricResults(left, right, op, resultType, vm, returnBool)
 		if fmt.Sprint(gotErr) != fmt.Sprint(wantErr) || (wantErr == nil && string(got) != want) {
 			t.Fatalf("case %d: %s %+v bool=%v\nleft  %s\nright %s\ngot  %s %v\nwant %s %v", i, op, vm, returnBool, left, right, got, gotErr, want, wantErr)
 		}
