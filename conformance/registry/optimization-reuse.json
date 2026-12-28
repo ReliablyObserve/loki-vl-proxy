@@ -347,6 +347,24 @@
     ]
   },
   {
+    "mechanism": "binary-operand-decode-once",
+    "package": "internal/proxy",
+    "helper": "decodeBinaryOperand",
+    "uses": [
+      {
+        "family": "join of two evaluated operands, label matching once per series",
+        "callers": [
+          "binary_matching.go#binarySamplesByTime",
+          "binary_matching.go#matchBinaryMetricResultsContext",
+          "vector_matching.go#validateVectorMatchCardinalityContext"
+        ],
+        "case": "quality/offset-pair-side-cache",
+        "test": "TestBinaryJoinMatchesLabelsOncePerSeries"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "stream-label-membership",
     "package": "internal/proxy",
     "helper": "streamLabelValuesByProof",
