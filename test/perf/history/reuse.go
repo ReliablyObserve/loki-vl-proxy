@@ -15,6 +15,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/judge"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/pyjson"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/rootio"
 )
 
 // ReuseName is the file of the cache reuse per day: one line with every measured row.
@@ -229,7 +230,7 @@ func (c ReuseCounts) lost(old ReuseCounts) []string {
 // reuseBefore is the rows of the newest line before a date; none when there is no such line.
 func reuseBefore(dir, date string) (map[string]ReuseCounts, error) {
 	path := filepath.Join(filepath.Clean(dir), ReuseName)
-	data, err := os.ReadFile(path) // #nosec G304 -- the history directory the caller names
+	data, err := rootio.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/judge"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/pyjson"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/rootio"
 )
 
 func exists(path string) (bool, error) {
@@ -21,7 +22,7 @@ func exists(path string) (bool, error) {
 }
 
 func writeReport(path string, data []byte) error {
-	return os.WriteFile(path, data, 0o644) // #nosec G306 -- a report committed to the repository
+	return rootio.WriteFile(path, data, 0o644)
 }
 
 // Outputs names the files the alerts are written to, "" for none: as JSON, as markdown, and shortened for the body of a
@@ -31,7 +32,7 @@ type Outputs struct{ JSON, Markdown, Body string }
 // Write updates the ratchet and the list of rows above 2× Loki in the history directory, and writes the alerts. A
 // ratchet or a list that could not be read is left as it is.
 func (a *Alerts) Write(dir string, out Outputs) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- a directory of the repository
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	if a.RatchetProblem == "" {

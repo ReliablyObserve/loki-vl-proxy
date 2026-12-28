@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/pyjson"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/rootio"
 )
 
 // ListName is the file of the rows above 2× Loki, in the history directory.
@@ -140,7 +141,7 @@ func WriteList(path string, rows []Item) error {
 	}
 	rule := fmt.Sprintf("proxy time > %g x Loki time and more than %.0f ms slower; both answer 200; "+
 		"on cold, Loki's results cache did not answer", Ratio, MinGap*1000)
-	return os.WriteFile(path, pyjson.File(map[string]any{"about": about, "profiles": profileNotes, "rule": rule, "rows": list}), 0o644) // #nosec G306 -- a report committed to the repository
+	return rootio.WriteFile(path, pyjson.File(map[string]any{"about": about, "profiles": profileNotes, "rule": rule, "rows": list}), 0o644)
 }
 
 // CountLine says how many rows are listed, per mode and per profile.

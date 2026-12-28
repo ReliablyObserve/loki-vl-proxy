@@ -24,6 +24,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/history"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/judge"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/rootio"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -87,7 +88,7 @@ func command(args []string, stdout, stderr io.Writer) error {
 		if *out == "" {
 			*out = filepath.Join("bench/ab/history", "trend.md")
 		}
-		if err := os.WriteFile(*out, []byte(h.Trend()), 0o644); err != nil { // #nosec G306 -- a report committed to the repository
+		if err := rootio.WriteFile(*out, []byte(h.Trend()), 0o644); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintln(stdout, "wrote", *out)
@@ -133,7 +134,7 @@ func command(args []string, stdout, stderr io.Writer) error {
 
 func appendAll(dir, commit string, summaries []string, stdout io.Writer) error {
 	for _, path := range summaries {
-		data, err := os.ReadFile(path) // #nosec G304 -- the file the caller names
+		data, err := rootio.ReadFile(path)
 		if err != nil {
 			return err
 		}
@@ -155,7 +156,7 @@ func appendAll(dir, commit string, summaries []string, stdout io.Writer) error {
 func judgeReuse(dir string, paths []string, stdout io.Writer) error {
 	summaries := make([][]byte, len(paths))
 	for i, path := range paths {
-		data, err := os.ReadFile(path) // #nosec G304 -- the file the caller names
+		data, err := rootio.ReadFile(path)
 		if err != nil {
 			return err
 		}

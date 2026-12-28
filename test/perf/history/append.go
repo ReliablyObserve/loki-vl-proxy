@@ -10,6 +10,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/judge"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/pyjson"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/rootio"
 )
 
 // Columns is the columns of a line written today.
@@ -181,7 +182,7 @@ func Append(dir string, summary []byte, commit string) (path string, added bool,
 	if err != nil {
 		return "", false, err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- a directory of the repository
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", false, err
 	}
 	path = filepath.Join(dir, FileName(line.Set, line.Profile))
@@ -194,13 +195,6 @@ func Append(dir string, summary []byte, commit string) (path string, added bool,
 			return path, false, nil
 		}
 	}
-	f, err := os.OpenFile(filepath.Clean(path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) // #nosec G302 -- a file committed to the repository
-	if err != nil {
-		return path, false, err
-	}
-	_, err = f.Write(append(text, '\n'))
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
+	err = rootio.AppendFile(path, append(text, '\n'), 0o644)
 	return path, err == nil, err
 }
