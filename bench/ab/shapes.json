@@ -272,6 +272,23 @@
       "semantics/logfmt-duplicate-key-first-wins",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "LI7 sum without, bare logfmt, a series per line",
+     "bounded_compare": {"top_n": 100, "order": "value-desc-labels-asc"},
+     "query": "sum without (pod) (bytes_rate({app=\"payment-service\"} | logfmt [5m]))",
+     "covers": [
+      "semantics/logfmt-identity-without-busy-service",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LI8 sum without, bare logfmt, lines with no key",
+     "query": "sum without (pod) (rate({app=\"auth-service\"} | logfmt [5m]))",
+     "covers": [
+      "semantics/logfmt-identity-without-busy-service",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },

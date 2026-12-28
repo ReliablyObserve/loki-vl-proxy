@@ -1,0 +1,113 @@
+id: quality/series-identity-json-fields-unproven
+pending: true
+title: Metric series over json fields, Loki keeps labels and series the proxy answer lacks (open)
+proves:
+  - metric-series-identity
+consumer: explore
+evidence: needs recording
+why: |
+  The full differential run on 2026-11-21 (source ref 4a63b99e) recorded these 51 series clusters over 104 encoded
+  requests whose metric operand reads a `json` stage; outer operations: label_replace, max_over_time, min_over_time,
+  sort, sort_desc, stddev, sum_over_time. Both backends returned 200 and every retained facet is labels or series:
+  Loki has labels absent from the proxy answer and more series. None has a proxy-only label or the 10000-series
+  plateau. The requests, bounds, statuses and facets are in conformance/registry/generated/parity-discovery.json
+  (recorded at 2026-11-21T14:20:35Z over [1795265520, 1795269120]); full response bodies were not retained, so the
+  observations do not prove point equality.
+
+  The observations resemble the bare JSON identity policy (parsed-identity/dynamic-key-parsers), which stays defined
+  by its own case; this case grants no policy, owner-kept status or waiver. Its open gap is that the complete answer
+  is not proven to be Loki's: a missing series, changed point, wrong bound or hidden limit is not excused by
+  counting fewer labels. Verification uses identical source rows: record source-count controls, every retained label
+  and timestamp/value, duplicate multiplicity, lookback boundaries, step alignment, empty/error outcomes, warnings
+  and effective caps, plain and categorize-labels, range and instant. This request is a row of the plan corpus: its
+  recorded Loki and VictoriaLogs answers over the synthetic fixture are equal under
+  TestPlanMatchesLokiOnMetricQueries, which shows the shape answers alike on the rows the fixture builds, not on the
+  rows these clusters were observed over.
+
+  These clusters were owned by quality/series-identity-projection-unverified until it was split by the parser stage
+  the metric operand reads (json, logfmt, none), the mechanism that names the labels Loki keeps.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sort(bytes_rate({service_name="api-gateway"} | json [5m]))'
+    start: '1795265520'
+    end: '1795269120'
+    step: '60'
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: observed
+  fields:
+    - status
+    - series
+    - labels
+    - values
+    - timestamps
+    - warnings
+    - limits
+  expect: |
+    Loki's labels, series and points for each scoped request, from identical source rows; every retained identity and
+    point, error, warning and effective limit is checked, not label or series counts alone.
+gap:
+  status: open
+  impact: explore-visible
+  effort: L
+  area: series identity of metric queries over a `json` stage; metric differential fixtures
+  loki: full source labels and metric points are the reference
+  proxy: 51 historical series clusters with fewer labels and series than Loki, not yet proven or reassigned
+  planned_test: TestPlanMatchesLokiOnMetricQueries (internal/querycorpus, recorded Loki and VictoriaLogs answers) with a
+    fixture holding the observed label sets; replay every scoped request
+  clusters:
+    - 0103c797
+    - 0c9bc09c
+    - 0d34ec71
+    - 13d6640f
+    - 1e65cf9a
+    - 26df8a93
+    - 377c2a49
+    - 38a4a77a
+    - 3979772e
+    - 417d160d
+    - 41ad8a40
+    - 460b9f67
+    - 4a288296
+    - 530a7df0
+    - 5b117706
+    - 5d21e1f3
+    - 60a01518
+    - 620a28d3
+    - 629133da
+    - 62fa7f88
+    - 64e7fc63
+    - 736291bc
+    - 7911fd59
+    - 7a755bd8
+    - 7bbac250
+    - 821541eb
+    - 831514c4
+    - 855b5883
+    - 87b56b20
+    - 8a8bd0fc
+    - 9ba89657
+    - 9e36afe9
+    - a0e3d8d1
+    - a1b490eb
+    - a42c7533
+    - a52bdb13
+    - a8bdeaa3
+    - b18d0d4f
+    - b3b28c70
+    - bbbfd2c5
+    - c7091162
+    - d1d02955
+    - d570bc29
+    - dcd90ee7
+    - dfdb5cfc
+    - e14a50b5
+    - e460776c
+    - e61822cb
+    - e85848c1
+    - fa52605f
+    - fca718b0

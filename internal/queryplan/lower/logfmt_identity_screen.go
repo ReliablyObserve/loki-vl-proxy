@@ -108,6 +108,14 @@ const (
 	logfmtKeepEmptyPlainLine = `^[\x00- ]*(?:[!#-<>-~]+=(?:[!#-<>-~]+|"[\x00-!#-\[\]-\x7f]+")(?:[\x00- ]+|$))*$`
 )
 
+// LogfmtKeyWitness is the filter of the lines a bare `| logfmt` may name a label from. The reader writes a label only
+// for a key followed by `=` and a value that is not empty: a key written alone, or with an empty value, adds none. A
+// window without a line holding `=` is one whose parser adds no label to any series, so its series are the stream's
+// and the stored fields' alone.
+func LogfmtKeyWitness() logsql.FilterExpr {
+	return logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: "="}
+}
+
 // LogfmtFlagCandidateAlias names the candidate bound's answer and the time of a listed candidate line.
 const LogfmtFlagCandidateAlias = "n"
 
