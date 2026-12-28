@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from order_archive import canonical
-from order_proof import restore, seal
+from order_proof import restore, restore_partial, seal
 
 
 class OrderProofTests(unittest.TestCase):
@@ -81,6 +81,33 @@ class OrderProofTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.replay()
         self.assertFalse(self.output.exists())
+
+    def test_partial_sender_recovery(self):
+        partial = self.archive.with_name("partial")
+        evidence = dict(publication="p", field="seq", groups=[self.groups[1]])
+        ordered = sorted(self.groups, key=lambda g: canonical([g["tenant"], g["timestamp"], g["stream"]]))
+        expected = b"".join(canonical(g)+b"\n" for g in ordered)
+        pin = hashlib.sha256(expected).hexdigest()
+        self.export.write_bytes(b"".join(canonical(g | {"entries": g["entries"][::-1]})+b"\n"
+                                         for g in self.groups))
+        def recover(doc, digest=pin):
+            partial.write_bytes(canonical(doc))
+            return restore_partial(self.export, digest, "p", partial, self.output)
+
+        group = self.groups[1]
+        for override in ({"publication": "q"}, {"field": "ms"}, {"groups": []},
+                         {"groups": [group, group]}, {"groups": [group, self.groups[0]]},
+                         {"groups": [group | {"entries": group["entries"][::-1]}]},
+                         {"groups": [group | {"entries": group["entries"][:-1]}]},
+                         {"groups": [group | {"tenant": "b"}]}):
+            with self.subTest(keys=list(override)), self.assertRaises(ValueError):
+                recover(evidence | override)
+            self.assertFalse(self.output.exists())
+        with self.assertRaises(ValueError):
+            recover(evidence, "0"*64)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(recover(evidence), pin)
+        self.assertEqual(self.output.read_bytes(), expected)
 
     def test_conflicting_sequence(self):
         self.groups[0]["entries"].reverse()

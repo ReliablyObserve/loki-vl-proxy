@@ -521,3 +521,57 @@ func BenchmarkLogOrderMetricFields(b *testing.B) {
 		}
 	})
 }
+
+// conformance: log-order-observation, semantics/verified-log-order
+func TestLogOrderArchiveRestart(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "archive")
+	disk := filepath.Join(dir, "index")
+	raw := []byte(`{"tenant":"one","timestamp":"1","stream":{"app":"api"},"entries":[{"line":"a","metadata":{"k":"v"}},{"line":"b","metadata":{"k":"v"}}]}`)
+	write := func(data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(raw)
+	store, closeDisk := openTestIndexCacheClosable(t, disk)
+	cfg := Config{BackendURL: "http://localhost:9428", LogOrderHistory: true, IndexStore: store,
+		LogOrderArchive: path, LogOrderArchiveSHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}
+	p := newGuardTestProxy(t, cfg)
+	check := func(tenant, first string, want bool) {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/?direction=forward", nil)
+		r.Header.Set("X-Scope-OrgID", tenant)
+		o := &logOrderObservation{index: p.logOrder, stream: "stored", stamp: "1", count: 2, limit: 3, keyBytes: 512, raw: [][32]byte{{1}, {2}}}
+		row := func(line string) any {
+			return buildStreamValue("1", line, map[string]string{"k": "v"}, nil, true, true)
+		}
+		streams := []map[string]any{{"stream": map[string]string{"app": "api"}, "values": []any{row(first), row("a")}}}
+		if ok := o.evidencePage(p, withOrgID(r), streams, 1); ok != want || ok && streams[0]["values"].([]any)[0].([]any)[1] != "a" {
+			t.Fatalf("tenant=%s row=%s accepted=%v", tenant, first, ok)
+		}
+	}
+	check("one", "b", true)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	check("one", "b", true)
+	closeDisk()
+	cfg.IndexStore = openTestIndexCache(t, disk)
+	if _, err := loadOrderEvidence(cfg); err == nil {
+		t.Fatal("missing archive accepted")
+	}
+	write(append(raw, '\n'))
+	if _, err := loadOrderEvidence(cfg); err == nil {
+		t.Fatal("changed publication accepted")
+	}
+	write(raw)
+	p = newGuardTestProxy(t, cfg)
+	check("one", "b", true)
+	check("two", "b", false)
+	check("one", "replaced", false)
+	if p.logOrder.proofHit.Load() != 1 {
+		t.Fatal("expected only the restored group to reuse the disk index")
+	}
+}

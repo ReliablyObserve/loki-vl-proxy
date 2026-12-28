@@ -12,6 +12,7 @@ why: |
   with identical file prefixes, a restart and a third generation in conformance CI.
   OrderProofTests in scripts/compat/test_order_proof.py checks exact archive
   reconstruction and rejects swapped publications and changed rows before use.
+  Partial recovery checks the complete archive digest and current group membership.
   At one nanosecond a limit can select different messages even when the
   complete row sets agree. A peer can carry a position hint only while
   the current rows and independent writer evidence still confirm it.
@@ -51,6 +52,6 @@ gap:
   area: internal/proxy/log_order_evidence.go
   loki: The published order affects the result.
   proxy: A missing source position cannot be recovered from equal timestamps.
-  planned_test: TestLogOrderVerifiedIndex, TestLogOrderVerifiedPeer and TestLogOrderVerifiedPageRanks (internal/proxy)
+  planned_test: TestLogOrderArchiveRestart, TestLogOrderVerifiedIndex, TestLogOrderVerifiedPeer and TestLogOrderVerifiedPageRanks (internal/proxy)
   note: The index validates hints against a complete current read. It never certifies a missing publication history.
   clusters: []

@@ -427,6 +427,52 @@ publication ID. It contains no message text but reveals information about
 group sizes and ordering. Protect it like the archive. The export and proof
 are each bounded to 64 MiB. The tool materializes the groups in memory.
 
+### Recover from partial sender history
+
+Use this offline mode only if a trusted publication record already contains
+the SHA-256 of the **complete** canonical archive. That archive must have
+been written in ascending byte order of the canonical JSON keys
+`[tenant,timestamp,stream]` (timestamp is a string). If the original used
+another group order, use a compact proof retaining that order instead.
+
+Prepare a complete normalized export as in step 2. Supply a separate JSON
+document containing the publication ID, the trusted top-level JSON field
+name, and the complete original sender groups for every tie where that
+field is missing, invalid or duplicated. For example:
+
+```json
+{
+  "publication": "team-a-20261201-01",
+  "field": "seq",
+  "groups": [{
+    "tenant": "team-a",
+    "timestamp": "1796126400000000001",
+    "stream": {"app": "demo"},
+    "entries": [
+      {"line": "first", "metadata": {"key": "fixed"}},
+      {"line": "second", "metadata": {"key": "fixed"}}
+    ]
+  }]
+}
+```
+
+```sh
+python3 scripts/compat/order_proof.py unordered.jsonl restored.jsonl \
+  --publication team-a-20261201-01 --sha256 "$ARCHIVE_SHA" \
+  --restore-partial retained.json
+```
+
+The builder compares retained groups with the current entries including
+metadata. It orders other ties by unique unsigned writer positions and
+checks the entire result against the independent archive digest before
+publication. Missing, changed or unnecessary groups fail recovery. Each
+input is limited to 64 MiB. Keep retained messages private.
+
+A running proxy keeps verified fingerprints in memory. A restart requires
+the pinned archive again. The disk and peer indexes can accelerate checks
+but cannot replace the archive. If both writer order and the original
+evidence have been lost, do not manufacture a digest from a VL replay.
+
 ## Deploy and verify
 
 Mount the same read-only archive on each replica and supply its expected

@@ -9,10 +9,16 @@ import re
 from order_archive import MAX_BYTES, canonical, decode, publish, require
 
 
-def read_pinned(path, pin):
+def read_bounded(path):
     with path.open("rb") as f:
         data = f.read(MAX_BYTES + 1)
-    require(0 < len(data) <= MAX_BYTES and hashlib.sha256(data).hexdigest() == pin, "wrong publication")
+    require(0 < len(data) <= MAX_BYTES, "invalid export size")
+    return data
+
+
+def read_pinned(path, pin):
+    data = read_bounded(path)
+    require(hashlib.sha256(data).hexdigest() == pin, "wrong publication")
     return data
 
 
@@ -76,13 +82,45 @@ def reorder(items, order):
     return [items[i] for i in order]
 
 
+def by_position(entries, ranks):
+    require(ranks is not None, "missing writer sequence")
+    return [entry for _, entry in sorted(zip(ranks, entries))]
+
+
+def restore_partial(source, pin, publication, partial_path, output):
+    """Combine complete ambiguous ties with ranked groups, checking the full archive pin."""
+    require(re.fullmatch("[0-9a-f]{64}", pin), "bad archive pin")
+    proof = decode(read_bounded(partial_path))
+    require(publication and publication == proof["publication"], "wrong scope")
+    field = proof["field"]
+    require(type(field) is str and field and type(proof["groups"]) is list, "bad partial proof")
+    retained = dict(groups(canonical(g) for g in proof["groups"]))
+    del proof
+    batch = dict(groups(io.BytesIO(read_bounded(source))))
+
+    def ordered():
+        for key in sorted(batch):
+            group = batch[key]
+            entries = group["entries"]
+            if len(entries) > 1:
+                ranks = positions(entries, field)
+                if ranks is None:
+                    require(key in retained, "missing sender group")
+                    saved = retained.pop(key)["entries"]
+                    require(sorted(map(canonical, saved)) == sorted(map(canonical, entries)), "changed group")
+                    group["entries"] = saved
+                else:
+                    group["entries"] = by_position(entries, ranks)
+            yield canonical(group) + b"\n"
+        require(not retained, "unexpected sender group")
+
+    return publish(output, ordered(), expected=pin)
+
+
 def restore(source, pin, publication, proof_path, output):
     proof = decode(read_pinned(proof_path, pin))
     require(proof["version"] == 1 and publication and publication == proof["publication"], "wrong scope")
-    with source.open("rb") as f:
-        data = f.read(MAX_BYTES + 1)
-    require(0 < len(data) <= MAX_BYTES, "invalid export size")
-    batch = dict(groups(io.BytesIO(data)))
+    batch = dict(groups(io.BytesIO(read_bounded(source))))
     keys = reorder(sorted(batch), proof["groups"])
     orders = proof["orders"]
 
@@ -94,8 +132,7 @@ def restore(source, pin, publication, proof_path, output):
                 group["entries"] = reorder(sorted(entries, key=canonical), orders.pop(str(i)))
             elif len(entries) > 1:
                 ranks = positions(entries, proof["field"])
-                require(ranks is not None, "missing writer sequence")
-                group["entries"] = [entry for _, entry in sorted(zip(ranks, entries))]
+                group["entries"] = by_position(entries, ranks)
             yield canonical(group) + b"\n"
         require(not orders, "unexpected tie")
 
@@ -108,13 +145,16 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--publication", required=True)
-    parser.add_argument("--sha256", required=True, help="trusted archive pin to seal, trusted proof pin to restore")
+    parser.add_argument("--sha256", required=True, help="trusted archive digest, or proof digest for --restore-proof")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--seal-field")
     mode.add_argument("--restore-proof", type=Path)
+    mode.add_argument("--restore-partial", type=Path, help="retained sender groups for a sorted publication")
     args = parser.parse_args()
     try:
-        if args.restore_proof is None:
+        if args.restore_partial is not None:
+            print(restore_partial(args.source, args.sha256, args.publication, args.restore_partial, args.output))
+        elif args.restore_proof is None:
             print(seal(args.source, args.sha256, args.publication, args.seal_field, args.output))
         else:
             print(restore(args.source, args.sha256, args.publication, args.restore_proof, args.output))
