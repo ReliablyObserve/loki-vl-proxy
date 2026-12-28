@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
+  without `sort` around it) works out each series' matching labels once per request, not once per step, and reads the
+  samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
+  proxy's CPU there. The join of two 50-series, 360-step operands takes 7 ms against 50 ms, with 8,400 allocations
+  against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
 - A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
   last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
   Instant queries still rank by value.

@@ -252,3 +252,28 @@ func BenchmarkBinaryJoinSeries(b *testing.B) {
 		})
 	}
 }
+
+// The labels of a series are matched once per request, not once per step: a join of 50 series over 360 steps stays far
+// below one allocation per sample pair (it made 945,000 when every step matched its samples' labels again), and twice
+// the steps add no matching.
+//
+// conformance: quality/offset-pair-side-cache, loki_api_v1_query_range
+func TestBinaryJoinMatchesLabelsOncePerSeries(t *testing.T) {
+	join := func(steps int) float64 {
+		body := limitBenchOperand(50, steps)
+		return testing.AllocsPerRun(3, func() {
+			ctx := binaryEvaluationContext(withExecutionLimits(context.Background(), defaultExecutionLimits()))
+			if _, err := matchBinaryMetricResultsContext(ctx, body, body, "/", "matrix", nil, false); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	one, two := join(360), join(720)
+	t.Logf("allocations: %.0f over 360 steps, %.0f over 720", one, two)
+	if one > 18000 { // 18,000 sample pairs
+		t.Errorf("a join of 50 series over 360 steps made %.0f allocations, want fewer than one per sample pair", one)
+	}
+	if two > one*2.2 {
+		t.Errorf("twice the steps made %.0f allocations against %.0f: the join matches labels per step", two, one)
+	}
+}

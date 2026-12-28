@@ -3559,7 +3559,8 @@
    "description": "A ranking over a binary operation with an offset on some sides only, and a binary operation whose sides carry different offsets (PR for semantics/sort-offset-ratio-evaluation-failure and semantics/offset-different-per-range-vector): the base answers the proxy's 500, the PR reads each side at its own offset as its own VictoriaLogs stats query, as Loki does. O1 is the visual page's shape. Run with the control set.",
    "ranges": [
     "1h",
-    "6h"
+    "6h",
+    "24h"
    ],
    "shapes": [
     {
