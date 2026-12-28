@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- An offline proof can rebuild a sealed log order archive from a reordered export of the same publication.
 - Share a concurrent read of the same newest timestamp across compatible first and last query windows.
 - Reuse temporary labels when projecting grouped first and last samples.
 - Verify first and last samples across two bounded timestamp partitions and check sealed archive groups independently for instant queries.

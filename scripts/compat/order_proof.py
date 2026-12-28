@@ -1,0 +1,122 @@
+"""Keep a compact order proof for a canonical, independently sealed sender archive."""
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+
+from order_archive import MAX_BYTES, canonical, decode, publish, require
+
+
+def read_pinned(path, pin):
+    with path.open("rb") as f:
+        data = f.read(MAX_BYTES + 1)
+    require(0 < len(data) <= MAX_BYTES and hashlib.sha256(data).hexdigest() == pin, "wrong publication")
+    return data
+
+
+def groups(lines, sealed=False):
+    seen = set()
+    for raw in lines:
+        require(len(raw) < 65536, "oversized group")
+        group = decode(raw)
+        if sealed:
+            require(raw == canonical(group) + b"\n", "use the canonical archive builder")
+        entries = group["entries"]
+        require(type(entries) is list and 0 < len(entries) <= 64, "invalid tie")
+        require(len(set(map(canonical, entries))) == len(entries), "duplicate entry")
+        key = canonical([group["tenant"], group["timestamp"], group["stream"]])
+        require(key not in seen, "duplicate group")
+        seen.add(key)
+        yield key, group
+
+
+def positions(entries, field):
+    keys = []
+    for entry in entries:
+        try:
+            value = decode(entry["line"].encode()).get(field)
+        except (ValueError, AttributeError, RecursionError):
+            return None
+        if type(value) not in (str, int) or not re.fullmatch("[0-9]{1,20}", str(value)) or int(value) >= 2**64:
+            return None
+        keys.append(int(value))
+    return keys if len(set(keys)) == len(keys) else None
+
+
+def permutation(items, key):
+    # Store only indices into the canonical ordering, never labels or messages.
+    rank = {key(v): i for i, v in enumerate(sorted(items, key=key))}
+    return [rank[key(v)] for v in items]
+
+
+def seal(source, pin, publication, field, output):
+    data = read_pinned(source, pin)
+    require(publication and field and data.endswith(b"\n"), "missing proof scope")
+    keys, orders = [], {}
+    for key, group in groups(io.BytesIO(data), sealed=True):
+        keys.append(key)
+        entries = group["entries"]
+        if len(entries) == 1:
+            continue
+        ranks = positions(entries, field)
+        if ranks is None:
+            orders[str(len(keys) - 1)] = permutation(entries, canonical)
+        else:
+            require(ranks == sorted(ranks), "writer sequence contradicts sender order")
+    proof = dict(version=1, publication=publication, field=field, archive=pin,
+                 groups=permutation(keys, lambda k: k), orders=orders)
+    return publish(output, [canonical(proof) + b"\n"])
+
+
+def reorder(items, order):
+    require(type(order) is list and len(order) == len(items) and all(type(i) is int for i in order)
+            and sorted(order) == list(range(len(items))), "invalid permutation")
+    return [items[i] for i in order]
+
+
+def restore(source, pin, publication, proof_path, output):
+    proof = decode(read_pinned(proof_path, pin))
+    require(proof["version"] == 1 and publication and publication == proof["publication"], "wrong scope")
+    with source.open("rb") as f:
+        data = f.read(MAX_BYTES + 1)
+    require(0 < len(data) <= MAX_BYTES, "invalid export size")
+    batch = dict(groups(io.BytesIO(data)))
+    keys = reorder(sorted(batch), proof["groups"])
+    orders = proof["orders"]
+
+    def ordered():
+        for i, key in enumerate(keys):
+            group = batch[key]
+            entries = group["entries"]
+            if str(i) in orders:
+                group["entries"] = reorder(sorted(entries, key=canonical), orders.pop(str(i)))
+            elif len(entries) > 1:
+                ranks = positions(entries, proof["field"])
+                require(ranks is not None, "missing writer sequence")
+                group["entries"] = [entry for _, entry in sorted(zip(ranks, entries))]
+            yield canonical(group) + b"\n"
+        require(not orders, "unexpected tie")
+
+    require(re.fullmatch("[0-9a-f]{64}", proof["archive"]), "bad archive pin")
+    return publish(output, ordered(), expected=proof["archive"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--publication", required=True)
+    parser.add_argument("--sha256", required=True, help="trusted archive pin to seal, trusted proof pin to restore")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--seal-field")
+    mode.add_argument("--restore-proof", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.restore_proof is None:
+            print(seal(args.source, args.sha256, args.publication, args.seal_field, args.output))
+        else:
+            print(restore(args.source, args.sha256, args.publication, args.restore_proof, args.output))
+    except (ValueError, KeyError, TypeError, OSError, AttributeError, RecursionError) as exc:
+        parser.exit(1, f"proof rejected ({type(exc).__name__})\n")

@@ -128,17 +128,32 @@ def build(manifest, output):
             total += len(json.dumps([entry, stream]))
             require(total <= MAX_BYTES, "split publication into smaller exports")
     require(groups, "empty publication")
+
+    def chunks():
+        for (stamp, labels), entries in groups.items():
+            group = dict(tenant=spec["tenant"], timestamp=stamp, stream=dict(labels), entries=entries)
+            raw = canonical(group) + b"\n"
+            require(len(raw) < 65536, "archive exceeds proxy bounds")
+            yield raw
+
+    return publish(output, chunks())
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+
+
+def publish(output, chunks, expected=None):
     digest = hashlib.sha256()
     size = 0
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as f:
         try:
-            for (stamp, labels), entries in groups.items():
-                group = dict(tenant=spec["tenant"], timestamp=stamp, stream=dict(labels), entries=entries)
-                raw = json.dumps(group, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
+            for raw in chunks:
                 size += len(raw)
-                require(len(raw) < 65536 and size <= MAX_BYTES, "archive exceeds proxy bounds")
+                require(size <= MAX_BYTES, "archive exceeds proxy bounds")
                 f.write(raw)
                 digest.update(raw)
+            require(size and (expected is None or digest.hexdigest() == expected), "archive digest mismatch")
             f.flush()
             os.fsync(f.fileno())
             os.link(f.name, output)

@@ -292,6 +292,60 @@ is limited to 64 entries and less than 64 KiB. The adapter also applies
 a conservative 64 MiB staging bound and the proxy enforces its own tenant
 budget. Do not split one tied group across archives.
 
+## Keep a compact order proof
+
+If the sender can build a verified archive at publication time but cannot
+retain a second copy of the messages, save a proof and its trusted SHA-256
+instead. This offline option requires an exact export of the same rows
+later. It cannot repair history for which no proof or original source exists.
+The running proxy still needs the full restored archive.
+
+1. Build the canonical archive with the manifest above. Record its printed
+   digest as `ARCHIVE_SHA`. Assign a unique publication ID per tenant and
+   generation set. Seal only after confirming the writer order.
+
+   ```sh
+   python3 scripts/compat/order_proof.py order.jsonl order.proof \
+     --publication team-a-20261201-01 --sha256 "$ARCHIVE_SHA" --seal-field seq
+   ```
+
+   Keep the printed proof digest as `PROOF_SHA` in trusted deployment
+   configuration bound to that publication. Anyone able to replace both
+   the proof and its expected digest can substitute a different history.
+   Keep the original archive digest for deployment. Test a restore before
+   expiring any source files.
+
+2. Export the entire settled publication and normalize it to the same
+   JSONL group format as the archive. Group by tenant, stream labels and
+   nanosecond. Each group and its entries may arrive in any order. Preserve
+   exact message text, metadata defaults, stream aliases and label case.
+   Raw VictoriaLogs query output needs this mapping before use. For example,
+   a single group with two entries can be supplied as one line.
+
+   ```json
+   {"tenant":"team-a","stream":{"app":"demo"},"timestamp":"1796126400000000001","entries":[{"line":"second","metadata":{"key":"fixed"}},{"line":"first","metadata":{"key":"fixed"}}]}
+   ```
+
+3. Restore to a new file. Use the proof digest from step 1.
+
+   ```sh
+   python3 scripts/compat/order_proof.py unordered.jsonl restored.jsonl \
+     --publication team-a-20261201-01 --sha256 "$PROOF_SHA" --restore-proof order.proof
+   ```
+
+   The tool publishes the file only if every byte matches the original
+   archive digest. Use that original digest with the archive settings
+   below on every replica. On failure keep the current file and investigate
+   missing groups, duplicate rows, late writes or changed labels.
+
+For a complete, unique top-level unsigned JSON position field, the proof
+stores no per-entry order. The sender must already agree with those
+positions. For other ties it stores a permutation of canonical entries.
+This also works for plain text. The proof includes group order and the
+publication ID. It contains no message text but reveals information about
+group sizes and ordering. Protect it like the archive. The export and proof
+are each bounded to 64 MiB. The tool materializes the groups in memory.
+
 ## Deploy and verify
 
 Mount the same read-only archive on each replica and supply its expected

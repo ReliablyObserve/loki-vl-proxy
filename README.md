@@ -62,6 +62,7 @@ The read-only proxy cannot reconstruct it from unordered rows. If collector
 offsets are missing, an [attested original writer file](docs/log-order-archives.md#recover-from-the-original-writer-file)
 can supply the order. See the
 [collector and archive guide](docs/log-order-archives.md) before rollout.
+To retain order without a second copy of the messages, [seal a compact proof](docs/log-order-archives.md#keep-a-compact-order-proof) at publication time.
 If the original JSON already contains a trusted writer position, use
 `-log-order-history=true -log-order-json-field=seq` with that field name.
 For tied numeric JSON samples, check the [first and last metric examples](docs/log-order-archives.md#check-first-and-last-samples).
