@@ -1701,6 +1701,36 @@ func reportUnwrapRejectedEntry(ctx context.Context, entry map[string]interface{}
 // bucket merge's read of the rows of keys Loki names alike (rootSameLineRows) stop there.
 func rawRowsOver(rows, budget int) bool { return rows > budget }
 
+// VL deletes the row field but still returns the original stream.
+// Apply a final unconditional drop to the assembled labels before
+// computing identity, so samples merge before limits and evaluation.
+func (spec bareParserMetricCompatSpec) droppedBeforeUnwrap() []string {
+	if spec.unwrapField == "" || !strings.Contains(spec.baseQuery, "drop") {
+		return nil
+	}
+	q, err := parsedLogQuery(spec.baseQuery)
+	if err != nil || q == nil || len(q.Pipeline) == 0 {
+		return nil
+	}
+	stages := q.Pipeline
+	if _, ok := stages[len(stages)-1].(*logqlpkg.UnwrapStage); ok {
+		stages = stages[:len(stages)-1]
+	}
+	if len(stages) == 0 {
+		return nil
+	}
+	drop, ok := stages[len(stages)-1].(*logqlpkg.DropStage)
+	if !ok || len(drop.Matchers) != 0 {
+		return nil
+	}
+	for _, label := range drop.Labels {
+		if strings.HasPrefix(label, "__") || label == spec.unwrapField {
+			return nil
+		}
+	}
+	return drop.Labels
+}
+
 func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery string, spec bareParserMetricCompatSpec, start, end string) ([]bareParserMetricSeries, error) {
 	lt := p.labelsFor(ctx)
 	logsqlQuery, err := p.translateQueryWithContext(ctx, spec.readQuery())
@@ -1773,6 +1803,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
 	alikeLogfmt, alikeLineOrder := p.rawLineOrderAlikeKeys(originalQuery, spec, includeParsedInMetric)
 	emptyJSON := newEmptyJSONLabels(originalQuery, spec, includeParsedInMetric)
+	dropped := spec.droppedBeforeUnwrap()
 
 	rows, badRows := 0, 0
 	for scanner.Scan() {
@@ -1829,6 +1860,9 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 		emptyJSON.restoreEntry(metric, entry, spec.unwrapField)
 		for _, label := range emptyLabels {
 			metric[label] = "" // Loki's json parser keeps a first key's empty value
+		}
+		for _, name := range dropped {
+			delete(metric, name)
 		}
 		seriesKey := canonicalLabelsKey(metric)
 		series, ok := seriesByKey[seriesKey]

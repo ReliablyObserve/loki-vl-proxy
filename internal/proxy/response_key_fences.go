@@ -771,6 +771,9 @@ func dropReadResponseKeyVersion(query string, other bool) string {
 	if !containsWord(query, "drop", other) {
 		return ""
 	}
+	if containsWord(query, "unwrap", other) {
+		return "@drop-unwrap-series-v1:"
+	}
 	if plan := resolvedPlan(strings.TrimSpace(query)); plan != nil && lower.WritesDropBlank(plan) {
 		return dropReadResponseVersion
 	}

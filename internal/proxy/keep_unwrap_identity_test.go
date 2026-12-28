@@ -168,3 +168,20 @@ func TestKeepIdentityCacheKeysFenced(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/drop-before-unwrap-stream-label
+func TestDroppedBeforeUnwrap(t *testing.T) {
+	for _, tc := range []struct{ pipe, want string }{
+		{`| json duration_ms | drop pod`, "pod"},
+		{`| json duration_ms | drop pod="x"`, ""},
+		{`| json duration_ms | drop __error__`, ""},
+		{`| json duration_ms | drop duration_ms`, ""},
+		{`| drop pod | json duration_ms`, ""},
+	} {
+		s := bareParserMetricCompatSpec{baseQuery: `{job="kj"} ` + tc.pipe, unwrapField: "duration_ms"}
+		got := s.droppedBeforeUnwrap()
+		if len(got) > 1 || len(got) == 1 && got[0] != tc.want || len(got) == 0 && tc.want != "" {
+			t.Fatalf("%s got %v", tc.pipe, got)
+		}
+	}
+}

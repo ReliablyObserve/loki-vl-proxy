@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Remove stream labels dropped immediately before unwrap from raw parser metrics before grouping samples.
 - Preserve series order past ten results in raw parser metrics and keep empty JSON strings in eligible ungrouped first/last results.
 
 - Concurrent first and last queries for a cold tenant can now share one verified read when both miss the tenant cache generation.

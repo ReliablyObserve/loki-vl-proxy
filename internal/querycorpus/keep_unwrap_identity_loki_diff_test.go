@@ -129,11 +129,6 @@ var keepIdentityKnown = func() map[string]map[string]string {
 	add("semantics/keep-before-parser-unwrap-identity", all,
 		`sum by (app) (quantile_over_time(0.9, {job="kj"} | keep app | json | unwrap duration_ms [5m]))`,
 		`sum by (app) (stddev_over_time({job="kj"} | keep app | json | unwrap duration_ms [5m]))`)
-	// A drop of a stream label before the unwrap: Loki's series lose the label.
-	add("semantics/drop-before-unwrap-stream-label", all,
-		`first_over_time({job="kj"} | json duration_ms | drop pod | unwrap duration_ms [5m])`,
-		`quantile_over_time(0.9, {job="kj"} | json duration_ms | drop pod | unwrap duration_ms [5m])`,
-		`stddev_over_time({job="kj"} | json duration_ms | drop pod | unwrap duration_ms [5m])`)
 	// rate_counter's series are right; its value differs from Loki's extrapolated rate in the sixth digit.
 	add("semantics/unwrap-rate-counter-window-extrapolation", all, keep("rate_counter"), "sum by (app) ("+keep("rate_counter")+")",
 		"sum("+keep("rate_counter")+")", "max by (app) ("+keep("rate_counter")+")")
