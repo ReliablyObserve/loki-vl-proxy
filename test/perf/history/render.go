@@ -104,7 +104,7 @@ func (a *Alerts) Markdown(short bool) string {
 	put(section("regressions", a.Regressions)...)
 	if n := len(a.SlowerNotes); n > 0 {
 		put("", "## Slower as the runner is", "", fmt.Sprintf("%d rows slower on two runs in a row without more calls or proxy CPU, and the other rows slowed down by a similar share. "+
-			"It becomes a regression if it holds for a third run. VictoriaLogs' own CPU is not recorded.", n))
+			"If it holds for a third run, the profile is reported in one line. VictoriaLogs' own CPU is not recorded.", n))
 		if short {
 			put("", "The rows are in the job summary.")
 		} else {

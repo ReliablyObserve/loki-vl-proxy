@@ -9,7 +9,8 @@ import (
 
 // A warm time that stays slow for two runs is a regression only with a sign that it is not the runner: more calls to
 // VictoriaLogs, more proxy CPU than the profile's rows in general, or a slowdown the profile's other rows do not share.
-// Without one it is a note, and a regression when it holds for a third run. The runs do not record VictoriaLogs' own CPU,
+// Without one it is a note. Rows that stay slow for a third run together with their profile are one line for the profile,
+// once: a lasting slowdown stays visible and no row is named for it. The runs do not record VictoriaLogs' own CPU,
 // so a slower VictoriaLogs shows only against the other rows.
 const (
 	moreCalls   = 1.0  // calls more per ask
@@ -24,7 +25,8 @@ const (
 // slowdown is a warm time slower than the runs before.
 type slowdown struct {
 	Detail, Since string
-	Note          bool // nothing but the runner explains it so far
+	Note          bool  // nothing but the runner explains it so far
+	With          *Line // slow for three runs together with its profile: the line of the run it started from
 }
 
 // slow judges the warm time against the runs before; nil when it is not slower. Every status is 200.
@@ -56,21 +58,85 @@ func (c *comparison) heldForTwoRuns() bool {
 		slower(atSpeed(c.old2.P50, c.r.speed(c.prev2, c.line)), c.row.P50)
 }
 
+// lastRun is the comparison of the run before; nil when its answer or the one it compares with was none.
+func (c *comparison) lastRun() *comparison {
+	if c.old2 == nil || c.old.Status != judge.OK || c.old2.Status != judge.OK {
+		return nil
+	}
+	return c.r.comparisonOf(c.old, c.prev, c.hist[1:])
+}
+
 // heldForThreeRuns: the run before noted the slowdown, and this one is still slower than the run it started from.
 func (c *comparison) heldForThreeRuns() *slowdown {
-	if len(c.hist) < 3 || c.old2.Status != judge.OK {
+	last := c.lastRun()
+	if len(c.hist) < 3 || last == nil {
 		return nil
 	}
 	from := c.hist[2]
 	if !slower(atSpeed(from.row.P50, c.r.speed(from.line, c.line)), c.row.P50) {
 		return nil
 	}
-	if was := c.r.comparisonOf(c.old, c.prev, c.hist[1:]).slow(); was == nil || !was.Note {
+	if was := last.slow(); was == nil || !was.Note {
 		return nil
 	}
-	reason, _ := c.signs(from.line, from.row)
+	reason, runner := c.signs(from.line, from.row)
+	if runner {
+		return &slowdown{With: from.line}
+	}
 	return &slowdown{Since: from.line.Commit, Detail: "warm p50 " + secs(from.row.P50) + " → " + secs(c.old2.P50) + " → " + secs(c.old.P50) +
 		" → " + secs(c.row.P50) + ", held for three runs" + speedNote(c.r.speed(from.line, c.line)) + reason}
+}
+
+// slowProfile is the rows of a profile that stayed slow for three runs as the profile did.
+type slowProfile struct {
+	rows     int
+	from, to *Line // of the row that comes first
+	told     bool  // the run before had such rows already
+}
+
+// slowWithProfile counts a row towards its profile's line.
+func (c *comparison) slowWithProfile(from *Line) {
+	p := c.profile()
+	if p.rows++; p.from == nil {
+		p.from, p.to = from, c.line
+	}
+}
+
+func (c *comparison) profile() *slowProfile {
+	p := c.r.slowProfiles[c.line.Profile]
+	if p == nil {
+		p = &slowProfile{}
+		c.r.slowProfiles[c.line.Profile] = p
+	}
+	return p
+}
+
+// told: the profile's line was due on the run before, so this run does not repeat it.
+func (c *comparison) told() {
+	if last := c.lastRun(); last != nil {
+		if s := last.slow(); s != nil && s.With != nil {
+			c.profile().told = true
+		}
+	}
+}
+
+// lasting adds the line of each profile that has been slow for three runs.
+func (r *report) lasting() {
+	for _, name := range judge.Profiles {
+		p := r.slowProfiles[name]
+		if p == nil || p.rows == 0 || p.told {
+			continue
+		}
+		by, measured := r.move("warm", func(r *Row) *judge.Seconds { return r.P50 }, p.from, p.to)
+		detail := fmt.Sprintf("profile %s is %.2f× slower for three runs", name, by)
+		if by <= 1 {
+			detail = fmt.Sprintf("profile %s takes %.2f× its time for three runs, and Loki's cold times fell more", name, by)
+		}
+		add(&r.Regressions, judge.Item{"set": "all sets", "shape": name + " warm", "range": "—", "kind": "slower-profile",
+			"detail": detail + fmt.Sprintf(": the median of %d rows, %d of them slow in all three", measured, p.rows) + speedNote(r.speed(p.from, p.to)) +
+				"; no more calls or proxy CPU than the profile in general",
+			"commits": short(p.from.Commit) + ".." + short(p.to.Commit)})
+	}
 }
 
 // signs is what the row did between two runs beside its time, and whether that leaves only the runner as the reason.

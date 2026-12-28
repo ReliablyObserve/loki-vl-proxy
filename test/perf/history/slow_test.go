@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/judge"
 )
@@ -31,9 +32,9 @@ func writeWeeks(t *testing.T, dir string, weeks []week, others int) {
 		for i := range others {
 			rows = append(rows, fmt.Sprintf(`["O%d","1h","200",%g,1,1,%g,"200","same","same",true,true,1,1000,%g]`, i, 0.1*w.runner, w.loki, 0.05*w.runner))
 		}
-		fmt.Fprintf(&b, `{"date":"2026-11-%02d","commit":"c%d","set":"control","runs":7,`+
+		fmt.Fprintf(&b, `{"date":"%s","commit":"c%d","set":"control","runs":7,`+
 			`"cols":["shape","range","status","p50","cold","loki_p50","loki_cold","loki_status","parity","verdict","loki_cold_computed","like_for_like","vl_calls","vl_bytes","cpu_seconds"],"rows":[%s]}`+"\n",
-			n*7+1, n, strings.Join(rows, ","))
+			time.Date(2026, 11, 1+7*n, 0, 0, 0, 0, time.UTC).Format(time.DateOnly), n, strings.Join(rows, ","))
 	}
 	mustWrite(t, filepath.Join(dir, "control.jsonl"), []byte(b.String()))
 }
@@ -103,29 +104,69 @@ func check(t *testing.T, name string, a *Alerts, red, note string) {
 	}
 }
 
-// The runner of 12-28: the proxy's times doubled and Loki's cold times moved by less. The row is noted at its second slow
-// run, a regression at the third, and reported once.
-func TestASlowdownOfTheRunnerIsNotedThenHeld(t *testing.T) {
-	slow := week{p50: .4, runner: 2, loki: 1.3, calls: "2", cpu: "0.2"}
-	weeks := []week{{p50: .2, runner: 1, loki: 1, calls: "2", cpu: "0.1"}, slow, slow, slow, slow}
-	for n, want := range [][2]string{2: {}, 3: {"", likeRunner}, 4: {"held for three runs", ""}, 5: {}} {
-		if n >= 2 {
-			check(t, fmt.Sprintf("%d weeks", n), compareWeeks(t, weeks[:n], 30), want[0], want[1])
+// profileLines is the lines for a whole profile.
+func profileLines(a *Alerts) (out []string) {
+	for _, i := range a.Regressions {
+		if judge.Text(i, "kind") == "slower-profile" {
+			out = append(out, judge.Text(i, "detail"))
 		}
 	}
-	// The third run is faster than the second and still slower than the run it started from: both are said.
-	weeks[2].p50, weeks[3].p50 = .6, .42
-	a := compareWeeks(t, weeks[:4], 30)
-	check(t, "a third run faster than the second", a, "", "") // the second was slower than the runner explains: reported then
-	weeks[1].p50, weeks[2].p50, weeks[3].p50 = .5, .5, .34
-	a = compareWeeks(t, weeks[:4], 30)
-	check(t, "still slow, but faster", a, "held for three runs", "")
-	if len(a.Improvements) != 1 {
-		t.Errorf("improvements %v", a.Improvements)
+	return out
+}
+
+// The runner of 12-28: the proxy's times doubled and Loki's cold times moved by less. The row is noted at its second slow
+// run; at the third the profile is reported in one line, once, and the row is not named.
+func TestASlowdownOfTheRunnerIsNotedThenHeld(t *testing.T) {
+	slow := week{p50: .4, runner: 2, loki: 1.3, calls: "2", cpu: "0.2"}
+	first := week{p50: .2, runner: 1, loki: 1, calls: "2", cpu: "0.1"}
+	weeks := []week{first, slow, slow, slow, slow, slow}
+	for n := 2; n <= len(weeks); n++ {
+		note, lines := "", 0
+		if n == 3 {
+			note = likeRunner
+		}
+		if n == 4 {
+			lines = 1
+		}
+		a := compareWeeks(t, weeks[:n], 30)
+		check(t, fmt.Sprintf("%d weeks", n), a, "", note)
+		got := profileLines(a)
+		if len(got) != lines {
+			t.Fatalf("%d weeks: the profile's lines %q, want %d", n, got, lines)
+		}
+		if lines == 1 && (!strings.Contains(got[0], "profile aligned is 2.00× slower for three runs: the median of 31 rows, 31 of them slow") || len(a.Regressions) != 1) {
+			t.Errorf("%d weeks: %q, regressions %v", n, got, a.Regressions)
+		}
 	}
-	// Back at the first run's time: nothing holds.
-	weeks[3] = weeks[0]
-	check(t, "recovered", compareWeeks(t, weeks[:4], 30), "", "")
+	// Rows that become slow a run later do not repeat the line: O rows from week 2, S from week 3.
+	late := slow
+	late.p50 = .2
+	if a := compareWeeks(t, []week{first, late, slow, slow}, 30); len(profileLines(a)) != 1 {
+		t.Errorf("the first line: %v", a.Regressions)
+	}
+	if a := compareWeeks(t, []week{first, late, slow, slow, slow}, 30); len(profileLines(a)) != 0 {
+		t.Errorf("repeated: %v", a.Regressions)
+	}
+	// Slow beyond its profile on the third run: the row is named. The other rows still make the profile's line.
+	beyond := slow
+	beyond.p50 = .7
+	a := compareWeeks(t, []week{first, slow, slow, beyond}, 30)
+	check(t, "beyond its profile", a, "held for three runs", "")
+	if got := profileLines(a); len(got) != 1 || !strings.Contains(got[0], "30 of them slow") {
+		t.Errorf("beyond its profile: %q", got)
+	}
+	// Faster than the run before, and still slower than the run it started from: both are said.
+	bad, better := slow, slow
+	bad.p50, better.p50 = .5, .34
+	a = compareWeeks(t, []week{first, bad, bad, better}, 30)
+	if len(a.Improvements) != 1 || len(profileLines(a)) != 1 {
+		t.Errorf("improvements %v, regressions %v", a.Improvements, a.Regressions)
+	}
+	a = compareWeeks(t, []week{first, slow, slow, first}, 30)
+	check(t, "recovered", a, "", "")
+	if got := profileLines(a); len(got) != 0 {
+		t.Errorf("recovered: %q", got)
+	}
 }
 
 func TestNotesHaveTheirOwnSection(t *testing.T) {

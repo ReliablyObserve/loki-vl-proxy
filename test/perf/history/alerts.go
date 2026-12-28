@@ -83,9 +83,11 @@ type report struct {
 	speeds   map[string]map[[2]RunID]float64
 	moves    map[moveKey]medianMove
 	items    map[string]*itemCount
-	cur      map[bandKey]banded
-	prev     map[bandKey]banded
-	week     map[bandKey]banded
+	// by profile
+	slowProfiles map[string]*slowProfile
+	cur          map[bandKey]banded
+	prev         map[bandKey]banded
+	week         map[bandKey]banded
 }
 
 type itemCount struct{ within, above int }
@@ -93,7 +95,7 @@ type itemCount struct{ within, above int }
 // Compare is the alerts of a history. It writes nothing.
 func (h *History) Compare(in Inputs) (*Alerts, error) {
 	r := &report{h: h, in: in, firstAsk: in.Spec.FirstAsk(), colds: map[string]map[RunID]map[rowKey]float64{},
-		speeds: map[string]map[[2]RunID]float64{}, items: map[string]*itemCount{}, moves: map[moveKey]medianMove{},
+		speeds: map[string]map[[2]RunID]float64{}, items: map[string]*itemCount{}, moves: map[moveKey]medianMove{}, slowProfiles: map[string]*slowProfile{},
 		cur: map[bandKey]banded{}, prev: map[bandKey]banded{}, week: map[bandKey]banded{}}
 	r.Commits = map[string]string{}
 	r.AcceptanceProblem = in.BoundsProblem
@@ -150,6 +152,7 @@ func (h *History) Compare(in Inputs) (*Alerts, error) {
 			c.ratchet(held)
 		}
 	}
+	r.lasting()
 	for _, l := range [][]judge.Item{r.Regressions, r.SlowerNotes, r.Improvements, r.RatchetLost, r.LokiFailed} {
 		sortAlerts(l, "kind")
 	}
@@ -440,12 +443,15 @@ func (c *comparison) warm() {
 	r, row, old := c.r, c.row, c.old
 	speed := r.speed(c.prev, c.line)
 	s := c.slow()
+	c.told()
 	if faster(atSpeed(old.P50, speed), row.P50) {
 		add(&r.Improvements, c.alert("faster", "warm p50 "+secs(old.P50)+" → "+secs(row.P50)+speedNote(speed), c.prev.Commit))
 		s = c.heldForThreeRuns() // faster than the last run, and still slower than the run it started from
 	}
 	switch {
 	case s == nil:
+	case s.With != nil:
+		c.slowWithProfile(s.With)
 	case s.Note:
 		add(&r.SlowerNotes, c.alert("slower", s.Detail, s.Since))
 	default:
