@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"reflect"
@@ -414,10 +415,8 @@ func rankedChoices(operand map[string]samples, ts string, spec *RankSpec) (choic
 		var next []map[string]string
 		for _, c := range choices {
 			for _, pick := range picks {
-				set := make(map[string]string, len(c)+k)
-				for n, v := range c {
-					set[n] = v
-				}
+				set := map[string]string{}
+				maps.Copy(set, c)
 				for _, n := range append(slices.Clone(names[:low]), pick...) {
 					set[n] = step[n]
 				}
