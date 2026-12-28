@@ -1815,6 +1815,9 @@
       "internal/proxy/metadata_inventory_run_hours_test.go",
       "test/e2e-compat/labels_backfill_cached_bucket_test.go"
     ],
+    "quality/line-count-asked-twice-when-busy": [
+      "internal/proxy/line_count_registration_test.go"
+    ],
     "quality/logfmt-flag-screen-clean-verdicts": [
       "internal/proxy/logfmt_flag_screen_cache_test.go",
       "test/e2e-fleet/logfmt_flag_screen_test.go",
@@ -4838,7 +4841,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1036,
+  "registry_items": 1037,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6569,6 +6572,9 @@
       "limits-group-d-resolver",
       "operator-configurable-limits",
       "semantics/limits-group-d-known-difference"
+    ],
+    "internal/proxy/line_count_registration_test.go": [
+      "quality/line-count-asked-twice-when-busy"
     ],
     "internal/proxy/line_fields_without_parser_test.go": [
       "loki-compatible-profile",
@@ -10918,7 +10924,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1337,
+  "tests_with_markers": 1338,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11126,5 +11132,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 717
+  "wired_items": 718
 }
