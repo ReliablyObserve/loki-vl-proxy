@@ -120,6 +120,8 @@ compare:
     Loki's where no stream's series splits per structured metadata (the e2e
     fixture has none); where they do, the existing owner-accepted deviation
     (metric-identity/structured-metadata-splits-series) applies.
+owner_kept:
+  - metric-identity/structured-metadata-splits-series
 gap:
   status: fixed
   fixed_by: "#1056"

@@ -157,6 +157,10 @@ type querySemanticsCase struct {
 	// -json-line-fields-as-line-keys on (loki-vl-proxy-line-keys in docker-compose.yml), or "cold", the in-process
 	// proxy whose hot and cold URLs both point to the stack's VictoriaLogs, with these fixtures routed cold-only.
 	Proxy string `json:"proxy,omitempty"`
+	// MinLokiVersion is the first Loki minor release ("3.7") whose answer the case holds: the proxy answers as the
+	// pinned Loki does, and an older release that answers it differently is no reference for it.
+	MinLokiVersion string `json:"min_loki_version,omitempty"`
+	MinLokiReason  string `json:"min_loki_reason,omitempty"` // what that version changed
 }
 
 // lineKeysProxyURL is the proxy variant with -json-line-fields-as-line-keys on.
@@ -1319,6 +1323,7 @@ func runQuerySemanticsRegexpExact(t *testing.T) {
 		}
 		count++
 		t.Run(tc.ID, func(t *testing.T) {
+			requireQuerySemanticsLoki(t, tc)
 			base := hotURL
 			if tc.Proxy == "cold" {
 				base = coldURL
@@ -1926,6 +1931,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	for _, tc := range matrix.Cases {
 		tc := tc
 		t.Run(tc.ID, func(t *testing.T) {
+			requireQuerySemanticsLoki(t, tc)
 			if tc.Compare == "pattern_samples" {
 				runPatternsMatrixCase(t, tc)
 				return

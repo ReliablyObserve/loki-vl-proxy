@@ -145,6 +145,7 @@ func run(cfg config, stdout, stderr io.Writer) int {
 	}
 	s, merged, err := Build(cfg.in)
 	if err == nil {
+		s.newLastDigits(prev)
 		err = writeJSON(cfg.out, s)
 	}
 	if err == nil && merged != nil {

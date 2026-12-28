@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
+  without `sort` around it) works out each series' matching labels once per request, not once per step, and reads the
+  samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
+  proxy's CPU there. The join of two 50-series, 360-step operands takes 6.6 ms against 46 ms, with 8,400 allocations
+  against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
+
 ### Fixed
 
 - A `| regexp` named group that matched nothing, or took no part in the match (an optional group, a branch of an
@@ -51,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   routes and the log routes (`{app="a"} | logfmt | label_format x="{{.key}}"` carries `x=""` where the key is
   missing). A rename (`label_format x=src`) writes its label only where the source is, as before, and a template
   that calls a function was already answered so.
+
 
 ## [2.499.1] - 2026-12-27
 

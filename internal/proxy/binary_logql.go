@@ -629,8 +629,8 @@ func alignBinaryRangeRequest(r *http.Request) *http.Request {
 	return aligned
 }
 
-func validateBinaryVectorCardinality(ctx context.Context, left, right []byte, op string, vm *physical.Matching, leftScalar, rightScalar bool) (float64, error) {
-	if leftScalar || rightScalar || op == "and" || op == "or" || op == "unless" {
+func validateBinaryVectorCardinality(ctx context.Context, left, right []*binaryOperandSeries, op string, vm *physical.Matching) (float64, error) {
+	if op == "and" || op == "or" || op == "unless" {
 		return 0, nil
 	}
 	if vm == nil {

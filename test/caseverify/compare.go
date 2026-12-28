@@ -147,6 +147,19 @@ type Difference struct {
 	// MaxRelDiff is the largest relative difference of the facet's numbers (-1: a NaN or an infinity against
 	// a number); zero when the difference is not in numbers (labels, lines, timestamps, the shape).
 	MaxRelDiff float64 `json:"max_relative_difference,omitempty"`
+	// LastDigits marks sample values that differ by no more than sampleTolerance: a difference from Loki, listed apart.
+	LastDigits bool `json:"last_digits,omitempty"`
+}
+
+// beyondLastDigits are the differences that are more than the last digits of sample values.
+func beyondLastDigits(diffs []Difference) []Difference {
+	var out []Difference
+	for _, d := range diffs {
+		if !d.LastDigits {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // valueLimit caps a measured value in the output; the full answers are in the recorded answers file.
@@ -162,7 +175,7 @@ func clip(s string) string {
 // Compare compares two answers on the facets. tolerance is the relative tolerance of numeric values; subset
 // accepts a proxy set that Loki's contains.
 func Compare(facets []string, loki, proxy Answer, tolerance float64, subset bool) []Difference {
-	return compareParsed(facets, parse(loki), parse(proxy), loki.Status, proxy.Status, tolerance, subset)
+	return beyondLastDigits(compareParsed(facets, parse(loki), parse(proxy), loki.Status, proxy.Status, tolerance, subset))
 }
 
 func compareParsed(facets []string, l, p parsed, lokiStatus, proxyStatus int, tolerance float64, subset bool) []Difference {
@@ -170,10 +183,12 @@ func compareParsed(facets []string, l, p parsed, lokiStatus, proxyStatus int, to
 	for _, f := range facets {
 		lv, pv := l.facet(f, lokiStatus), p.facet(f, proxyStatus)
 		equal, maxRel := equalFacet(f, lv, pv, tolerance, subset)
-		if equal {
+		// A case that names a tolerance gets it; without one, a sample that is equal only within sampleTolerance is a
+		// difference in the last digits, on every facet that holds samples alike.
+		if equal && (maxRel == 0 || tolerance > 0) {
 			continue
 		}
-		d := Difference{Facet: f, Loki: clip(canonical(lv)), Proxy: clip(canonical(pv))}
+		d := Difference{Facet: f, Loki: clip(canonical(lv)), Proxy: clip(canonical(pv)), LastDigits: equal}
 		if maxRel > 0 && !math.IsInf(maxRel, 0) {
 			d.MaxRelDiff = maxRel
 		} else if math.IsInf(maxRel, 0) {
@@ -460,7 +475,7 @@ func equalFacet(f string, l, p any, tolerance float64, subset bool) (bool, float
 	}
 	switch f {
 	// entries: a metric answer's [timestamp, value] samples when a case names timestamps or values of a matrix.
-	case facetValues, facetData, facetBody, facetEntries:
+	case facetValues, facetData, facetBody, facetEntries, facetResult:
 		c := &numCompare{rel: math.Max(tolerance, sampleTolerance), anyNumber: tolerance > 0}
 		return c.eq(l, p, false), c.maxRel
 	}

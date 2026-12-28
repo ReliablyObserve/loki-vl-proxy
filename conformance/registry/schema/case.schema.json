@@ -48,6 +48,12 @@
       "type": "array",
       "items": {"type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9_.-]+$"}
     },
+    "open_cases": {
+      "description": "Open cases whose difference from Loki this fixed case's live answers show, where the point of this case itself is right (for example a window test over lines two parsers read). test/caseverify reports the difference as differs_open_case, naming them, instead of as a regression, for as long as the named case is open and differs in the same run; it stays listed and the case is never passed.",
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9_.-]+$"}
+    },
     "corpus": {
       "type": "object",
       "additionalProperties": false,

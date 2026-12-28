@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"reflect"
 	"runtime"
 	"testing"
@@ -46,12 +47,20 @@ func TestStatsExtentChunkEncodingIsUnchanged(t *testing.T) {
 	}
 }
 
+// allocatedBytes is the fewest bytes f allocates over a few runs. One run can also pay for what is not f's: a garbage
+// collection empties the pooled buffers f reuses, and another goroutine may allocate while f is measured.
 func allocatedBytes(f func()) uint64 {
-	var a, b runtime.MemStats
-	runtime.ReadMemStats(&a)
-	f()
-	runtime.ReadMemStats(&b)
-	return b.TotalAlloc - a.TotalAlloc
+	fewest := uint64(math.MaxUint64)
+	for range 5 {
+		var a, b runtime.MemStats
+		runtime.ReadMemStats(&a)
+		f()
+		runtime.ReadMemStats(&b)
+		if got := b.TotalAlloc - a.TotalAlloc; got < fewest {
+			fewest = got
+		}
+	}
+	return fewest
 }
 
 // Encoding writes into one buffer of the size it needs: the allocations are the entry, its compressed form and a
