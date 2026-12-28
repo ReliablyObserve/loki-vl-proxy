@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
@@ -191,7 +190,8 @@ func compareTemplateRowsWithLoki(t *testing.T, name, vlAnswers string, requests 
 	compareRowsWithLoki(t, name, vlAnswers, templatePipelineRows, requests)
 }
 
-// compareRowsWithLoki is compareTemplateRowsWithLoki over the lines rowsOf gives.
+// compareRowsWithLoki is compareTemplateRowsWithLoki over the lines rowsOf gives. The proxy runs on the shipped
+// defaults (lokiComparisonConfig); configure changes them for a test that says why.
 func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.Time) []pushdownRow, requests []templatePipelineRequest, configure ...func(*Config)) {
 	t.Cleanup(querycorpus.PauseRecording())
 	s0 := time.Unix(1700000400, 0).UTC()
@@ -228,8 +228,7 @@ func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.
 			replay.ServeHTTP(w, r)
 		}))
 		t.Cleanup(front.Close)
-		cfg := Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",
-			BackendVersionCheckTimeout: time.Second, BackendFeatureProbesDisabled: true, EmitStructuredMetadata: true}
+		cfg := lokiComparisonConfig(t, front.URL)
 		for _, c := range configure {
 			c(&cfg)
 		}
