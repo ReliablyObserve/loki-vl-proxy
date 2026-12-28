@@ -83,6 +83,9 @@ jobs:
           else
             python3 bench/ab/selection.py --base "$BASE" --out "$OUT/selection.json" > /dev/null
           fi
+          # acceptance run: the sets without a 1h range run at their own ranges shorter than 24h
+          jq --slurpfile spec bench/ab/shapes.json '. as $s | $spec[0] as $d | .cells = ([$s.sets|to_entries[]|.key as $n|select($d.sets[$n].ranges|index("1h")|not)|[$d.sets[$n].ranges[]|select($d.ranges[.][0]<86400)] as $r|select($r|length>0)|.value[]|{key:"\($n)/\(.)",value:$r}]|from_entries)' "$OUT/selection.json" > "$OUT/own.tmp"
+          mv "$OUT/own.tmp" "$OUT/selection.json"
           RUN="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["run"]).lower())' "$OUT/selection.json")"
           echo "run=${RUN}" >> "$GITHUB_OUTPUT"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print({k: len(v) for k, v in d["sets"].items()} or "nothing to run")' "$OUT/selection.json"
@@ -148,9 +151,32 @@ jobs:
         run: |
           set +e
           PROOF_RANGES="$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(",".join(p.get("runtime_proof", {}).get("ranges") or ["1h"]))' "/tmp/ab-plan/shard-${SHARD}.json")" || exit 1
+          # acceptance run: the memory of every Loki process (epoch, container, current, without file cache, peak), read
+          # from the container's own cgroup, or from docker stats every 3 s
+          reading() {
+            id="$(docker inspect -f '{{.Id}} {{.State.Pid}}' "$1" 2>/dev/null)" || return 1
+            d="/sys/fs/cgroup$(sudo sed -n 's/^0:://p' "/proc/${id#* }/cgroup" 2>/dev/null)"
+            if [ "$d" != /sys/fs/cgroup ] && [ -r "$d/memory.peak" ]; then
+              echo "$(date +%s) ${id:0:12} $(cat "$d/memory.current") $(awk '/^anon /{print $2}' "$d/memory.stat") $(cat "$d/memory.peak")"
+            else
+              use="$(docker stats --no-stream --format '{{.MemUsage}}' "$1")" && [ -n "$use" ] && echo "$(date +%s) ${id:0:12} stats ${use%% /*}" && sleep 2
+            fi
+          }
+          docker run -d --rm --name memory-probe grafana/loki:3.7.10 -config.file=/etc/loki/local-config.yaml > /dev/null
+          sleep 3
+          first="$(reading memory-probe)"
+          docker stop memory-probe > /dev/null
+          echo "first memory reading: ${first:-none}"
+          [ -n "$first" ] || { echo "::error::no memory reading: this run would have no curve"; exit 1; }
+          mkdir -p "$OUT"
+          while sleep 1; do
+            loki="$(docker ps --format '{{.Names}}' | grep -m1 -- '-loki$')" && reading "$loki"
+          done > "$OUT/loki-memory.log" 2>&1 &
+          SAMPLER=$!
           python3 bench/ab/pr_smoke.py --base "$BASE" --selection "/tmp/ab-plan/shard-${SHARD}.json" --out "$OUT" \
-            --over-2x-loki fail --profiles auto --ranges "$PROOF_RANGES"
+            --over-2x-loki fail --profiles both --loki-mem 7g --ranges "$PROOF_RANGES"
           echo "pr_smoke.py exited $?"
+          kill "$SAMPLER"
 
       - name: Upload the shard's outputs
         if: always()
