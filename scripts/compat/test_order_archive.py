@@ -81,6 +81,9 @@ class ArchiveTests(unittest.TestCase):
                 gen.update(format=kind, events=f"{gen['sequence']}.{kind}")
                 (self.root / gen["events"]).write_text("\n".join(map(json.dumps, batch)))
             self.assertEqual(self.publish(kind), expected)
+            for gen in self.spec["generations"]:
+                gen["format"] = "auto"
+            self.assertEqual(self.publish(kind+"-auto"), expected)
 
         attr = logs[0]["attributes"][1]["value"]
         for invalid in (False, float(attr["intValue"]), " 0"):
@@ -107,6 +110,35 @@ class ArchiveTests(unittest.TestCase):
         gen["source"] = "missing"
         with self.assertRaises(FileNotFoundError):
             self.publish()
+
+    def test_auto_export_selects_pinned_path(self):
+        expected = self.publish()
+        for gen in self.spec["generations"]:
+            gen.pop("source")
+            gen.update(format="auto", writer_order_confirmed=True)
+            path = self.root / gen["events"]
+            records = list(map(json.loads, path.read_text().splitlines()))
+            records.append(dict(file="other.log", position=0, message="other"))
+            path.write_text("\n".join(map(json.dumps, records)))
+        self.assertEqual(self.publish("recovered"), expected)
+        for override in ({"log": "ambiguous"}, {"resourceLogs": []}, {"file": "other.log"}):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                path.write_text("\n".join(json.dumps(r | override) for r in records))
+                self.publish("bad")
+            self.assertFalse((self.root / "bad").exists())
+
+    def test_auto_rejects_mixed_formats_and_missing_file(self):
+        gen = self.spec["generations"][0]
+        gen.pop("source")
+        gen.update(format="auto", writer_order_confirmed=True)
+        path = self.root / gen["events"]
+        original = path.read_text()
+        other = dict(file="other.log", position=0, log="other")
+        for data in (json.dumps(other), original+"\n"+json.dumps(other)):
+            path.write_text(data)
+            with self.assertRaises(ValueError):
+                self.publish()
+            self.assertFalse((self.root / "archive").exists())
 
     def test_generations(self):
         self.spec["generations"].reverse()

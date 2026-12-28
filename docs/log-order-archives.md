@@ -277,6 +277,27 @@ order is independently confirmed as publication order. Use the SHA-256
 recorded for the original LF-terminated file before rotation. A digest
 calculated from the recovered events cannot establish that the tail is complete.
 
+For a collector-only export with multiple files, set `"format": "auto"`.
+The adapter detects Vector, Fluent Bit or OTLP JSON and selects the exact
+`path` from the manifest. Use one collector format per export. Keep different
+generations of a reused path separate. Ambiguous formats, missing paths and
+incomplete files fail verification. Explicit formats still require a single
+path. This mode does not infer a trusted path, digest or writer order.
+
+Check collection completeness before rotating files. In an isolated test
+Vector 0.49.0 reported the same fingerprint for two files starting with the
+same line and delivered only one. For distinct local files with stable device
+and inode identities, we verified both files with this file source setting:
+
+```yaml
+fingerprint:
+  strategy: device_and_inode
+```
+
+Test rotation, checkpoint restarts and inode reuse on your filesystem before
+changing [Vector file identification](https://vector.dev/docs/reference/configuration/sources/file/).
+Keep independent generation digests even when collection succeeds.
+
 The builder verifies offsets, exact bytes and the digest before projecting
 any rows from that generation. It accepts identical retries and rejects
 gaps, overlaps and conflicting deliveries. A named but missing source still

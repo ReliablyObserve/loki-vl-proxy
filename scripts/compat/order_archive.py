@@ -34,8 +34,20 @@ def records(path):
             yield decode(raw)
 
 
+def collector_format(obj):
+    formats = [kind for field, kind in (("resourceLogs", "otel"), ("message", "vector"),
+                                         ("log", "fluent-bit")) if field in obj]
+    require(len(formats) == 1, "unknown or ambiguous collector")
+    return formats[0]
+
+
 def offsets(kind, path):
+    auto = kind == "auto"
     for obj in records(path):
+        if auto:
+            detected = collector_format(obj)
+            require(kind in ("auto", detected), "mixed collector formats")
+            kind = detected
         if kind == "otel":
             for resource in obj["resourceLogs"]:
                 for scope in resource["scopeLogs"]:
@@ -54,9 +66,14 @@ def offsets(kind, path):
 def recovered_lines(root, generation):
     """Verify a rotated LF file against the original writer digest before use."""
     require(generation.get("writer_order_confirmed") is True, "unconfirmed publication")
+    auto = generation["format"] == "auto"
+    if auto:
+        require(isinstance(generation["path"], str) and generation["path"], "missing source path")
     rows = {}
     size = 0
     for name, pos, message in offsets(generation["format"], root / generation["events"]):
+        if auto and name != generation["path"]:
+            continue
         require(name == generation["path"], "unexpected source path")
         require(type(pos) is int and 0 <= pos < MAX_BYTES, "invalid offset")
         require(isinstance(message, str) and message and "\n" not in message, "invalid record")
@@ -83,7 +100,10 @@ def recovered_lines(root, generation):
 def verified_lines(root, generation):
     """Match every event to its exact byte range, including duplicate deliveries."""
     sealed = generation["format"] == "sealed-writer"
-    require(sealed or generation["format"] in ("otel", "vector", "fluent-bit"), "unknown sender")
+    if generation["format"] == "auto":
+        require("source" not in generation, "auto requires a collector-only export")
+    else:
+        require(sealed or generation["format"] in ("otel", "vector", "fluent-bit"), "unknown sender")
     if not sealed and "source" not in generation:
         yield from recovered_lines(root, generation)
         return
