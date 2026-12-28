@@ -7,6 +7,9 @@ proves:
   - loki_api_v1_query
 consumer: explore
 why: |
+  TestLogOrderMetricPublicationIsolation replays opposite Loki publications
+  against one unranked VL page and a shared cache. After archive removal the
+  verifier must decline ambiguous rows and never serve the old answer.
   OrderProofTests in scripts/compat/test_order_proof.py checks exact archive
   reconstruction and rejects swapped publications and changed rows before use.
   TestBareParserStableLabelOrder verifies stable label ordering for shuffled
@@ -90,6 +93,6 @@ gap:
   area: internal/proxy/log_order_metric.go
   loki: Ordered values follow the source publication.
   proxy: Unverified winners and multiple timestamps on range grids use the existing evaluator.
-  planned_test: TestBareParserStableLabelOrder, TestLogOrderMetricStreamProjection, TestLogOrderMetricSharedNewest, TestLogOrderGroupedProjectionIsolation, TestLogOrderMetricSplitWindow, TestLogOrderMetricSharedAdmission, TestLogOrderMetricAdmissionWaiters, TestLogOrderMetricOrderFields, TestLogOrderMetricWideHTTP, TestLogOrderMetricOrderedProjection, TestBareParserMetricSeriesOrder, TestBareParserEmptyJSONLabels, TestLogOrderMetricMultipleTimesSharedRead, TestLogOrderMetricMultipleTimesHTTP, TestLogOrderMetricCalendarHTTP, TestLogOrderMetricReuseScopes, TestLogOrderMetricAbsentWindow, TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
+  planned_test: TestLogOrderMetricPublicationIsolation, TestBareParserStableLabelOrder, TestLogOrderMetricStreamProjection, TestLogOrderMetricSharedNewest, TestLogOrderGroupedProjectionIsolation, TestLogOrderMetricSplitWindow, TestLogOrderMetricSharedAdmission, TestLogOrderMetricAdmissionWaiters, TestLogOrderMetricOrderFields, TestLogOrderMetricWideHTTP, TestLogOrderMetricOrderedProjection, TestBareParserMetricSeriesOrder, TestBareParserEmptyJSONLabels, TestLogOrderMetricMultipleTimesSharedRead, TestLogOrderMetricMultipleTimesHTTP, TestLogOrderMetricCalendarHTTP, TestLogOrderMetricReuseScopes, TestLogOrderMetricAbsentWindow, TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
   note: The archive is optional and cannot be inferred from equal timestamps.
   clusters: []

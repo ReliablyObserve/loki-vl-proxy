@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -320,4 +321,128 @@ func TestLogOrderMetricWideHTTP(t *testing.T) {
 		batches = append(batches, positionBatch{at: v.At, lines: []string{line}})
 	}
 	replayPositionHTTP(t, "log_order_metric_wide_http.json", 4, 65, batches)
+}
+
+// Loki 3.7.10 after flush, two independently published orders of the
+// same four rows. Each result was identical across both alignment profiles.
+// One VL page is deliberately neither publication. The two proxies share a
+// cache, so a response or first/last pair keyed only by query would be stale.
+//
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricPublicationIsolation(t *testing.T) {
+	raw, err := os.ReadFile("testdata/log_order_publications.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Path    string
+		Results [2][]any
+	}
+	if err = json.Unmarshal(raw, &cases); err != nil || len(cases) != 10 {
+		t.Fatalf("cases=%d: %v", len(cases), err)
+	}
+	var rows []string
+	var entries []map[string]any
+	at := time.Unix(1796601600, 1).UTC()
+	for i, n := range []int{62, 85, 11, 34} {
+		line := fmt.Sprintf(`{"ms":%d,"bucket":"%s","zone":"%s"}`, n, []string{"a", "b", "c"}[i%3], []string{"東京", "Łódź"}[i%2])
+		entries = append(entries, map[string]any{"line": line, "metadata": map[string]string{"key": "fixed", "detected_level": "unknown"}})
+		rows = append(rows, fmt.Sprintf(`{"_time":"%s","_stream":"{app=\"calendar\"}","_stream_id":"stream-1","_msg":%q,"key":"fixed"}`, at.Format(time.RFC3339Nano), line))
+	}
+	rows[0], rows[2] = rows[2], rows[0]
+	var paths, pins [2]string
+	for i := range paths {
+		archive, err := json.Marshal(map[string]any{"tenant": "1", "timestamp": fmt.Sprint(at.UnixNano()), "stream": map[string]string{"app": "calendar", "service_name": "calendar"}, "entries": entries})
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths[i] = filepath.Join(t.TempDir(), "archive.jsonl")
+		if err = os.WriteFile(paths[i], archive, 0600); err != nil {
+			t.Fatal(err)
+		}
+		pins[i] = fmt.Sprintf("%x", sha256.Sum256(archive))
+		slices.Reverse(entries)
+	}
+	var reads atomic.Int32
+	var unavailable atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		if unavailable.Load() {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if strings.HasSuffix(r.FormValue("query"), " | stats count() as rows") {
+			_, _ = fmt.Fprintln(w, `{"rows":"4"}`)
+			return
+		}
+		if r.URL.Path != "/select/logsql/query" || r.FormValue("limit") == "" {
+			t.Errorf("unexpected read %s %s", r.URL.Path, r.FormValue("query"))
+		}
+		_, _ = fmt.Fprintln(w, strings.Join(rows, "\n"))
+	}))
+	defer server.Close()
+	request := func(path string) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Scope-OrgID", "1")
+		req.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+		return req
+	}
+	for _, off := range []bool{false, true} {
+		unavailable.Store(false)
+		shared := cache.New(time.Minute, 128)
+		cfg := Config{BackendURL: server.URL, StreamFields: []string{"app"}, EmitStructuredMetadata: true, DisableQueryPlanLowering: off, CompatCache: shared, LogOrderHistory: true, LogOrderHistoryMaxPages: 5}
+		for pass, which := range []int{0, 1, 0, 1} {
+			cfg.LogOrderArchive, cfg.LogOrderArchiveSHA256 = paths[which], pins[which]
+			p := newGuardTestProxy(t, cfg)
+			mux := http.NewServeMux()
+			p.RegisterProxyRoutes(mux)
+			before := reads.Load()
+			for _, tc := range cases {
+				req := request(tc.Path)
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				var got struct{ Data struct{ Result []any } }
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 200 || !reflect.DeepEqual(got.Data.Result, tc.Results[which]) {
+					t.Fatalf("lowering off %t pass %d %s: got %d %.500s want %v", off, pass, tc.Path, rec.Code, rec.Body.String(), tc.Results[which])
+				}
+			}
+			// Ten cold requests each need count and data, except last by
+			// app which shares the already verified first/last pair.
+			want := int32(0)
+			if pass < 2 {
+				want = 18
+			}
+			if delta := reads.Load() - before; delta != want {
+				t.Fatalf("pass %d: %d backend calls, want %d", pass, delta, want)
+			}
+		}
+		cfg.LogOrderArchive, cfg.LogOrderArchiveSHA256, cfg.LogOrderJSONField = "", "", "seq"
+		p := newGuardTestProxy(t, cfg)
+		before := reads.Load()
+		for _, tc := range cases {
+			req := request(tc.Path)
+			rec := httptest.NewRecorder()
+			req = req.WithContext(context.WithValue(req.Context(), orgIDKey, "1"))
+			if p.serveOrderMetric(rec, req, req.FormValue("query"), true) || rec.Body.Len() != 0 {
+				t.Fatalf("missing positions accepted after archive removal: %s %s", tc.Path, rec.Body.String())
+			}
+		}
+
+		if reads.Load() == before {
+			t.Fatal("did not inspect the unranked rows")
+		}
+		// No sealed response may survive a change to an unverified profile.
+		// Force a backend failure so a cache hit cannot pass as a fresh fallback.
+		unavailable.Store(true)
+		mux := http.NewServeMux()
+		p.RegisterProxyRoutes(mux)
+		for _, tc := range cases {
+			before := reads.Load()
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, request(tc.Path))
+			if rec.Code != http.StatusInternalServerError || rec.Body.String() != "Internal Server Error" || reads.Load() == before {
+				t.Fatalf("stale answer after removal: %s %d %.150s", tc.Path, rec.Code, rec.Body.String())
+			}
+		}
+	}
 }
