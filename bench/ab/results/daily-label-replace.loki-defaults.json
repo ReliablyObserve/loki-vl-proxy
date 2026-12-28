@@ -1,6 +1,6 @@
 {
  "label": "daily-label-replace-loki-defaults",
- "date": "2026-12-21",
+ "date": "2026-12-28",
  "set": "label-replace",
  "description": "label_replace adds its label to instant answers, to post-aggregated series and around a bare range function or a `| json` metric (PR for semantics/label-replace-new-label). L1 instant and L2 range are the registry row's form over a sum by; L3 is the transform under topk (ranked after the transform, as Loki evaluates it); L4 is an instant label_replace over a bare count_over_time (one series per stream, not one total); L5 and L6 are the transform over a `| json` metric that drops __error__ (answered by the evaluator that owns JSON parser errors). Run with the control set. L7 and L8 are the rows this change also closes: a label_replace around a binary of two sums on query_range (semantics/label-replace-range-binary-marker) and the instant label_replace around a sum by of the registry request (semantics/label-replace-instant-vector).",
  "baseline": "release",
@@ -31,19 +31,19 @@
    "shape": "L1 label_replace over sum by rate, instant",
    "range": "instant",
    "p50": {
-    "release": 0.005,
-    "main": 0.005,
-    "loki": 0.023
+    "release": 0.006,
+    "main": 0.006,
+    "loki": 0.028
    },
    "p95": {
-    "release": 0.006,
-    "main": 0.007,
-    "loki": 0.023
+    "release": 0.007,
+    "main": 0.009,
+    "loki": 0.028
    },
    "cold": {
-    "release": 0.005,
-    "main": 0.005,
-    "loki": 0.022
+    "release": 0.01,
+    "main": 0.007,
+    "loki": 0.029
    },
    "status": {
     "release": "200",
@@ -51,42 +51,42 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 30.09,
-    "main": 30.09,
-    "loki": 30.09
+    "release": 26.95,
+    "main": 26.95,
+    "loki": 26.95
    },
    "response_bytes": {
-    "release": 5156,
-    "main": 5156,
-    "loki": 5282
+    "release": 5142,
+    "main": 5142,
+    "loki": 5267
    },
    "reuse": {
     "release": {
      "cold": {
       "loki:l1_memory:requests": 4.0,
       "translations": 1.0,
-      "vl_bytes": 1662.0,
+      "vl_bytes": 1663.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "rss_before_bytes": 1180291072.0,
-      "rss_after_bytes": 1180291072.0,
-      "rss_max_sampled_bytes": 1180291072.0,
+      "rss_before_bytes": 1762201600.0,
+      "rss_after_bytes": 1762201600.0,
+      "rss_max_sampled_bytes": 1762201600.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.006426,
+      "cpu_seconds": 0.009717,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1180291072.0,
-      "rss_before_bytes": 1180291072.0,
-      "rss_max_sampled_bytes": 1180291072.0,
+      "rss_after_bytes": 1762201600.0,
+      "rss_before_bytes": 1762201600.0,
+      "rss_max_sampled_bytes": 1762201600.0,
       "rss_samples": 2.0,
-      "vl_bytes": 1761.5,
+      "vl_bytes": 1747.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "cpu_seconds": 0.006509,
+      "cpu_seconds": 0.009003,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -96,28 +96,28 @@
      "cold": {
       "loki:l1_memory:requests": 4.0,
       "translations": 1.0,
-      "vl_bytes": 1662.0,
+      "vl_bytes": 1663.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "rss_before_bytes": 1207001088.0,
-      "rss_after_bytes": 1207001088.0,
-      "rss_max_sampled_bytes": 1207001088.0,
+      "rss_before_bytes": 1709817856.0,
+      "rss_after_bytes": 1709817856.0,
+      "rss_max_sampled_bytes": 1709817856.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.006633,
+      "cpu_seconds": 0.008537,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1207001088.0,
-      "rss_before_bytes": 1207001088.0,
-      "rss_max_sampled_bytes": 1207001088.0,
+      "rss_after_bytes": 1709817856.0,
+      "rss_before_bytes": 1709817856.0,
+      "rss_max_sampled_bytes": 1709817856.0,
       "rss_samples": 2.0,
-      "vl_bytes": 1761.5,
+      "vl_bytes": 1747.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "cpu_seconds": 0.006549,
+      "cpu_seconds": 0.008907,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -334,19 +334,19 @@
    "shape": "L2 label_replace over sum by rate",
    "range": "1h",
    "p50": {
-    "main": 0.013,
-    "release": 0.013,
-    "loki": 0.029
+    "main": 0.018,
+    "release": 0.017,
+    "loki": 0.037
    },
    "p95": {
-    "main": 0.014,
-    "release": 0.014,
-    "loki": 0.032
+    "main": 0.025,
+    "release": 0.018,
+    "loki": 0.039
    },
    "cold": {
-    "main": 0.041,
-    "release": 0.042,
-    "loki": 0.16
+    "main": 0.055,
+    "release": 0.058,
+    "loki": 0.208
    },
    "status": {
     "main": "200",
@@ -354,14 +354,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "main": 100.47,
-    "release": 100.47,
-    "loki": 100.47
+    "main": 26.95,
+    "release": 26.95,
+    "loki": 26.95
    },
    "response_bytes": {
-    "main": 321864,
-    "release": 321864,
-    "loki": 322003
+    "main": 323326,
+    "release": 323326,
+    "loki": 323471
    },
    "reuse": {
     "main": {
@@ -370,23 +370,23 @@
       "loki:l1_memory:requests": 3.0,
       "vl:l1_memory:requests": 2.0,
       "loki:l1_memory:hits": 1.0,
-      "vl_bytes": 36360.0,
+      "vl_bytes": 36366.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1207001088.0,
-      "rss_after_bytes": 1207005184.0,
-      "rss_max_sampled_bytes": 1207005184.0,
+      "rss_before_bytes": 1709817856.0,
+      "rss_after_bytes": 1709817856.0,
+      "rss_max_sampled_bytes": 1709817856.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.016387,
+      "cpu_seconds": 0.021029,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1207021568.0,
-      "rss_before_bytes": 1207019520.0,
-      "rss_max_sampled_bytes": 1207021568.0,
+      "rss_after_bytes": 1709826048.0,
+      "rss_before_bytes": 1709824000.0,
+      "rss_max_sampled_bytes": 1709826048.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 2.0,
@@ -394,7 +394,7 @@
       "vl_bytes": 1643.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.015987,
+      "cpu_seconds": 0.020988,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -406,23 +406,23 @@
       "loki:l1_memory:requests": 3.0,
       "vl:l1_memory:requests": 2.0,
       "loki:l1_memory:hits": 1.0,
-      "vl_bytes": 36360.0,
+      "vl_bytes": 36366.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1180291072.0,
-      "rss_after_bytes": 1180295168.0,
-      "rss_max_sampled_bytes": 1180295168.0,
+      "rss_before_bytes": 1762201600.0,
+      "rss_after_bytes": 1762205696.0,
+      "rss_max_sampled_bytes": 1762205696.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.016838,
+      "cpu_seconds": 0.021007,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1180305408.0,
-      "rss_before_bytes": 1180303360.0,
-      "rss_max_sampled_bytes": 1180305408.0,
+      "rss_after_bytes": 1762211840.0,
+      "rss_before_bytes": 1762209792.0,
+      "rss_max_sampled_bytes": 1762211840.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 2.0,
@@ -430,7 +430,7 @@
       "vl_bytes": 1643.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.016644,
+      "cpu_seconds": 0.020904,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -480,7 +480,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 31787
+       "bytesReceived": 30943
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -546,7 +546,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 31787
+       "bytesReceived": 30943
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -644,25 +644,25 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 1.0
+   "speedup": 0.94
   },
   {
    "shape": "L2 label_replace over sum by rate",
    "range": "6h",
    "p50": {
-    "release": 0.034,
-    "main": 0.034,
-    "loki": 0.045
+    "release": 0.043,
+    "main": 0.043,
+    "loki": 0.058
    },
    "p95": {
-    "release": 0.04,
-    "main": 0.036,
-    "loki": 0.046
+    "release": 0.044,
+    "main": 0.045,
+    "loki": 0.066
    },
    "cold": {
-    "release": 0.211,
-    "main": 0.201,
-    "loki": 0.798
+    "release": 0.268,
+    "main": 0.271,
+    "loki": 1.002
    },
    "status": {
     "release": "200",
@@ -670,14 +670,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 100.47,
-    "main": 100.47,
-    "loki": 100.47
+    "release": 12.07,
+    "main": 12.07,
+    "loki": 12.07
    },
    "response_bytes": {
-    "release": 951637,
-    "main": 951639,
-    "loki": 951859
+    "release": 965893,
+    "main": 965893,
+    "loki": 966000
    },
    "reuse": {
     "release": {
@@ -686,31 +686,31 @@
       "loki:l1_memory:requests": 3.0,
       "vl:l1_memory:requests": 7.0,
       "loki:l1_memory:hits": 1.0,
-      "vl_bytes": 199107.0,
+      "vl_bytes": 199123.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1180311552.0,
-      "rss_after_bytes": 1180323840.0,
-      "rss_max_sampled_bytes": 1180323840.0,
+      "rss_before_bytes": 1762222080.0,
+      "rss_after_bytes": 1762234368.0,
+      "rss_max_sampled_bytes": 1762234368.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.039084,
+      "cpu_seconds": 0.051833,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1180340224.0,
-      "rss_before_bytes": 1180334080.0,
-      "rss_max_sampled_bytes": 1180340224.0,
+      "rss_after_bytes": 1762246656.0,
+      "rss_before_bytes": 1762244608.0,
+      "rss_max_sampled_bytes": 1762246656.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 7.0,
       "vl:l1_memory:requests": 7.0,
-      "vl_bytes": 1643.5,
+      "vl_bytes": 1643.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.035848,
+      "cpu_seconds": 0.045782,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -722,31 +722,31 @@
       "loki:l1_memory:requests": 3.0,
       "vl:l1_memory:requests": 7.0,
       "loki:l1_memory:hits": 1.0,
-      "vl_bytes": 199107.0,
+      "vl_bytes": 199123.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1207021568.0,
-      "rss_after_bytes": 1207029760.0,
-      "rss_max_sampled_bytes": 1207029760.0,
+      "rss_before_bytes": 1709834240.0,
+      "rss_after_bytes": 1709846528.0,
+      "rss_max_sampled_bytes": 1709846528.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.039935,
+      "cpu_seconds": 0.049755,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1207035904.0,
-      "rss_before_bytes": 1207033856.0,
-      "rss_max_sampled_bytes": 1207035904.0,
+      "rss_after_bytes": 1709856768.0,
+      "rss_before_bytes": 1709854720.0,
+      "rss_max_sampled_bytes": 1709856768.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 7.0,
       "vl:l1_memory:requests": 7.0,
-      "vl_bytes": 1643.5,
+      "vl_bytes": 1643.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.036164,
+      "cpu_seconds": 0.045458,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -796,7 +796,7 @@
       "statsResult": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 155831
+       "bytesReceived": 154494
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -862,7 +862,7 @@
       "statsResult": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 155831
+       "bytesReceived": 154494
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -923,7 +923,7 @@
       "result": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 3578681
+       "bytesReceived": 3578683
       },
       "statsResult": {
        "entriesFound": 6,
@@ -966,19 +966,19 @@
    "shape": "L2 label_replace over sum by rate",
    "range": "24h",
    "p50": {
-    "main": 0.03,
-    "release": 0.034,
-    "loki": 0.043
+    "main": 0.035,
+    "release": 0.035,
+    "loki": 0.055
    },
    "p95": {
-    "main": 0.05,
-    "release": 0.036,
-    "loki": 0.044
+    "main": 0.036,
+    "release": 0.035,
+    "loki": 0.06
    },
    "cold": {
-    "main": 0.713,
-    "release": 0.687,
-    "loki": 3.574
+    "main": 0.921,
+    "release": 0.904,
+    "loki": 4.284
    },
    "status": {
     "main": "200",
@@ -986,14 +986,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "main": 166.64,
-    "release": 166.64,
-    "loki": 166.64
+    "main": 340.08,
+    "release": 340.08,
+    "loki": 340.08
    },
    "response_bytes": {
-    "main": 636835,
-    "release": 636834,
-    "loki": 637077
+    "main": 637824,
+    "release": 637798,
+    "loki": 637945
    },
    "reuse": {
     "main": {
@@ -1002,23 +1002,23 @@
       "loki:l1_memory:requests": 3.0,
       "vl:l1_memory:requests": 12.0,
       "loki:l1_memory:hits": 1.0,
-      "vl_bytes": 401913.0,
+      "vl_bytes": 401907.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1207046144.0,
-      "rss_after_bytes": 1207054336.0,
-      "rss_max_sampled_bytes": 1207054336.0,
+      "rss_before_bytes": 1709858816.0,
+      "rss_after_bytes": 1709867008.0,
+      "rss_max_sampled_bytes": 1709867008.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.034721,
+      "cpu_seconds": 0.043996,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1200240640.0,
-      "rss_before_bytes": 1204092928.0,
-      "rss_max_sampled_bytes": 1204094976.0,
+      "rss_after_bytes": 1709875200.0,
+      "rss_before_bytes": 1709875200.0,
+      "rss_max_sampled_bytes": 1709875200.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 12.0,
@@ -1026,7 +1026,7 @@
       "vl_bytes": 1379.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.032182,
+      "cpu_seconds": 0.037905,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -1038,23 +1038,23 @@
       "loki:l1_memory:requests": 3.0,
       "vl:l1_memory:requests": 12.0,
       "loki:l1_memory:hits": 1.0,
-      "vl_bytes": 401913.0,
+      "vl_bytes": 401907.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1180348416.0,
-      "rss_after_bytes": 1180356608.0,
-      "rss_max_sampled_bytes": 1180356608.0,
+      "rss_before_bytes": 1762250752.0,
+      "rss_after_bytes": 1762254848.0,
+      "rss_max_sampled_bytes": 1762254848.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.03701,
+      "cpu_seconds": 0.044885,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1189001216.0,
-      "rss_before_bytes": 1182267392.0,
-      "rss_max_sampled_bytes": 1189001216.0,
+      "rss_after_bytes": 1762265088.0,
+      "rss_before_bytes": 1762258944.0,
+      "rss_max_sampled_bytes": 1762265088.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 12.0,
@@ -1062,7 +1062,7 @@
       "vl_bytes": 1379.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.035033,
+      "cpu_seconds": 0.038236,
       "metric_runs_expected": 2,
       "rss_runs_measured": 2,
       "cpu_runs_measured": 2
@@ -1112,7 +1112,7 @@
       "statsResult": {
        "entriesFound": 72,
        "entriesRequested": 72,
-       "bytesReceived": 302479
+       "bytesReceived": 301552
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1178,7 +1178,7 @@
       "statsResult": {
        "entriesFound": 24,
        "entriesRequested": 24,
-       "bytesReceived": 100655
+       "bytesReceived": 100363
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1239,7 +1239,7 @@
       "result": {
        "entriesFound": 150,
        "entriesRequested": 150,
-       "bytesReceived": 2529925
+       "bytesReceived": 2529959
       },
       "statsResult": {
        "entriesFound": 6,
@@ -1276,25 +1276,25 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 1.13
+   "speedup": 1.0
   },
   {
    "shape": "L3 topk over label_replace over sum by count",
    "range": "1h",
    "p50": {
     "release": 0.009,
-    "main": 0.006,
-    "loki": 0.029
+    "main": 0.009,
+    "loki": 0.035
    },
    "p95": {
-    "release": 0.018,
-    "main": 0.008,
-    "loki": 0.03
+    "release": 0.009,
+    "main": 0.01,
+    "loki": 0.073
    },
    "cold": {
-    "release": 0.011,
-    "main": 0.007,
-    "loki": 0.165
+    "release": 0.009,
+    "main": 0.009,
+    "loki": 0.211
    },
    "status": {
     "release": "200",
@@ -1302,14 +1302,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 6.38,
-    "main": 6.38,
-    "loki": 6.38
+    "release": 3.45,
+    "main": 3.45,
+    "loki": 3.45
    },
    "response_bytes": {
-    "release": 45606,
-    "main": 45606,
-    "loki": 46194
+    "release": 45612,
+    "main": 45612,
+    "loki": 46210
    },
    "reuse": {
     "release": {
@@ -1319,25 +1319,25 @@
       "vl:l1_memory:requests": 2.0,
       "vl:l1_memory:hits": 2.0,
       "translations": 1.0,
-      "rss_before_bytes": 1195806720.0,
-      "rss_after_bytes": 1207681024.0,
-      "rss_max_sampled_bytes": 1207681024.0,
+      "rss_before_bytes": 1762267136.0,
+      "rss_after_bytes": 1762267136.0,
+      "rss_max_sampled_bytes": 1762267136.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.016571
+      "cpu_seconds": 0.015019
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1239406592.0,
-      "rss_before_bytes": 1235322880.0,
-      "rss_max_sampled_bytes": 1239406592.0,
+      "rss_after_bytes": 1762271232.0,
+      "rss_before_bytes": 1762269184.0,
+      "rss_max_sampled_bytes": 1762271232.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 2.0,
       "vl:l1_memory:requests": 2.0,
-      "cpu_seconds": 0.013584,
+      "cpu_seconds": 0.014907,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -1350,25 +1350,25 @@
       "vl:l1_memory:requests": 2.0,
       "vl:l1_memory:hits": 2.0,
       "translations": 1.0,
-      "rss_before_bytes": 1193422848.0,
-      "rss_after_bytes": 1193426944.0,
-      "rss_max_sampled_bytes": 1193426944.0,
+      "rss_before_bytes": 1709875200.0,
+      "rss_after_bytes": 1709879296.0,
+      "rss_max_sampled_bytes": 1709879296.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.012021
+      "cpu_seconds": 0.014935
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1193426944.0,
-      "rss_before_bytes": 1193426944.0,
-      "rss_max_sampled_bytes": 1193426944.0,
+      "rss_after_bytes": 1712050176.0,
+      "rss_before_bytes": 1712050176.0,
+      "rss_max_sampled_bytes": 1712050176.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 2.0,
       "vl:l1_memory:requests": 2.0,
-      "cpu_seconds": 0.011335,
+      "cpu_seconds": 0.015707,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -1386,7 +1386,7 @@
       "statsResult": {
        "entriesFound": 2,
        "entriesRequested": 2,
-       "bytesReceived": 5503
+       "bytesReceived": 5419
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1418,7 +1418,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 33018
+       "bytesReceived": 32514
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1452,7 +1452,7 @@
       "statsResult": {
        "entriesFound": 2,
        "entriesRequested": 2,
-       "bytesReceived": 5503
+       "bytesReceived": 5419
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1484,7 +1484,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 33018
+       "bytesReceived": 32514
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1545,7 +1545,7 @@
       "result": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 254347
+       "bytesReceived": 254365
       },
       "statsResult": {
        "entriesFound": 6,
@@ -1582,25 +1582,25 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 1.5
+   "speedup": 1.0
   },
   {
    "shape": "L3 topk over label_replace over sum by count",
    "range": "6h",
    "p50": {
-    "main": 0.025,
-    "release": 0.026,
-    "loki": 0.04
+    "main": 0.031,
+    "release": 0.029,
+    "loki": 0.052
    },
    "p95": {
-    "main": 0.029,
-    "release": 0.027,
-    "loki": 0.04
+    "main": 0.084,
+    "release": 0.08,
+    "loki": 0.053
    },
    "cold": {
-    "main": 0.023,
-    "release": 0.018,
-    "loki": 0.868
+    "main": 0.038,
+    "release": 0.03,
+    "loki": 0.872
    },
    "status": {
     "main": "200",
@@ -1608,14 +1608,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "main": 0.09,
-    "release": 0.09,
-    "loki": 0.09
+    "main": 3.45,
+    "release": 3.45,
+    "loki": 3.45
    },
    "response_bytes": {
-    "main": 129159,
-    "release": 129159,
-    "loki": 129775
+    "main": 129162,
+    "release": 129162,
+    "loki": 129779
    },
    "reuse": {
     "main": {
@@ -1625,25 +1625,25 @@
       "vl:l1_memory:requests": 7.0,
       "loki:l1_memory:hits": 1.0,
       "vl:l1_memory:hits": 7.0,
-      "rss_before_bytes": 1193431040.0,
-      "rss_after_bytes": 1208365056.0,
-      "rss_max_sampled_bytes": 1208365056.0,
+      "rss_before_bytes": 1712054272.0,
+      "rss_after_bytes": 1726992384.0,
+      "rss_max_sampled_bytes": 1726992384.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.027823
+      "cpu_seconds": 0.045764
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1277208576.0,
-      "rss_before_bytes": 1259943936.0,
-      "rss_max_sampled_bytes": 1282848768.0,
+      "rss_after_bytes": 1780586496.0,
+      "rss_before_bytes": 1778173952.0,
+      "rss_max_sampled_bytes": 1780586496.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 7.0,
       "vl:l1_memory:requests": 7.0,
-      "cpu_seconds": 0.030408,
+      "cpu_seconds": 0.039259,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -1656,25 +1656,25 @@
       "vl:l1_memory:requests": 7.0,
       "loki:l1_memory:hits": 1.0,
       "vl:l1_memory:hits": 7.0,
-      "rss_before_bytes": 1239416832.0,
-      "rss_after_bytes": 1239556096.0,
-      "rss_max_sampled_bytes": 1239556096.0,
+      "rss_before_bytes": 1762271232.0,
+      "rss_after_bytes": 1777205248.0,
+      "rss_max_sampled_bytes": 1777205248.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.022705
+      "cpu_seconds": 0.037156
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1280935936.0,
-      "rss_before_bytes": 1262796800.0,
-      "rss_max_sampled_bytes": 1280935936.0,
+      "rss_after_bytes": 1832402944.0,
+      "rss_before_bytes": 1824645120.0,
+      "rss_max_sampled_bytes": 1832402944.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 7.0,
       "vl:l1_memory:requests": 7.0,
-      "cpu_seconds": 0.030861,
+      "cpu_seconds": 0.036344,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -1692,7 +1692,7 @@
       "statsResult": {
        "entriesFound": 7,
        "entriesRequested": 7,
-       "bytesReceived": 26159
+       "bytesReceived": 25945
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1724,7 +1724,7 @@
       "statsResult": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 156954
+       "bytesReceived": 155670
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1758,7 +1758,7 @@
       "statsResult": {
        "entriesFound": 7,
        "entriesRequested": 7,
-       "bytesReceived": 26159
+       "bytesReceived": 25945
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1790,7 +1790,7 @@
       "statsResult": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 156954
+       "bytesReceived": 155670
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -1851,7 +1851,7 @@
       "result": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 743622
+       "bytesReceived": 743607
       },
       "statsResult": {
        "entriesFound": 6,
@@ -1888,25 +1888,25 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 1.04
+   "speedup": 0.94
   },
   {
    "shape": "L3 topk over label_replace over sum by count",
    "range": "24h",
    "p50": {
-    "release": 0.019,
-    "main": 0.02,
-    "loki": 0.039
+    "release": 0.021,
+    "main": 0.022,
+    "loki": 0.053
    },
    "p95": {
-    "release": 0.021,
-    "main": 0.021,
-    "loki": 0.041
+    "release": 0.022,
+    "main": 0.024,
+    "loki": 0.133
    },
    "cold": {
     "release": 0.019,
-    "main": 0.016,
-    "loki": 3.231
+    "main": 0.02,
+    "loki": 4.031
    },
    "status": {
     "release": "200",
@@ -1914,14 +1914,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 3.18,
-    "main": 3.18,
-    "loki": 3.18
+    "release": 4.22,
+    "main": 4.22,
+    "loki": 4.22
    },
    "response_bytes": {
-    "release": 87421,
-    "main": 87421,
-    "loki": 88071
+    "release": 87399,
+    "main": 87399,
+    "loki": 88041
    },
    "reuse": {
     "release": {
@@ -1931,25 +1931,25 @@
       "vl:l1_memory:requests": 12.0,
       "loki:l1_memory:hits": 1.0,
       "vl:l1_memory:hits": 12.0,
-      "rss_before_bytes": 1341825024.0,
-      "rss_after_bytes": 1351565312.0,
-      "rss_max_sampled_bytes": 1351565312.0,
+      "rss_before_bytes": 1837019136.0,
+      "rss_after_bytes": 1837023232.0,
+      "rss_max_sampled_bytes": 1837023232.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.024765
+      "cpu_seconds": 0.02754
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1369430016.0,
-      "rss_before_bytes": 1356435456.0,
-      "rss_max_sampled_bytes": 1369430016.0,
+      "rss_after_bytes": 1842688000.0,
+      "rss_before_bytes": 1839855616.0,
+      "rss_max_sampled_bytes": 1842688000.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 12.0,
       "vl:l1_memory:requests": 12.0,
-      "cpu_seconds": 0.025116,
+      "cpu_seconds": 0.027502,
       "metric_runs_expected": 2,
       "rss_runs_measured": 2,
       "cpu_runs_measured": 2
@@ -1962,25 +1962,25 @@
       "vl:l1_memory:requests": 12.0,
       "loki:l1_memory:hits": 1.0,
       "vl:l1_memory:hits": 12.0,
-      "rss_before_bytes": 1210445824.0,
-      "rss_after_bytes": 1200279552.0,
-      "rss_max_sampled_bytes": 1210445824.0,
+      "rss_before_bytes": 1803202560.0,
+      "rss_after_bytes": 1803730944.0,
+      "rss_max_sampled_bytes": 1803730944.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.024094
+      "cpu_seconds": 0.026804
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1083355136.0,
-      "rss_before_bytes": 1068290048.0,
-      "rss_max_sampled_bytes": 1083355136.0,
+      "rss_after_bytes": 1815744512.0,
+      "rss_before_bytes": 1807759360.0,
+      "rss_max_sampled_bytes": 1815744512.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 12.0,
       "vl:l1_memory:requests": 12.0,
-      "cpu_seconds": 0.025465,
+      "cpu_seconds": 0.03058,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -1998,7 +1998,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 50419
+       "bytesReceived": 50243
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -2030,7 +2030,7 @@
       "statsResult": {
        "entriesFound": 24,
        "entriesRequested": 24,
-       "bytesReceived": 100838
+       "bytesReceived": 100486
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -2064,7 +2064,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 50511
+       "bytesReceived": 50315
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -2096,7 +2096,7 @@
       "statsResult": {
        "entriesFound": 72,
        "entriesRequested": 72,
-       "bytesReceived": 303066
+       "bytesReceived": 301890
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -2157,7 +2157,7 @@
       "result": {
        "entriesFound": 150,
        "entriesRequested": 150,
-       "bytesReceived": 603758
+       "bytesReceived": 603802
       },
       "statsResult": {
        "entriesFound": 6,
@@ -2200,19 +2200,19 @@
    "shape": "L4 label_replace over bare count_over_time, instant",
    "range": "instant",
    "p50": {
-    "main": 0.007,
-    "release": 0.007,
-    "loki": 0.009
+    "main": 0.009,
+    "release": 0.009,
+    "loki": 0.011
    },
    "p95": {
-    "main": 0.007,
-    "release": 0.008,
-    "loki": 0.009
+    "main": 0.009,
+    "release": 0.011,
+    "loki": 0.014
    },
    "cold": {
-    "main": 0.007,
-    "release": 0.007,
-    "loki": 0.009
+    "main": 0.009,
+    "release": 0.013,
+    "loki": 0.011
    },
    "status": {
     "main": "200",
@@ -2220,42 +2220,42 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "main": 9.57,
-    "release": 9.57,
-    "loki": 9.57
+    "main": 10.66,
+    "release": 10.66,
+    "loki": 10.66
    },
    "response_bytes": {
-    "main": 19181,
-    "release": 19181,
-    "loki": 19290
+    "main": 18641,
+    "release": 18641,
+    "loki": 18759
    },
    "reuse": {
     "main": {
      "cold": {
       "loki:l1_memory:requests": 4.0,
       "translations": 1.0,
-      "vl_bytes": 15785.0,
+      "vl_bytes": 17001.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "rss_before_bytes": 1123106816.0,
-      "rss_after_bytes": 1123106816.0,
-      "rss_max_sampled_bytes": 1123106816.0,
+      "rss_before_bytes": 1840824320.0,
+      "rss_after_bytes": 1840824320.0,
+      "rss_max_sampled_bytes": 1840824320.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.008094,
+      "cpu_seconds": 0.012066,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1123110912.0,
-      "rss_before_bytes": 1123110912.0,
-      "rss_max_sampled_bytes": 1123110912.0,
+      "rss_after_bytes": 1840830464.0,
+      "rss_before_bytes": 1840826368.0,
+      "rss_max_sampled_bytes": 1840830464.0,
       "rss_samples": 2.0,
-      "vl_bytes": 17304.5,
+      "vl_bytes": 16388.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "cpu_seconds": 0.008641,
+      "cpu_seconds": 0.0123,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -2265,28 +2265,28 @@
      "cold": {
       "loki:l1_memory:requests": 4.0,
       "translations": 1.0,
-      "vl_bytes": 15785.0,
+      "vl_bytes": 17001.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "rss_before_bytes": 1377554432.0,
-      "rss_after_bytes": 1377554432.0,
-      "rss_max_sampled_bytes": 1377554432.0,
+      "rss_before_bytes": 1842688000.0,
+      "rss_after_bytes": 1842688000.0,
+      "rss_max_sampled_bytes": 1842688000.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.007838,
+      "cpu_seconds": 0.015116,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1377558528.0,
-      "rss_before_bytes": 1377556480.0,
-      "rss_max_sampled_bytes": 1377558528.0,
+      "rss_after_bytes": 1842692096.0,
+      "rss_before_bytes": 1842692096.0,
+      "rss_max_sampled_bytes": 1842692096.0,
       "rss_samples": 2.0,
-      "vl_bytes": 17304.5,
+      "vl_bytes": 16388.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "cpu_seconds": 0.00839,
+      "cpu_seconds": 0.012086,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -2503,19 +2503,19 @@
    "shape": "L5 label_replace over json sum by, instant",
    "range": "instant",
    "p50": {
-    "release": 0.012,
-    "main": 0.012,
-    "loki": 0.009
+    "release": 0.016,
+    "main": 0.016,
+    "loki": 0.012
    },
    "p95": {
-    "release": 0.014,
-    "main": 0.013,
-    "loki": 0.011
+    "release": 0.017,
+    "main": 0.018,
+    "loki": 0.012
    },
    "cold": {
-    "release": 0.011,
-    "main": 0.011,
-    "loki": 0.008
+    "release": 0.018,
+    "main": 0.018,
+    "loki": 0.012
    },
    "status": {
     "release": "200",
@@ -2523,14 +2523,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 9.57,
-    "main": 9.57,
-    "loki": 9.57
+    "release": 53.02,
+    "main": 53.02,
+    "loki": 53.02
    },
    "response_bytes": {
-    "release": 3661,
+    "release": 3662,
     "main": 3661,
-    "loki": 3763
+    "loki": 3762
    },
    "reuse": {
     "release": {
@@ -2538,28 +2538,28 @@
       "loki:l1_memory:requests": 5.0,
       "loki:l1_memory:hits": 1.0,
       "translations": 1.0,
-      "vl_bytes": 797385.0,
+      "vl_bytes": 940783.0,
       "vl_calls:select_logsql_query": 1.0,
-      "rss_before_bytes": 1377558528.0,
-      "rss_after_bytes": 1377566720.0,
-      "rss_max_sampled_bytes": 1377566720.0,
+      "rss_before_bytes": 1842696192.0,
+      "rss_after_bytes": 1842700288.0,
+      "rss_max_sampled_bytes": 1842700288.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.015082,
+      "cpu_seconds": 0.022938,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 2.0,
       "loki:l1_memory:requests": 4.0,
-      "rss_after_bytes": 1377570816.0,
-      "rss_before_bytes": 1377570816.0,
-      "rss_max_sampled_bytes": 1377570816.0,
+      "rss_after_bytes": 1842704384.0,
+      "rss_before_bytes": 1842702336.0,
+      "rss_max_sampled_bytes": 1842704384.0,
       "rss_samples": 2.0,
-      "vl_bytes": 894020.0,
+      "vl_bytes": 832637.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_query": 1.0,
-      "cpu_seconds": 0.015913,
+      "cpu_seconds": 0.02059,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -2570,28 +2570,28 @@
       "loki:l1_memory:requests": 5.0,
       "loki:l1_memory:hits": 1.0,
       "translations": 1.0,
-      "vl_bytes": 797385.0,
+      "vl_bytes": 940783.0,
       "vl_calls:select_logsql_query": 1.0,
-      "rss_before_bytes": 1123110912.0,
-      "rss_after_bytes": 1123123200.0,
-      "rss_max_sampled_bytes": 1123123200.0,
+      "rss_before_bytes": 1840832512.0,
+      "rss_after_bytes": 1840836608.0,
+      "rss_max_sampled_bytes": 1840836608.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.015634,
+      "cpu_seconds": 0.023262,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 2.0,
       "loki:l1_memory:requests": 4.0,
-      "rss_after_bytes": 1123127296.0,
-      "rss_before_bytes": 1123125248.0,
-      "rss_max_sampled_bytes": 1123127296.0,
+      "rss_after_bytes": 1840844800.0,
+      "rss_before_bytes": 1840842752.0,
+      "rss_max_sampled_bytes": 1840844800.0,
       "rss_samples": 2.0,
-      "vl_bytes": 894020.0,
+      "vl_bytes": 832637.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_query": 1.0,
-      "cpu_seconds": 0.01597,
+      "cpu_seconds": 0.020824,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -2808,19 +2808,19 @@
    "shape": "L6 label_replace over json sum by",
    "range": "1h",
    "p50": {
-    "main": 0.005,
-    "release": 0.005,
-    "loki": 0.011
+    "main": 0.007,
+    "release": 0.007,
+    "loki": 0.014
    },
    "p95": {
-    "main": 0.006,
-    "release": 0.006,
-    "loki": 0.012
+    "main": 0.009,
+    "release": 0.008,
+    "loki": 0.017
    },
    "cold": {
-    "main": 0.039,
-    "release": 0.043,
-    "loki": 0.044
+    "main": 0.062,
+    "release": 0.057,
+    "loki": 0.077
    },
    "status": {
     "main": "200",
@@ -2828,14 +2828,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "main": 154.42,
-    "release": 154.42,
-    "loki": 154.42
+    "main": 211.66,
+    "release": 211.66,
+    "loki": 211.66
    },
    "response_bytes": {
     "main": 18062,
     "release": 18062,
-    "loki": 18193
+    "loki": 18195
    },
    "reuse": {
     "main": {
@@ -2844,24 +2844,24 @@
       "loki:l1_memory:requests": 4.0,
       "vl:l1_memory:requests": 2.0,
       "loki:l1_memory:hits": 2.0,
-      "vl_bytes": 4864.0,
+      "vl_bytes": 4868.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1123131392.0,
-      "rss_after_bytes": 1123131392.0,
-      "rss_max_sampled_bytes": 1123131392.0,
+      "rss_before_bytes": 1840844800.0,
+      "rss_after_bytes": 1840844800.0,
+      "rss_max_sampled_bytes": 1840844800.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.008177,
+      "cpu_seconds": 0.011212,
       "vl_calls": 2.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 2.0,
       "loki:l1_memory:requests": 4.0,
-      "rss_after_bytes": 1128062976.0,
-      "rss_before_bytes": 1127075840.0,
-      "rss_max_sampled_bytes": 1128062976.0,
+      "rss_after_bytes": 1840844800.0,
+      "rss_before_bytes": 1840844800.0,
+      "rss_max_sampled_bytes": 1840844800.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:hits": 1.0,
       "unknown:l1_memory:requests": 1.0,
@@ -2871,7 +2871,7 @@
       "vl_calls": 2.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.008769,
+      "cpu_seconds": 0.01109,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -2883,24 +2883,24 @@
       "loki:l1_memory:requests": 4.0,
       "vl:l1_memory:requests": 2.0,
       "loki:l1_memory:hits": 2.0,
-      "vl_bytes": 4864.0,
+      "vl_bytes": 4868.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1377656832.0,
-      "rss_after_bytes": 1367490560.0,
-      "rss_max_sampled_bytes": 1377656832.0,
+      "rss_before_bytes": 1842708480.0,
+      "rss_after_bytes": 1842708480.0,
+      "rss_max_sampled_bytes": 1842708480.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.103245,
+      "cpu_seconds": 0.010958,
       "vl_calls": 2.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 2.0,
       "loki:l1_memory:requests": 4.0,
-      "rss_after_bytes": 1228386304.0,
-      "rss_before_bytes": 1236897792.0,
-      "rss_max_sampled_bytes": 1236897792.0,
+      "rss_after_bytes": 1842712576.0,
+      "rss_before_bytes": 1842712576.0,
+      "rss_max_sampled_bytes": 1842712576.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:hits": 1.0,
       "unknown:l1_memory:requests": 1.0,
@@ -2910,7 +2910,7 @@
       "vl_calls": 2.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.009914,
+      "cpu_seconds": 0.010764,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -2960,7 +2960,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 12968
+       "bytesReceived": 12697
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3026,7 +3026,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 12968
+       "bytesReceived": 12697
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3130,19 +3130,19 @@
    "shape": "L6 label_replace over json sum by",
    "range": "6h",
    "p50": {
-    "release": 0.009,
+    "release": 0.01,
     "main": 0.009,
-    "loki": 0.014
+    "loki": 0.018
    },
    "p95": {
-    "release": 0.01,
-    "main": 0.011,
-    "loki": 0.014
+    "release": 0.012,
+    "main": 0.01,
+    "loki": 0.021
    },
    "cold": {
-    "release": 0.194,
-    "main": 0.216,
-    "loki": 0.186
+    "release": 0.273,
+    "main": 0.272,
+    "loki": 0.267
    },
    "status": {
     "release": "200",
@@ -3150,14 +3150,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 289.29,
-    "main": 289.29,
-    "loki": 289.29
+    "release": 283.07,
+    "main": 283.07,
+    "loki": 283.07
    },
    "response_bytes": {
-    "release": 46875,
+    "release": 46874,
     "main": 46874,
-    "loki": 47079
+    "loki": 47075
    },
    "reuse": {
     "release": {
@@ -3167,24 +3167,24 @@
       "vl:l1_memory:requests": 7.0,
       "unknown:l1_memory:hits": 1.0,
       "loki:l1_memory:hits": 2.0,
-      "vl_bytes": 26417.0,
+      "vl_bytes": 26418.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1129832448.0,
-      "rss_after_bytes": 1110032384.0,
-      "rss_max_sampled_bytes": 1129832448.0,
+      "rss_before_bytes": 1842712576.0,
+      "rss_after_bytes": 1842716672.0,
+      "rss_max_sampled_bytes": 1842716672.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.014823,
+      "cpu_seconds": 0.014496,
       "vl_calls": 2.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 2.0,
       "loki:l1_memory:requests": 4.0,
-      "rss_after_bytes": 1110036480.0,
-      "rss_before_bytes": 1110036480.0,
-      "rss_max_sampled_bytes": 1110036480.0,
+      "rss_after_bytes": 1842716672.0,
+      "rss_before_bytes": 1842716672.0,
+      "rss_max_sampled_bytes": 1842716672.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:hits": 1.0,
       "unknown:l1_memory:requests": 1.0,
@@ -3194,7 +3194,7 @@
       "vl_calls": 2.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.00966,
+      "cpu_seconds": 0.013118,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -3207,24 +3207,24 @@
       "vl:l1_memory:requests": 7.0,
       "unknown:l1_memory:hits": 1.0,
       "loki:l1_memory:hits": 2.0,
-      "vl_bytes": 26417.0,
+      "vl_bytes": 26418.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1133985792.0,
-      "rss_after_bytes": 1134972928.0,
-      "rss_max_sampled_bytes": 1134972928.0,
+      "rss_before_bytes": 1840848896.0,
+      "rss_after_bytes": 1840848896.0,
+      "rss_max_sampled_bytes": 1840848896.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.01052,
+      "cpu_seconds": 0.013942,
       "vl_calls": 2.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 2.0,
       "loki:l1_memory:requests": 4.0,
-      "rss_after_bytes": 1139857408.0,
-      "rss_before_bytes": 1138925568.0,
-      "rss_max_sampled_bytes": 1139912704.0,
+      "rss_after_bytes": 1840855040.0,
+      "rss_before_bytes": 1840850944.0,
+      "rss_max_sampled_bytes": 1840855040.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:hits": 1.0,
       "unknown:l1_memory:requests": 1.0,
@@ -3234,7 +3234,7 @@
       "vl_calls": 2.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.010648,
+      "cpu_seconds": 0.013192,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -3284,7 +3284,7 @@
       "statsResult": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 65705
+       "bytesReceived": 65506
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3350,7 +3350,7 @@
       "statsResult": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 65705
+       "bytesReceived": 65506
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3411,7 +3411,7 @@
       "result": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 258045
+       "bytesReceived": 258088
       },
       "statsResult": {
        "entriesFound": 6,
@@ -3448,25 +3448,25 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 1.0
+   "speedup": 1.11
   },
   {
    "shape": "L6 label_replace over json sum by",
    "range": "24h",
    "p50": {
-    "main": 0.008,
-    "release": 0.01,
-    "loki": 0.013
+    "main": 0.009,
+    "release": 0.009,
+    "loki": 0.017
    },
    "p95": {
-    "main": 0.009,
-    "release": 0.013,
-    "loki": 0.015
+    "main": 0.01,
+    "release": 0.009,
+    "loki": 0.018
    },
    "cold": {
-    "main": 0.73,
-    "release": 0.765,
-    "loki": 0.726
+    "main": 1.079,
+    "release": 1.058,
+    "loki": 1.103
    },
    "status": {
     "main": "200",
@@ -3474,14 +3474,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "main": 289.29,
-    "release": 289.29,
-    "loki": 289.29
+    "main": 283.07,
+    "release": 283.07,
+    "loki": 188.13
    },
    "response_bytes": {
-    "main": 32480,
-    "release": 32478,
-    "loki": 32703
+    "main": 32479,
+    "release": 32479,
+    "loki": 32709
    },
    "reuse": {
     "main": {
@@ -3494,21 +3494,21 @@
       "vl_bytes": 52252.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1049124864.0,
-      "rss_after_bytes": 1040941056.0,
-      "rss_max_sampled_bytes": 1049124864.0,
+      "rss_before_bytes": 1840857088.0,
+      "rss_after_bytes": 1840857088.0,
+      "rss_max_sampled_bytes": 1840857088.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.011845,
+      "cpu_seconds": 0.013098,
       "vl_calls": 2.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 2.0,
       "loki:l1_memory:requests": 4.0,
-      "rss_after_bytes": 1040945152.0,
-      "rss_before_bytes": 1040945152.0,
-      "rss_max_sampled_bytes": 1040945152.0,
+      "rss_after_bytes": 1840865280.0,
+      "rss_before_bytes": 1840863232.0,
+      "rss_max_sampled_bytes": 1840865280.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:hits": 1.0,
       "unknown:l1_memory:requests": 1.0,
@@ -3518,7 +3518,7 @@
       "vl_calls": 2.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.009913,
+      "cpu_seconds": 0.012921,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -3534,31 +3534,32 @@
       "vl_bytes": 52252.0,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1110036480.0,
-      "rss_after_bytes": 1110036480.0,
-      "rss_max_sampled_bytes": 1110036480.0,
+      "rss_before_bytes": 1842716672.0,
+      "rss_after_bytes": 1842716672.0,
+      "rss_max_sampled_bytes": 1842716672.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.010474,
+      "cpu_seconds": 0.012747,
       "vl_calls": 2.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 2.0,
       "loki:l1_memory:requests": 4.0,
-      "rss_after_bytes": 1110038528.0,
-      "rss_before_bytes": 1110036480.0,
-      "rss_max_sampled_bytes": 1110038528.0,
+      "rss_after_bytes": 1842716672.0,
+      "rss_before_bytes": 1842716672.0,
+      "rss_max_sampled_bytes": 1842716672.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:hits": 1.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 12.0,
       "vl:l1_memory:requests": 12.0,
-      "vl_bytes": 232.0,
-      "vl_calls": 2.0,
+      "vl_bytes": 238.5,
+      "vl_calls": 2.5,
       "vl_calls:select_logsql_query": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.01052,
+      "vl_calls:select_logsql_stream_field_names": 0.5,
+      "cpu_seconds": 0.012749,
       "metric_runs_expected": 2,
       "rss_runs_measured": 2,
       "cpu_runs_measured": 2
@@ -3608,7 +3609,7 @@
       "statsResult": {
        "entriesFound": 72,
        "entriesRequested": 72,
-       "bytesReceived": 127786
+       "bytesReceived": 127173
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3674,7 +3675,7 @@
       "statsResult": {
        "entriesFound": 24,
        "entriesRequested": 24,
-       "bytesReceived": 42549
+       "bytesReceived": 42335
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3735,7 +3736,7 @@
       "result": {
        "entriesFound": 150,
        "entriesRequested": 150,
-       "bytesReceived": 237747
+       "bytesReceived": 237694
       },
       "statsResult": {
        "entriesFound": 6,
@@ -3772,25 +3773,25 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 1.25
+   "speedup": 1.0
   },
   {
    "shape": "L7 label_replace around a binary of two sums by level",
    "range": "1h",
    "p50": {
-    "release": 0.016,
-    "main": 0.017,
-    "loki": 0.008
-   },
-   "p95": {
-    "release": 0.022,
-    "main": 0.023,
+    "release": 0.023,
+    "main": 0.022,
     "loki": 0.009
    },
+   "p95": {
+    "release": 0.025,
+    "main": 0.022,
+    "loki": 0.01
+   },
    "cold": {
-    "release": 0.02,
-    "main": 0.018,
-    "loki": 0.021
+    "release": 0.027,
+    "main": 0.027,
+    "loki": 0.031
    },
    "status": {
     "release": "200",
@@ -3798,14 +3799,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 17.19,
-    "main": 17.19,
-    "loki": 17.19
+    "release": 18.45,
+    "main": 18.45,
+    "loki": 18.45
    },
    "response_bytes": {
-    "release": 40505,
-    "main": 40505,
-    "loki": 40630
+    "release": 40507,
+    "main": 40507,
+    "loki": 40641
    },
    "reuse": {
     "release": {
@@ -3816,23 +3817,23 @@
       "loki:l1_memory:hits": 3.0,
       "vl:l1_memory:hits": 2.0,
       "translations": 2.0,
-      "vl_bytes": 7001.0,
+      "vl_bytes": 6993.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1110040576.0,
-      "rss_after_bytes": 1110048768.0,
-      "rss_max_sampled_bytes": 1110048768.0,
+      "rss_before_bytes": 1842716672.0,
+      "rss_after_bytes": 1842728960.0,
+      "rss_max_sampled_bytes": 1842728960.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.021822,
+      "cpu_seconds": 0.030196,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
-      "loki:l1_memory:hits": 11.0,
-      "loki:l1_memory:requests": 13.0,
-      "rss_after_bytes": 1110063104.0,
-      "rss_before_bytes": 1110059008.0,
-      "rss_max_sampled_bytes": 1110063104.0,
+      "loki:l1_memory:hits": 13.0,
+      "loki:l1_memory:requests": 15.0,
+      "rss_after_bytes": 1842747392.0,
+      "rss_before_bytes": 1842741248.0,
+      "rss_max_sampled_bytes": 1842747392.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 2.0,
       "vl:l1_memory:hits": 2.0,
@@ -3840,7 +3841,7 @@
       "vl_bytes": 329.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.021055,
+      "cpu_seconds": 0.02833,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -3854,23 +3855,23 @@
       "loki:l1_memory:hits": 3.0,
       "vl:l1_memory:hits": 2.0,
       "translations": 2.0,
-      "vl_bytes": 7001.0,
+      "vl_bytes": 6993.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1040949248.0,
-      "rss_after_bytes": 1040953344.0,
-      "rss_max_sampled_bytes": 1040953344.0,
+      "rss_before_bytes": 1840865280.0,
+      "rss_after_bytes": 1840865280.0,
+      "rss_max_sampled_bytes": 1840865280.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.021221,
+      "cpu_seconds": 0.028881,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
-      "loki:l1_memory:hits": 11.0,
-      "loki:l1_memory:requests": 13.0,
-      "rss_after_bytes": 1040973824.0,
-      "rss_before_bytes": 1040967680.0,
-      "rss_max_sampled_bytes": 1040973824.0,
+      "loki:l1_memory:hits": 13.0,
+      "loki:l1_memory:requests": 15.0,
+      "rss_after_bytes": 1840887808.0,
+      "rss_before_bytes": 1840883712.0,
+      "rss_max_sampled_bytes": 1840887808.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 2.0,
       "vl:l1_memory:hits": 2.0,
@@ -3878,7 +3879,7 @@
       "vl_bytes": 329.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.021633,
+      "cpu_seconds": 0.028368,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -3896,7 +3897,7 @@
       "statsResult": {
        "entriesFound": 2,
        "entriesRequested": 4,
-       "bytesReceived": 2748
+       "bytesReceived": 2728
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3921,14 +3922,14 @@
      },
      "warm": {
       "result": {
-       "entriesFound": 36,
-       "entriesRequested": 48,
-       "bytesReceived": 172424
+       "entriesFound": 48,
+       "entriesRequested": 60,
+       "bytesReceived": 169550
       },
       "statsResult": {
-       "entriesFound": 12,
-       "entriesRequested": 12,
-       "bytesReceived": 19771
+       "entriesFound": 11,
+       "entriesRequested": 11,
+       "bytesReceived": 18048
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3962,7 +3963,7 @@
       "statsResult": {
        "entriesFound": 2,
        "entriesRequested": 4,
-       "bytesReceived": 2748
+       "bytesReceived": 2728
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -3987,14 +3988,14 @@
      },
      "warm": {
       "result": {
-       "entriesFound": 36,
-       "entriesRequested": 48,
-       "bytesReceived": 172613
+       "entriesFound": 48,
+       "entriesRequested": 60,
+       "bytesReceived": 169360
       },
       "statsResult": {
-       "entriesFound": 11,
-       "entriesRequested": 11,
-       "bytesReceived": 18034
+       "entriesFound": 12,
+       "entriesRequested": 12,
+       "bytesReceived": 19801
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4055,7 +4056,7 @@
       "result": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 250455
+       "bytesReceived": 250462
       },
       "statsResult": {
        "entriesFound": 12,
@@ -4097,25 +4098,25 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 0.94
+   "speedup": 1.05
   },
   {
    "shape": "L7 label_replace around a binary of two sums by level",
    "range": "6h",
    "p50": {
-    "main": 0.04,
-    "release": 0.04,
-    "loki": 0.009
+    "main": 0.054,
+    "release": 0.054,
+    "loki": 0.01
    },
    "p95": {
-    "main": 0.042,
-    "release": 0.04,
-    "loki": 0.012
+    "main": 0.056,
+    "release": 0.055,
+    "loki": 0.011
    },
    "cold": {
-    "main": 0.058,
-    "release": 0.058,
-    "loki": 0.089
+    "main": 0.076,
+    "release": 0.077,
+    "loki": 0.145
    },
    "status": {
     "main": "200",
@@ -4123,14 +4124,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "main": 43.55,
-    "release": 43.55,
-    "loki": 43.55
+    "main": 61.22,
+    "release": 61.22,
+    "loki": 61.22
    },
    "response_bytes": {
     "main": 113957,
-    "release": 113956,
-    "loki": 114160
+    "release": 113958,
+    "loki": 114161
    },
    "reuse": {
     "main": {
@@ -4140,31 +4141,31 @@
       "vl:l1_memory:requests": 14.0,
       "loki:l1_memory:hits": 5.0,
       "vl:l1_memory:hits": 7.0,
-      "vl_bytes": 38167.0,
+      "vl_bytes": 38172.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1040986112.0,
-      "rss_after_bytes": 1040990208.0,
-      "rss_max_sampled_bytes": 1040990208.0,
+      "rss_before_bytes": 1840893952.0,
+      "rss_after_bytes": 1840902144.0,
+      "rss_max_sampled_bytes": 1840902144.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.051088,
+      "cpu_seconds": 0.066102,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
-      "loki:l1_memory:hits": 21.0,
-      "loki:l1_memory:requests": 23.0,
-      "rss_after_bytes": 1041008640.0,
-      "rss_before_bytes": 1041004544.0,
-      "rss_max_sampled_bytes": 1041008640.0,
+      "loki:l1_memory:hits": 22.0,
+      "loki:l1_memory:requests": 24.0,
+      "rss_after_bytes": 1840920576.0,
+      "rss_before_bytes": 1840916480.0,
+      "rss_max_sampled_bytes": 1840920576.0,
       "rss_samples": 2.0,
-      "unknown:l1_memory:requests": 2.0,
-      "vl:l1_memory:hits": 2.0,
-      "vl:l1_memory:requests": 2.0,
+      "unknown:l1_memory:requests": 1.0,
+      "vl:l1_memory:hits": 1.0,
+      "vl:l1_memory:requests": 1.0,
       "vl_bytes": 329.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.043571,
+      "cpu_seconds": 0.059835,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -4177,23 +4178,23 @@
       "vl:l1_memory:requests": 14.0,
       "loki:l1_memory:hits": 5.0,
       "vl:l1_memory:hits": 7.0,
-      "vl_bytes": 38167.0,
+      "vl_bytes": 38172.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1110069248.0,
-      "rss_after_bytes": 1110085632.0,
-      "rss_max_sampled_bytes": 1110085632.0,
+      "rss_before_bytes": 1842753536.0,
+      "rss_after_bytes": 1842769920.0,
+      "rss_max_sampled_bytes": 1842769920.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.049799,
+      "cpu_seconds": 0.064976,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
-      "loki:l1_memory:hits": 20.0,
-      "loki:l1_memory:requests": 22.0,
-      "rss_after_bytes": 1110104064.0,
-      "rss_before_bytes": 1110099968.0,
-      "rss_max_sampled_bytes": 1110104064.0,
+      "loki:l1_memory:hits": 22.0,
+      "loki:l1_memory:requests": 24.0,
+      "rss_after_bytes": 1842792448.0,
+      "rss_before_bytes": 1842788352.0,
+      "rss_max_sampled_bytes": 1842792448.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 1.0,
@@ -4201,7 +4202,7 @@
       "vl_bytes": 329.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.043239,
+      "cpu_seconds": 0.059291,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -4219,7 +4220,7 @@
       "statsResult": {
        "entriesFound": 7,
        "entriesRequested": 14,
-       "bytesReceived": 15114
+       "bytesReceived": 15092
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4244,14 +4245,14 @@
      },
      "warm": {
       "result": {
-       "entriesFound": 96,
-       "entriesRequested": 108,
-       "bytesReceived": 563597
+       "entriesFound": 108,
+       "entriesRequested": 120,
+       "bytesReceived": 567848
       },
       "statsResult": {
-       "entriesFound": 11,
-       "entriesRequested": 11,
-       "bytesReceived": 18146
+       "entriesFound": 7,
+       "entriesRequested": 7,
+       "bytesReceived": 11500
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4285,7 +4286,7 @@
       "statsResult": {
        "entriesFound": 7,
        "entriesRequested": 14,
-       "bytesReceived": 15114
+       "bytesReceived": 15090
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4310,14 +4311,14 @@
      },
      "warm": {
       "result": {
-       "entriesFound": 96,
-       "entriesRequested": 108,
-       "bytesReceived": 564055
+       "entriesFound": 108,
+       "entriesRequested": 120,
+       "bytesReceived": 567771
       },
       "statsResult": {
        "entriesFound": 7,
        "entriesRequested": 7,
-       "bytesReceived": 11592
+       "bytesReceived": 11642
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4351,7 +4352,7 @@
       "statsResult": {
        "entriesFound": 16,
        "entriesRequested": 16,
-       "bytesReceived": 6800
+       "bytesReceived": 4928
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4378,12 +4379,12 @@
       "result": {
        "entriesFound": 42,
        "entriesRequested": 42,
-       "bytesReceived": 730329
+       "bytesReceived": 730457
       },
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 7908
+       "bytesReceived": 5100
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4426,19 +4427,19 @@
    "shape": "L7 label_replace around a binary of two sums by level",
    "range": "24h",
    "p50": {
-    "release": 0.035,
-    "main": 0.029,
-    "loki": 0.009
-   },
-   "p95": {
-    "release": 0.04,
-    "main": 0.029,
+    "release": 0.037,
+    "main": 0.04,
     "loki": 0.012
    },
+   "p95": {
+    "release": 0.037,
+    "main": 0.044,
+    "loki": 0.013
+   },
    "cold": {
-    "release": 0.087,
-    "main": 0.087,
-    "loki": 0.343
+    "release": 0.123,
+    "main": 0.124,
+    "loki": 0.434
    },
    "status": {
     "release": "200",
@@ -4446,14 +4447,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 43.55,
-    "main": 43.55,
-    "loki": 43.55
+    "release": 61.22,
+    "main": 61.22,
+    "loki": 61.22
    },
    "response_bytes": {
     "release": 77241,
-    "main": 77241,
-    "loki": 77467
+    "main": 77240,
+    "loki": 77466
    },
    "reuse": {
     "release": {
@@ -4463,23 +4464,23 @@
       "vl:l1_memory:requests": 24.0,
       "loki:l1_memory:hits": 5.0,
       "vl:l1_memory:hits": 12.0,
-      "vl_bytes": 78123.0,
+      "vl_bytes": 78059.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1110110208.0,
-      "rss_after_bytes": 1110118400.0,
-      "rss_max_sampled_bytes": 1110118400.0,
+      "rss_before_bytes": 1842798592.0,
+      "rss_after_bytes": 1842802688.0,
+      "rss_max_sampled_bytes": 1842802688.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.039011,
+      "cpu_seconds": 0.05135,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
-      "loki:l1_memory:hits": 30.0,
-      "loki:l1_memory:requests": 32.0,
-      "rss_after_bytes": 1110126592.0,
-      "rss_before_bytes": 1110120448.0,
-      "rss_max_sampled_bytes": 1110126592.0,
+      "loki:l1_memory:hits": 32.0,
+      "loki:l1_memory:requests": 34.0,
+      "rss_after_bytes": 1842804736.0,
+      "rss_before_bytes": 1842802688.0,
+      "rss_max_sampled_bytes": 1842804736.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 1.0,
@@ -4487,7 +4488,7 @@
       "vl_bytes": 279.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.032932,
+      "cpu_seconds": 0.042904,
       "metric_runs_expected": 2,
       "rss_runs_measured": 2,
       "cpu_runs_measured": 2
@@ -4500,31 +4501,31 @@
       "vl:l1_memory:requests": 24.0,
       "loki:l1_memory:hits": 5.0,
       "vl:l1_memory:hits": 12.0,
-      "vl_bytes": 78123.0,
+      "vl_bytes": 78059.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "rss_before_bytes": 1041022976.0,
-      "rss_after_bytes": 1041031168.0,
-      "rss_max_sampled_bytes": 1041031168.0,
+      "rss_before_bytes": 1840930816.0,
+      "rss_after_bytes": 1840934912.0,
+      "rss_max_sampled_bytes": 1840934912.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.037555,
+      "cpu_seconds": 0.053549,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
-      "loki:l1_memory:hits": 30.0,
-      "loki:l1_memory:requests": 32.0,
-      "rss_after_bytes": 1041047552.0,
-      "rss_before_bytes": 1041043456.0,
-      "rss_max_sampled_bytes": 1041047552.0,
+      "loki:l1_memory:hits": 32.0,
+      "loki:l1_memory:requests": 34.0,
+      "rss_after_bytes": 1761796096.0,
+      "rss_before_bytes": 1780707328.0,
+      "rss_max_sampled_bytes": 1780707328.0,
       "rss_samples": 2.0,
       "unknown:l1_memory:requests": 1.0,
       "vl:l1_memory:hits": 1.0,
       "vl:l1_memory:requests": 1.0,
-      "vl_bytes": 279.0,
+      "vl_bytes": 278.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query_range": 1.0,
-      "cpu_seconds": 0.031353,
+      "cpu_seconds": 0.049513,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -4542,7 +4543,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 24,
-       "bytesReceived": 31257
+       "bytesReceived": 31404
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4567,14 +4568,14 @@
      },
      "warm": {
       "result": {
-       "entriesFound": 52,
-       "entriesRequested": 56,
-       "bytesReceived": 161495
+       "entriesFound": 56,
+       "entriesRequested": 60,
+       "bytesReceived": 161195
       },
       "statsResult": {
        "entriesFound": 2,
        "entriesRequested": 2,
-       "bytesReceived": 3734
+       "bytesReceived": 5273
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4608,7 +4609,7 @@
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 24,
-       "bytesReceived": 31257
+       "bytesReceived": 31404
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4633,14 +4634,14 @@
      },
      "warm": {
       "result": {
-       "entriesFound": 156,
-       "entriesRequested": 168,
-       "bytesReceived": 485158
+       "entriesFound": 168,
+       "entriesRequested": 180,
+       "bytesReceived": 484080
       },
       "statsResult": {
        "entriesFound": 6,
        "entriesRequested": 6,
-       "bytesReceived": 11412
+       "bytesReceived": 16052
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4674,7 +4675,7 @@
       "statsResult": {
        "entriesFound": 52,
        "entriesRequested": 52,
-       "bytesReceived": 30172
+       "bytesReceived": 20112
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4701,12 +4702,12 @@
       "result": {
        "entriesFound": 150,
        "entriesRequested": 150,
-       "bytesReceived": 557479
+       "bytesReceived": 557434
       },
       "statsResult": {
        "entriesFound": 12,
        "entriesRequested": 12,
-       "bytesReceived": 6492
+       "bytesReceived": 3708
       },
       "volumeResult": {
        "entriesFound": 0,
@@ -4743,25 +4744,25 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 1.21
+   "speedup": 0.92
   },
   {
    "shape": "L8 label_replace over sum by level count, instant",
    "range": "instant",
    "p50": {
-    "main": 0.003,
-    "release": 0.003,
-    "loki": 0.006
+    "main": 0.004,
+    "release": 0.004,
+    "loki": 0.007
    },
    "p95": {
-    "main": 0.003,
-    "release": 0.003,
-    "loki": 0.006
+    "main": 0.005,
+    "release": 0.004,
+    "loki": 0.007
    },
    "cold": {
-    "main": 0.003,
+    "main": 0.004,
     "release": 0.004,
-    "loki": 0.005
+    "loki": 0.007
    },
    "status": {
     "main": "200",
@@ -4769,14 +4770,14 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "main": 43.55,
-    "release": 43.55,
-    "loki": 43.55
+    "main": 7.95,
+    "release": 7.95,
+    "loki": 7.95
    },
    "response_bytes": {
     "main": 3767,
     "release": 3767,
-    "loki": 3879
+    "loki": 3880
    },
    "reuse": {
     "main": {
@@ -4785,26 +4786,26 @@
       "translations": 1.0,
       "vl_bytes": 292.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "rss_before_bytes": 1041051648.0,
-      "rss_after_bytes": 1041051648.0,
-      "rss_max_sampled_bytes": 1041051648.0,
+      "rss_before_bytes": 1676279808.0,
+      "rss_after_bytes": 1666842624.0,
+      "rss_max_sampled_bytes": 1676279808.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.005741,
+      "cpu_seconds": 0.011908,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1041051648.0,
-      "rss_before_bytes": 1041051648.0,
-      "rss_max_sampled_bytes": 1041051648.0,
+      "rss_after_bytes": 1539702784.0,
+      "rss_before_bytes": 1543634944.0,
+      "rss_max_sampled_bytes": 1543634944.0,
       "rss_samples": 2.0,
       "vl_bytes": 292.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "cpu_seconds": 0.006203,
+      "cpu_seconds": 0.010063,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -4816,26 +4817,26 @@
       "translations": 1.0,
       "vl_bytes": 292.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "rss_before_bytes": 1110130688.0,
-      "rss_after_bytes": 1110130688.0,
-      "rss_max_sampled_bytes": 1110130688.0,
+      "rss_before_bytes": 1842806784.0,
+      "rss_after_bytes": 1842806784.0,
+      "rss_max_sampled_bytes": 1842806784.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.006722,
+      "cpu_seconds": 0.008738,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1110130688.0,
-      "rss_before_bytes": 1110130688.0,
-      "rss_max_sampled_bytes": 1110130688.0,
+      "rss_after_bytes": 1842806784.0,
+      "rss_before_bytes": 1842806784.0,
+      "rss_max_sampled_bytes": 1842806784.0,
       "rss_samples": 2.0,
       "vl_bytes": 292.0,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "cpu_seconds": 0.006178,
+      "cpu_seconds": 0.008951,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -5052,19 +5053,19 @@
    "shape": "L9 label_replace around topk over sum by rate, instant",
    "range": "instant",
    "p50": {
-    "release": 0.003,
+    "release": 0.004,
     "main": 0.003,
-    "loki": 0.023
+    "loki": 0.029
    },
    "p95": {
     "release": 0.005,
-    "main": 0.003,
-    "loki": 0.024
+    "main": 0.004,
+    "loki": 0.03
    },
    "cold": {
-    "release": 0.005,
-    "main": 0.003,
-    "loki": 0.026
+    "release": 0.004,
+    "main": 0.005,
+    "loki": 0.032
    },
    "status": {
     "release": "200",
@@ -5072,42 +5073,42 @@
     "loki": "200"
    },
    "vl_cpu_max": {
-    "release": 3.94,
-    "main": 3.94,
-    "loki": 3.94
+    "release": 7.95,
+    "main": 7.95,
+    "loki": 7.95
    },
    "response_bytes": {
-    "release": 3881,
-    "main": 3881,
-    "loki": 4006
+    "release": 3868,
+    "main": 3859,
+    "loki": 3983
    },
    "reuse": {
     "release": {
      "cold": {
       "loki:l1_memory:requests": 4.0,
       "translations": 1.0,
-      "vl_bytes": 1662.0,
+      "vl_bytes": 1663.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "rss_before_bytes": 1110130688.0,
-      "rss_after_bytes": 1110130688.0,
-      "rss_max_sampled_bytes": 1110130688.0,
+      "rss_before_bytes": 1842806784.0,
+      "rss_after_bytes": 1842810880.0,
+      "rss_max_sampled_bytes": 1842810880.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.00642,
+      "cpu_seconds": 0.008856,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1110130688.0,
-      "rss_before_bytes": 1110130688.0,
-      "rss_max_sampled_bytes": 1110130688.0,
+      "rss_after_bytes": 1842810880.0,
+      "rss_before_bytes": 1842810880.0,
+      "rss_max_sampled_bytes": 1842810880.0,
       "rss_samples": 2.0,
-      "vl_bytes": 1761.5,
+      "vl_bytes": 1747.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "cpu_seconds": 0.006082,
+      "cpu_seconds": 0.008491,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -5117,28 +5118,28 @@
      "cold": {
       "loki:l1_memory:requests": 4.0,
       "translations": 1.0,
-      "vl_bytes": 1662.0,
+      "vl_bytes": 1663.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "rss_before_bytes": 1041051648.0,
-      "rss_after_bytes": 1041055744.0,
-      "rss_max_sampled_bytes": 1041055744.0,
+      "rss_before_bytes": 1536753664.0,
+      "rss_after_bytes": 1536753664.0,
+      "rss_max_sampled_bytes": 1536753664.0,
       "rss_samples": 2,
       "cpu_samples": 2,
-      "cpu_seconds": 0.006021,
+      "cpu_seconds": 0.009708,
       "vl_calls": 1.0
      },
      "repeat": {
       "cpu_samples": 2.0,
       "loki:l1_memory:hits": 1.0,
       "loki:l1_memory:requests": 3.0,
-      "rss_after_bytes": 1041061888.0,
-      "rss_before_bytes": 1041059840.0,
-      "rss_max_sampled_bytes": 1041061888.0,
+      "rss_after_bytes": 1536753664.0,
+      "rss_before_bytes": 1536753664.0,
+      "rss_max_sampled_bytes": 1536753664.0,
       "rss_samples": 2.0,
-      "vl_bytes": 1761.5,
+      "vl_bytes": 1747.5,
       "vl_calls": 1.0,
       "vl_calls:select_logsql_stats_query": 1.0,
-      "cpu_seconds": 0.00624,
+      "cpu_seconds": 0.008242,
       "metric_runs_expected": 6,
       "rss_runs_measured": 6,
       "cpu_runs_measured": 6
@@ -5349,13 +5350,13 @@
    "baseline_parity_vs_reference": "same",
    "parity_vs_baseline": "same",
    "verdict": "same",
-   "speedup": 1.0
+   "speedup": 1.33
   }
  ],
- "baseline_ref": "v2.492.0",
- "commit": "438f3b4e9899906299533281e784ff12b608243a",
- "measured_at": "2026-12-21T03:26:58Z",
- "run": "50721174879.1",
+ "baseline_ref": "v2.499.1",
+ "commit": "577c12b418c3b85da46a5a481dc2135dd93e87c5",
+ "measured_at": "2026-12-28T03:27:18Z",
+ "run": "52216903801.1",
  "proxy_align": {
   "release": "on",
   "main": "on"

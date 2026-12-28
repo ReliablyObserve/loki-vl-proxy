@@ -1,0 +1,33 @@
+id: ab-loki-process-deaths
+kind: architecture
+title: The A/B harness records how each Loki process ended from Docker's events, not from the restarted container's state
+
+loki: |
+  Not a Loki surface: the proxy's own A/B harness. Docker restarts the reference Loki when its process ends.
+
+victorialogs: |
+  Not a VictoriaLogs surface. No query changes.
+
+proxy: |
+  bench/ab/stack.py records the container events of the stack's Loki from the start of the stack to its teardown, across
+  fresh stacks and recreated containers, and asks the Go command test/registry/cmd/containerdeaths how its processes
+  ended. Every run, the weekly ones included, writes loki-deaths.json; a run that stops because Loki exited names the
+  exit code and a memory kill in its error. When a run stops is unchanged.
+
+implementation:
+  - test/registry/containerdeaths/containerdeaths.go
+  - test/registry/cmd/containerdeaths/main.go
+  - bench/ab/stack.py
+  - bench/ab/pr_smoke.py
+
+decisions:
+  - id: ab-loki-deaths-from-events
+    chosen: 'record Docker''s start, die, oom and kill events of the Loki container and read each end from them'
+    over: ['reading the container''s state after the restart', 'reading the kernel log of the Docker host']
+    why: |
+      After a restart the container's state describes the new process: exit code 0, not killed for memory. Two runs whose
+      Loki was killed at its 7 GiB limit were reported as "not killed for memory" for that reason.
+    evidence: 'a recorded event stream of a real Loki: killed at a small limit, aborting by itself, stopped on request, recreated'
+    code: [test/registry/containerdeaths/containerdeaths.go]
+    tests: [TestReadsARealLokiStream, TestHarnessRecordsLokiDeaths]
+    quality: 'A memory kill reads as exit 137, killed for memory, although the restarted container says exit 0; a requested stop is no death.'
