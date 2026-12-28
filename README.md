@@ -63,6 +63,7 @@ offsets are missing, an [attested original writer file](docs/log-order-archives.
 can supply the order. See the
 [collector and archive guide](docs/log-order-archives.md) before rollout.
 If the file has rotated away, [recover from complete collector events](docs/log-order-archives.md#recover-after-file-rotation) with the original writer digest. Use the [Vector reader](examples/vector/order.yaml) and [verify exports locally](docs/log-order-archives.md#verify-an-export-inside-the-deployment) before starting replicas.
+Use [per-replica recovery](docs/log-order-archives.md#distribute-a-proof-instead-of-retained-messages) to distribute a compact order proof.
 For incomplete sender exports, [recover with a trusted archive digest](docs/log-order-archives.md#recover-from-partial-sender-history).
 To retain order without a second copy of the messages, [seal a compact proof](docs/log-order-archives.md#keep-a-compact-order-proof) at publication time.
 If the original JSON already contains a trusted writer position, use

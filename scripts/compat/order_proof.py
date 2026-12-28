@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from order_archive import MAX_BYTES, canonical, decode, publish, require
+from order_archive import MAX_BYTES, canonical, check_chunks, decode, publish, require
 
 
 def read_bounded(path):
@@ -71,6 +71,10 @@ def seal(source, pin, publication, field, output):
             orders[str(len(keys) - 1)] = permutation(entries, canonical)
         else:
             require(ranks == sorted(ranks), "writer sequence contradicts sender order")
+    return write_proof(output, publication, field, pin, keys, orders)
+
+
+def write_proof(output, publication, field, pin, keys, orders):
     proof = dict(version=1, publication=publication, field=field, archive=pin,
                  groups=permutation(keys, lambda k: k), orders=orders)
     return publish(output, [canonical(proof) + b"\n"])
@@ -87,7 +91,7 @@ def by_position(entries, ranks):
     return [entry for _, entry in sorted(zip(ranks, entries))]
 
 
-def restore_partial(source, pin, publication, partial_path, output):
+def restore_partial(source, pin, publication, partial_path, output, *, compact=False):
     """Combine complete ambiguous ties with ranked groups, checking the full archive pin."""
     require(re.fullmatch("[0-9a-f]{64}", pin), "bad archive pin")
     proof = decode(read_bounded(partial_path))
@@ -98,8 +102,11 @@ def restore_partial(source, pin, publication, partial_path, output):
     del proof
     batch = dict(groups(io.BytesIO(read_bounded(source))))
 
+    keys = sorted(batch)
+    orders = {}
+
     def ordered():
-        for key in sorted(batch):
+        for i, key in enumerate(keys):
             group = batch[key]
             entries = group["entries"]
             if len(entries) > 1:
@@ -108,16 +115,25 @@ def restore_partial(source, pin, publication, partial_path, output):
                     require(key in retained, "missing sender group")
                     saved = retained.pop(key)["entries"]
                     require(sorted(map(canonical, saved)) == sorted(map(canonical, entries)), "changed group")
+                    if compact:
+                        orders[str(i)] = permutation(saved, canonical)
                     group["entries"] = saved
                 else:
                     group["entries"] = by_position(entries, ranks)
             yield canonical(group) + b"\n"
         require(not retained, "unexpected sender group")
 
+    if compact:
+        check_chunks(ordered(), pin)
+        return write_proof(output, publication, field, pin, keys, orders)
     return publish(output, ordered(), expected=pin)
 
 
-def restore(source, pin, publication, proof_path, output):
+def compact_partial(source, pin, publication, partial_path, output):
+    return restore_partial(source, pin, publication, partial_path, output, compact=True)
+
+
+def restore(source, pin, publication, proof_path, output, *, reuse_verified=False):
     proof = decode(read_pinned(proof_path, pin))
     require(proof["version"] == 1 and publication and publication == proof["publication"], "wrong scope")
     batch = dict(groups(io.BytesIO(read_bounded(source))))
@@ -137,6 +153,13 @@ def restore(source, pin, publication, proof_path, output):
         require(not orders, "unexpected tie")
 
     require(re.fullmatch("[0-9a-f]{64}", proof["archive"]), "bad archive pin")
+    if reuse_verified and output.exists():
+        # A pod may rerun its init container with the previous emptyDir.
+        # Neither the file nor the input export is trusted on retry.
+        check_chunks(ordered(), proof["archive"])
+        require(not output.is_symlink() and output.is_file(), "not a regular archive")
+        read_pinned(output, proof["archive"])
+        return proof["archive"]
     return publish(output, ordered(), expected=proof["archive"])
 
 
@@ -150,13 +173,20 @@ if __name__ == "__main__":
     mode.add_argument("--seal-field")
     mode.add_argument("--restore-proof", type=Path)
     mode.add_argument("--restore-partial", type=Path, help="retained sender groups for a sorted publication")
+    mode.add_argument("--compact-partial", type=Path, help="verify retained groups and emit only a compact proof")
+    parser.add_argument("--reuse-verified", action="store_true", help="recheck existing output on init retry")
     args = parser.parse_args()
+    if args.reuse_verified and args.restore_proof is None:
+        parser.error("--reuse-verified requires --restore-proof")
     try:
-        if args.restore_partial is not None:
+        if args.compact_partial is not None:
+            print(compact_partial(args.source, args.sha256, args.publication, args.compact_partial, args.output))
+        elif args.restore_partial is not None:
             print(restore_partial(args.source, args.sha256, args.publication, args.restore_partial, args.output))
         elif args.restore_proof is None:
             print(seal(args.source, args.sha256, args.publication, args.seal_field, args.output))
         else:
-            print(restore(args.source, args.sha256, args.publication, args.restore_proof, args.output))
+            print(restore(args.source, args.sha256, args.publication, args.restore_proof, args.output,
+                          reuse_verified=args.reuse_verified))
     except (ValueError, KeyError, TypeError, OSError, AttributeError, RecursionError) as exc:
         parser.exit(1, f"proof rejected ({type(exc).__name__})\n")

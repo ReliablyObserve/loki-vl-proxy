@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from order_archive import canonical
-from order_proof import restore, restore_partial, seal
+from order_proof import compact_partial, restore, restore_partial, seal
 
 
 class OrderProofTests(unittest.TestCase):
@@ -108,6 +108,45 @@ class OrderProofTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertEqual(recover(evidence), pin)
         self.assertEqual(self.output.read_bytes(), expected)
+
+    def test_compact_retained_groups_without_storing_messages(self):
+        partial = self.archive.with_name("partial")
+        partial.write_bytes(canonical(dict(publication="p", field="seq", groups=[self.groups[1]])))
+        ordered = sorted(self.groups, key=lambda g: canonical([g["tenant"], g["timestamp"], g["stream"]]))
+        expected = b"".join(canonical(g)+b"\n" for g in ordered)
+        pin = hashlib.sha256(expected).hexdigest()
+        self.export.write_bytes(b"".join(canonical(g | {"entries": g["entries"][::-1]})+b"\n"
+                                         for g in self.groups))
+        proof = self.archive.with_name("compact")
+        for digest, publication in (("0"*64, "p"), (pin, "different")):
+            with self.assertRaises(ValueError):
+                compact_partial(self.export, digest, publication, partial, proof)
+            self.assertFalse(proof.exists())
+        token = compact_partial(self.export, pin, "p", partial, proof)
+        self.assertEqual(set(json.loads(proof.read_bytes())), {"version", "archive", "field", "groups",
+                                                               "publication", "orders"})
+        self.assertNotIn(b"metadata", proof.read_bytes())
+        partial.unlink()
+        self.export.write_bytes(b"".join(reversed(self.export.read_bytes().splitlines(True))))
+        self.assertEqual(restore(self.export, token, "p", proof, self.output), pin)
+        self.assertEqual(self.output.read_bytes(), expected)
+
+    def test_init_retry_checks_both_files(self):
+        pin = self.replay()
+
+        def retry():
+            return restore(self.export, self.pin, "generation-7", self.proof, self.output, reuse_verified=True)
+
+        self.assertEqual(retry(), pin)
+        original = self.export.read_bytes()
+        self.export.write_bytes(b"{}")
+        with self.assertRaises((ValueError, KeyError)):
+            retry()
+        self.export.write_bytes(original)
+        self.output.write_bytes(b"wrong")
+        with self.assertRaises(ValueError):
+            retry()
+        self.assertEqual(self.output.read_bytes(), b"wrong")
 
     def test_conflicting_sequence(self):
         self.groups[0]["entries"].reverse()

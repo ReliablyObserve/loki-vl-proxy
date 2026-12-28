@@ -12,6 +12,7 @@ why: |
   with identical file prefixes, a restart and a third generation in conformance CI.
   OrderProofTests in scripts/compat/test_order_proof.py checks exact archive
   reconstruction and rejects swapped publications and changed rows before use.
+  Compact recovery tests restore after the retained input is removed and reject changed exports or outputs on init retries.
   Partial recovery checks the complete archive digest and current group membership.
   At one nanosecond a limit can select different messages even when the
   complete row sets agree. A peer can carry a position hint only while

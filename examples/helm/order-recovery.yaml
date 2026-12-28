@@ -1,0 +1,44 @@
+# Replace the image digest, publication, pins and volume names for each rollout.
+# Both pins must come from the trusted publication record.
+initContainers:
+  - name: restore-order
+    image: "registry.example.invalid/order-init@sha256:REPLACE_IMAGE_DIGEST"
+    args:
+      - /input/groups.jsonl
+      - /order/archive.jsonl
+      - --reuse-verified
+      - --restore-proof
+      - /proof/order.proof
+      - --publication
+      - REPLACE_PUBLICATION
+      - --sha256
+      - REPLACE_PROOF_DIGEST
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65534
+      runAsGroup: 65534
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    volumeMounts:
+      - {name: order-input, mountPath: /input, readOnly: true}
+      - {name: order-proof, mountPath: /proof, readOnly: true}
+      - {name: order-output, mountPath: /order}
+extraVolumes:
+  - name: order-input
+    persistentVolumeClaim:
+      claimName: normalized-order-export
+      readOnly: true
+  - name: order-proof
+    secret:
+      secretName: writer-order-proof
+  - name: order-output
+    emptyDir:
+      sizeLimit: 128Mi
+extraVolumeMounts:
+  - {name: order-output, mountPath: /order, readOnly: true}
+extraArgs:
+  log-order-history: "true"
+  log-order-archive: /order/archive.jsonl
+  log-order-archive-sha256: REPLACE_ARCHIVE_DIGEST

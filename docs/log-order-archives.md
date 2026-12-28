@@ -473,6 +473,49 @@ the pinned archive again. The disk and peer indexes can accelerate checks
 but cannot replace the archive. If both writer order and the original
 evidence have been lost, do not manufacture a digest from a VL replay.
 
+### Distribute a proof instead of retained messages
+
+After verifying the prerequisites for partial recovery, create the same
+compact proof as a full seal without writing a full sender archive to disk:
+
+```sh
+python3 scripts/compat/order_proof.py unordered.jsonl order.proof \
+  --publication team-a-20261201-01 --sha256 "$ARCHIVE_SHA" \
+  --compact-partial retained.json
+```
+
+Record the printed proof digest separately from the original archive digest.
+Verify a restore before expiring any retained rows. The proof still reveals
+group sizes and relative positions. It does not contain messages. Each
+installation needs the same complete normalized export, although row and
+group ordering may differ. Never apply a proof to another backend or tenant
+without independent confirmation of the exact publication.
+
+The [Helm recovery example](../examples/helm/order-recovery.yaml) uses an
+init container to restore and verify the archive before each replica starts.
+Build the helper from this checkout and publish it through your image pipeline:
+
+```sh
+docker build -f scripts/compat/order-init.Dockerfile -t "$ORDER_INIT_IMAGE" scripts/compat
+```
+
+1. Pin the published image digest in the example. Replace the publication
+   ID and both digests from the trusted deployment record.
+2. In each target namespace provision a read-only claim with `groups.jsonl`
+   and a versioned immutable Secret with key `order.proof`. Use a separate
+   read-only volume for proofs too large for a Secret. Restrict access to
+   the workload. Grant UID 65534 read access to both inputs and write access
+   to the private output directory. Set resource limits for your export size.
+3. Apply the values through your normal release pipeline. Update names and
+   pins together on rotation. Each pod writes a local archive into an
+   emptyDir mounted read-only by the proxy. The proxy checks the independent
+   archive digest again. With `--reuse-verified` an init retry rechecks the
+   proof, export and existing file before reusing it. It cannot replace a
+   mismatched file. Correct the inputs and recreate the pod on failure.
+
+This example does not copy data between clusters, grant access to VL or
+create the input Secret. Retain the publication records outside the pods.
+
 ## Deploy and verify
 
 Mount the same read-only archive on each replica and supply its expected
