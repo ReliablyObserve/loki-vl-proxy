@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,14 +16,23 @@ import (
 // nothing after the tag step may run: a step without the condition would publish a version that has no tag.
 func TestReleaseStopsWithoutATag(t *testing.T) {
 	jobs, _ := loadJobs(t, "auto-release.yaml")
-	validate, publish := jobs["validate-release"], jobs["publish-release"]
+	check, publish := jobs["check-release-commit"], jobs["publish-release"]
 
-	tests, _ := validate.step(t, "Run release validation tests and collect metrics")
-	check, run := validate.step(t, "Check that the validated commit can still be tagged")
-	if check < tests || !strings.Contains(run, "go run ./test/releasecommit") {
-		t.Errorf("the commit is checked after the tests with test/releasecommit, got step %d: %s", check, run)
+	// The check runs after the tests, with main's code: it only reads the release commit.
+	if needs := fmt.Sprint(check.Needs); needs != "[prepare-release validate-release]" {
+		t.Errorf("check-release-commit needs %s, want the validation before it", needs)
 	}
-	if want := "needs.validate-release.outputs.taggable == 'true'"; !strings.Contains(publish.If, want) {
+	if ref := check.Steps[0].With["ref"]; ref != "main" {
+		t.Errorf("check-release-commit checks out %v, want main", ref)
+	}
+	if needs := fmt.Sprint(publish.Needs); !strings.Contains(needs, "check-release-commit") {
+		t.Errorf("publish-release needs %s, want check-release-commit", needs)
+	}
+	_, run := check.step(t, "Check that the validated commit can still be tagged")
+	if !strings.Contains(run, `update-ref refs/release/commit "${RELEASE_SHA}"`) || !strings.Contains(run, "go run ./test/releasecommit") {
+		t.Errorf("the check is no run of test/releasecommit on the release commit: %s", run)
+	}
+	if want := "needs.check-release-commit.outputs.taggable == 'true'"; !strings.Contains(publish.If, want) {
 		t.Errorf("publish-release runs on %q, want %s", publish.If, want)
 	}
 
@@ -75,7 +85,7 @@ func TestReleaseTagStep(t *testing.T) {
 		{name: "the bot may tag", output: "created=true\n",
 			want: []string{"git tag v1.2.3 abc", push + " (bot)"}, never: []string{"go run", "(job)"}},
 		{name: "refused, main changed a workflow file", refuse: "bot,job", commit: "taggable=false", output: "created=false\n",
-			want: []string{"go run ./test/releasecommit (no bot token, no job token)"}, never: []string{"(job)"}},
+			want: []string{"git update-ref refs/release/commit abc", "go run ./test/releasecommit (no bot token, no job token)"}, never: []string{"(job)"}},
 		{name: "refused for another reason", refuse: "bot,job", commit: "taggable=true", fails: true,
 			want: []string{push + " (bot)", push + " (job)"}},
 		{name: "refused, the check fails", refuse: "bot", fails: true, never: []string{"(job)"}},

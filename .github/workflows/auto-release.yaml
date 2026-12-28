@@ -94,7 +94,6 @@ jobs:
       test_count: ${{ steps.metrics.outputs.tests }}
       coverage_pct: ${{ steps.metrics.outputs.coverage_pct }}
       code_lines: ${{ steps.metrics.outputs.code_lines }}
-      taggable: ${{ steps.commit.outputs.taggable }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -139,17 +138,44 @@ jobs:
       - name: Helm lint
         run: helm lint charts/loki-vl-proxy/
 
-      # GitHub refuses the release bot's tag on a commit whose workflow files main has
-      # changed since (its token has no workflow scope). Such a run ends here, green and
-      # before anything is built or attested: the push that changed the file started its
-      # own run, which waits behind this one, validates the newer main and releases it.
+  # GitHub refuses the release bot's tag on a commit whose workflow files main has
+  # changed since (its token has no workflow scope). Such a run ends here, green and
+  # before anything is built or attested: the push that changed the file started its
+  # own run, which waits behind this one, validates the newer main and releases it.
+  # The job runs main's own code and only reads the release commit.
+  check-release-commit:
+    needs: [prepare-release, validate-release]
+    if: needs.prepare-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      taggable: ${{ steps.commit.outputs.taggable }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: "1.27.5"
+          cache: false
+
       - name: Check that the validated commit can still be tagged
         id: commit
-        run: go run ./test/releasecommit >> "$GITHUB_OUTPUT"
+        env:
+          RELEASE_SHA: ${{ needs.prepare-release.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          git update-ref refs/release/commit "${RELEASE_SHA}"
+          go run ./test/releasecommit >> "$GITHUB_OUTPUT"
 
   publish-release:
-    needs: [prepare-release, validate-release]
-    if: needs.prepare-release.outputs.should_release == 'true' && needs.validate-release.outputs.taggable == 'true'
+    needs: [prepare-release, validate-release, check-release-commit]
+    if: needs.prepare-release.outputs.should_release == 'true' && needs.check-release-commit.outputs.taggable == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -444,7 +470,8 @@ jobs:
           else
             git tag "${TAG}" "${RELEASE_SHA}"
             if ! git_as "${PRIMARY_TOKEN}" push origin "refs/tags/${TAG}"; then
-              # The check of validate-release again, for a change that landed since.
+              # The check of check-release-commit again, for a change that landed since.
+              git update-ref refs/release/commit "${RELEASE_SHA}"
               COMMIT="$(env -u RELEASE_PR_TOKEN -u WORKFLOW_TOKEN go run ./test/releasecommit)"
               if [ "${COMMIT}" = "taggable=false" ]; then
                 echo "created=false" >> "$GITHUB_OUTPUT"

@@ -8,7 +8,8 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/ciworkflows/stepscript"
 )
 
-// remote builds a bare origin whose main has one workflow file, and a checkout of that commit. later runs in a second
+// remote builds a bare origin whose main has one workflow file, and a clone with that commit as
+// the release commit. later runs in a second
 // clone and is what main receives while the release runs.
 func remote(t *testing.T, later string) string {
 	t.Helper()
@@ -25,7 +26,7 @@ echo one > .github/workflows/daily.yaml
 echo code > code.go
 git add . && git commit -q -m first && git push -q origin main
 cd .. && git clone -q origin.git release
-cd release && git checkout -q --detach origin/main
+cd release && git update-ref refs/release/commit origin/main
 cd ../dev
 `+later+`
 git push -q origin main

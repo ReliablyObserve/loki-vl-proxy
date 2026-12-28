@@ -5,7 +5,7 @@
 // commit of main and tags it about half an hour later: when a workflow file changes on main in between, the tag can be
 // refused after the image was built. A commit whose workflow files are the ones main has now is never refused.
 //
-// Run in a checkout of the release commit. It fetches main, compares the workflow files and prints taggable=true or
+// Run in a clone whose refs/release/commit is the release commit. It fetches main, compares the workflow files and prints taggable=true or
 // taggable=false (a line for $GITHUB_OUTPUT); what it found goes to stderr. taggable=false is no error: the push that
 // changed the file started its own release run, which waits behind this one and releases the newer main. When no such
 // run can exist, because every newer commit skips the workflows, the command fails instead.
@@ -24,7 +24,7 @@ import (
 )
 
 func main() {
-	repo := flag.String("repo", ".", "checkout of the release commit")
+	repo := flag.String("repo", ".", "clone with the release commit as refs/release/commit")
 	flag.Parse()
 	if err := run(*repo, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "::error::%v\n", err)
@@ -50,7 +50,7 @@ func run(repo string, stdout, stderr io.Writer) error {
 
 // state is what git says about the release commit and main.
 type state struct {
-	release string   // the checked out commit
+	release string   // the commit the run validated
 	main    string   // main now
 	stale   []string // workflow files of the release commit that main changed or removed
 	newer   []string // messages of the commits main has on top of the release commit
@@ -81,14 +81,14 @@ func read(repo string) (state, error) {
 		return s, err
 	}
 	// Every commit on main came after the release commit only when that commit is on main itself.
-	if _, err := output(repo, exec.Command("git", "merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main")); err != nil {
+	if _, err := output(repo, exec.Command("git", "merge-base", "--is-ancestor", "refs/release/commit", "refs/remotes/origin/main")); err != nil {
 		return s, fmt.Errorf("the release commit is not on main: %w", err)
 	}
 	for _, r := range []struct {
 		into *string
 		cmd  *exec.Cmd
 	}{
-		{&s.release, exec.Command("git", "rev-parse", "HEAD")},
+		{&s.release, exec.Command("git", "rev-parse", "refs/release/commit")},
 		{&s.main, exec.Command("git", "rev-parse", "refs/remotes/origin/main")},
 	} {
 		out, err := output(repo, r.cmd)
@@ -99,12 +99,12 @@ func read(repo string) (state, error) {
 	}
 	// A file only main has (filter a) is not in the pushed commit. A renamed one is: its old path counts.
 	out, err := output(repo, exec.Command("git", "diff", "--name-only", "-z", "--no-renames", "--diff-filter=a",
-		"HEAD", "refs/remotes/origin/main", "--", ".github/workflows"))
+		"refs/release/commit", "refs/remotes/origin/main", "--", ".github/workflows"))
 	if err != nil {
 		return s, err
 	}
 	s.stale = fields(out)
-	out, err = output(repo, exec.Command("git", "log", "--first-parent", "-z", "--format=%B", "HEAD..refs/remotes/origin/main"))
+	out, err = output(repo, exec.Command("git", "log", "--first-parent", "-z", "--format=%B", "refs/release/commit..refs/remotes/origin/main"))
 	if err != nil {
 		return s, err
 	}
