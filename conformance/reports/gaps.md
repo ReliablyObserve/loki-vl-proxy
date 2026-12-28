@@ -66,6 +66,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | Track | Item | Cases named | Wired | State |
 |---|---|---:|---:|---|
 | architecture | `ab-loki-process-deaths` — The A/B harness records how each Loki process ended from Docker's events, not from the restarted container's state | 4 | 0 | unknown |
+| architecture | `ab-loki-reads-each-line-once` — The A/B harness measures a Loki that holds the seed once, in storage, and proves it from Loki's statistics | 7 | 0 | unknown |
 | architecture | `ab-over-base-gate` — The pull request perf gate fails a cold or warm row above 2x Loki that is also slower than the base build beyond noise, with no 50 ms floor | 4 | 0 | unknown |
 | architecture | `ab-reference-slow-read` — The A/B harness treats a Loki query_range read answered after Loki's query timeout as an unavailable reference and stitches it | 4 | 1 | unknown |
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 4 | 118 | unknown |
