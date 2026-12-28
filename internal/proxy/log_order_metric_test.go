@@ -665,7 +665,84 @@ func TestLogOrderMetricSplitWindow(t *testing.T) {
 					t.Fatalf("%s served=%t %d %q", fn, ok, w.Code, w.Body.String())
 				}
 			}
+			if tc.name == "exact" {
+				// The count and cut stay fixed. A stale archive must not
+				// validate a replacement at the winning timestamp.
+				newer = strings.Replace(newer, orderFixture("fixed", `{"ms":163}`), orderFixture("fixed", `{"ms":164}`), 1)
+				req := tiedMetricRequest("last")
+				if p.serveOrderMetric(httptest.NewRecorder(), req, req.FormValue("query"), true) {
+					t.Fatal("accepted a replacement using a prior proof")
+				}
+			}
 		})
+	}
+}
+
+func rankFixture(n int) (*logOrderObservation, []any, [][32]byte) {
+	o := &logOrderObservation{index: &logOrderIndex{metadata: true, evidence: &orderEvidence{}}, rowsAllowed: 64, metricScope: [32]byte{1}}
+	rows := make([]any, n)
+	archive := make([][32]byte, n)
+	for i := range rows {
+		msg := fmt.Sprintf(`{"ms":%d}`, i)
+		fields := map[string]string{"offset": "fixed", "detected_level": "unknown"}
+		rows[i] = []any{"1", msg, map[string]any{"structuredMetadata": fields}}
+		o.observeRaw([]byte(msg))
+		archive[n-1-i] = archivedLog{msg, fields}.fingerprint()
+	}
+	return o, rows, archive
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricSequentialRanks(t *testing.T) {
+	p := &Proxy{}
+	r := tiedMetricRequest("first")
+	o, rows, archive := rankFixture(64)
+	check := func(want byte, hits uint64) {
+		t.Helper()
+		got := o.metricPositions(p, r, rows, archive, nil)
+		if len(got) != 64 || got[0] != want || o.index.proofHit.Load() != hits {
+			t.Fatalf("positions %v hits %d", got, o.index.proofHit.Load())
+		}
+		got[0] = 255
+	}
+	check(63, 0)
+	r = tiedMetricRequest("last")
+	check(63, 1)
+	o.metricScope[0]++
+	check(63, 1)
+	archive[0], archive[1] = archive[1], archive[0]
+	check(62, 1)
+	check(62, 2)
+	o.multipleTimes = true
+	rows[62], rows[63] = rows[63], rows[62]
+	check(63, 2)
+	rows[62], rows[63] = rows[63], rows[62]
+	o.multipleTimes = false
+	rows[62].([]any)[1] = "changed"
+	o.raw[62][0]++
+	if got := o.metricPositions(p, r, rows, archive, nil); got != nil || o.index.proofHit.Load() != 2 {
+		t.Fatal("same-size replacement reused stale ranks")
+	}
+}
+
+func BenchmarkLogOrderSequentialRanks(b *testing.B) {
+	p := &Proxy{}
+	r := tiedMetricRequest("last")
+	for _, n := range []int{8, 30, 64} {
+		for _, reuse := range []bool{false, true} {
+			b.Run(fmt.Sprintf("rows%d/reuse%t", n, reuse), func(b *testing.B) {
+				o, rows, archive := rankFixture(n)
+				if !reuse {
+					o.metricScope = [32]byte{}
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					if len(o.metricPositions(p, r, rows, archive, nil)) != n {
+						b.Fatal("rank")
+					}
+				}
+			})
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -275,13 +276,17 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	tenantLimit := p.requestQueryLimits(ctx).MaxEntriesLimitPerQuery
 	count := p.needsRawMetricCount(q, m.to.Sub(start))
 	scope := orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes})
+	reuse := m.discover && r.Method == http.MethodGet && r.Header.Get("Cache-Control") == "" && r.Header.Get("Pragma") == ""
+	if reuse {
+		o.metricScope = scope
+	}
 	key := fmt.Sprintf("order-read:v4:%x", orderDigest([]any{scope, params.Encode()}))
 	// A complete historical selector with no position field cannot prove
 	// either end of a tie. Share this observation across projections only
 	// for one burst, never as writer order or as an answer.
 	var absenceKey string
 	var ttl time.Duration
-	if m.discover && p.cache != nil && r.Method == http.MethodGet && r.Header.Get("Cache-Control") == "" && r.Header.Get("Pragma") == "" {
+	if reuse && p.cache != nil {
 		endpoint := "query_range"
 		if m.step == 0 {
 			endpoint = "query"
@@ -557,7 +562,47 @@ func (o *logOrderObservation) metricPositions(p *Proxy, r *http.Request, rows []
 	if o.multipleTimes && len(rows) == 1 && archive == nil {
 		return orderRanks(ranks)
 	}
-	return o.verifiedPositions(p, r, rows, archive, ranks)
+	// Only the permutation survives a request. Count, read, conversion,
+	// label validation and projection still run against the current data.
+	if len(rows) < 8 || len(rows) > o.rowsAllowed || len(archive) != len(rows) || len(o.raw) != len(rows) || o.filtered || o.metricScope == ([32]byte{}) || o.index.evidence.field != "" {
+		return o.verifiedPositions(p, r, rows, archive, ranks)
+	}
+	key := o.metricRankKey(archive)
+	slot := &o.index.metricRanks[int(key[0])%len(o.index.metricRanks)]
+	if hit := slot.Load(); hit != nil && hit.key == key {
+		o.index.proofHit.Add(1)
+		return slices.Clone(hit.pos)
+	}
+	pos := o.verifiedPositions(p, r, rows, archive, ranks)
+	if len(pos) == len(rows) && r.Context().Err() == nil {
+		o.index.proofStored.Add(1)
+		slot.Store(&metricRankMemo{key: key, pos: slices.Clone(pos)})
+	}
+	return pos
+}
+
+// A local direct-mapped table bounds residency regardless of tenant count.
+// A different physical row, row order or archive publication is a miss.
+type metricRankMemo struct {
+	key [32]byte
+	pos []byte
+}
+
+func (o *logOrderObservation) metricRankKey(archive [][32]byte) [32]byte {
+	h := sha256.New()
+	h.Write(o.metricScope[:])
+	// A single timestamp is sorted by message for presentation. The
+	// same raw page in a split window retains backend order instead.
+	if o.multipleTimes {
+		h.Write([]byte{1})
+	}
+	for i := range archive {
+		h.Write(o.raw[i][:])
+		h.Write(archive[i][:])
+	}
+	var key [32]byte
+	h.Sum(key[:0])
+	return key
 }
 
 func positionsAbsent(rows []any, field string) bool {

@@ -24,6 +24,7 @@ import (
 // A shadow observation is never a source of truth for ordering. In
 // particular, raw VL block order and timestamps do not prove write order.
 type logOrderIndex struct {
+	metricRanks                                [32]atomic.Pointer[metricRankMemo]
 	evidence                                   *orderEvidence
 	source                                     string
 	proofStored, proofHit, proofInvalid        atomic.Uint64
@@ -83,6 +84,7 @@ type orderRecord struct {
 }
 
 type logOrderObservation struct {
+	metricScope                  [32]byte
 	sourceMissing                bool
 	filtered, parsed             bool
 	drop, dropped, bareSelector  string
