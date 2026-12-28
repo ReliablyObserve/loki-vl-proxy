@@ -486,17 +486,13 @@ func vectorMatchKeys(ctx context.Context, operand []*binaryOperandSeries, onLabe
 }
 
 // pointsInTimeOrder reports whether every point has a timestamp later than the one before it.
-func pointsInTimeOrder(points [][]any) bool {
+func pointsInTimeOrder(points binaryPoints) bool {
 	last := math.Inf(-1)
 	for _, point := range points {
-		if len(point) != 2 {
+		if point.fault != 0 || point.ts <= last {
 			return false
 		}
-		ts, ok := point[0].(float64)
-		if !ok || ts <= last {
-			return false
-		}
-		last = ts
+		last = point.ts
 	}
 	return true
 }
@@ -506,19 +502,17 @@ func vectorMatchCounts(ctx context.Context, operand []*binaryOperandSeries, keys
 	result := make(map[float64]map[string]int)
 	poll := contextPoll{ctx: ctx}
 	for i, series := range operand {
-		for _, value := range series.points() {
+		for _, point := range series.points() {
 			if err := poll.err(); err != nil {
 				return result, err
 			}
-			if len(value) != 2 {
+			if point.fault != 0 {
 				continue
 			}
-			if ts, ok := value[0].(float64); ok {
-				if result[ts] == nil {
-					result[ts] = make(map[string]int)
-				}
-				result[ts][keys[i]]++
+			if result[point.ts] == nil {
+				result[point.ts] = make(map[string]int)
 			}
+			result[point.ts][keys[i]]++
 		}
 	}
 	return result, nil

@@ -1,11 +1,13 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
@@ -24,7 +26,7 @@ type binarySample struct {
 type binaryOperandSeries struct {
 	Metric map[string]string `json:"metric"`
 	Value  []any             `json:"value"`
-	Values [][]any           `json:"values"`
+	Values binaryPoints      `json:"values"`
 
 	match *binaryMatchKey  // its match key in the join running (binaryJoin.matchOf)
 	out   *binaryJoinedOut // the output series of its last match, with the series it matched
@@ -32,11 +34,87 @@ type binaryOperandSeries struct {
 }
 
 // points are the series' samples: a matrix's values, a vector's value.
-func (s *binaryOperandSeries) points() [][]any {
+func (s *binaryOperandSeries) points() binaryPoints {
 	if len(s.Value) == 2 {
-		return append(s.Values, s.Value)
+		return append(s.Values, binaryPointOf(s.Value))
 	}
 	return s.Values
+}
+
+// binaryPoint is one sample of an operand. fault says why it is none: the join answers it where it reads the sample.
+type binaryPoint struct {
+	metricPoint
+	fault binaryPointFault
+}
+
+type binaryPointFault uint8
+
+const (
+	binaryPointNotPair binaryPointFault = iota + 1
+	binaryPointNoTimestamp
+)
+
+func binaryPointOf(point []any) binaryPoint {
+	if len(point) != 2 {
+		return binaryPoint{fault: binaryPointNotPair}
+	}
+	ts, ok := point[0].(float64)
+	if !ok {
+		return binaryPoint{fault: binaryPointNoTimestamp}
+	}
+	return binaryPoint{metricPoint: metricPoint{ts: ts, v: parsePointValue(point[1])}}
+}
+
+// binaryPoints reads the samples of a matrix series without a slice and two boxed values per sample.
+type binaryPoints []binaryPoint
+
+// UnmarshalJSON reads `[[seconds,"value"],...]`, the form of every answer; any other form is read generically.
+func (p *binaryPoints) UnmarshalJSON(data []byte) error {
+	if points, ok := scanBinaryPoints(data); ok {
+		*p = points
+		return nil
+	}
+	var generic [][]any
+	if err := json.Unmarshal(data, &generic); err != nil {
+		return err
+	}
+	*p = make(binaryPoints, len(generic))
+	for i, point := range generic {
+		(*p)[i] = binaryPointOf(point)
+	}
+	return nil
+}
+
+func scanBinaryPoints(data []byte) (binaryPoints, bool) {
+	if len(data) < 2 || data[0] != '[' || data[len(data)-1] != ']' {
+		return nil, false
+	}
+	rest := data[1 : len(data)-1]
+	points := make(binaryPoints, 0, bytes.Count(rest, []byte{'['}))
+	for len(rest) > 0 {
+		if len(points) > 0 {
+			if rest[0] != ',' {
+				return nil, false
+			}
+			rest = rest[1:]
+		}
+		comma, end := bytes.IndexByte(rest, ','), bytes.IndexByte(rest, ']')
+		if len(rest) == 0 || rest[0] != '[' || comma < 0 || end < comma+3 || rest[comma+1] != '"' || rest[end-1] != '"' {
+			return nil, false
+		}
+		text := rest[comma+2 : end-1]
+		if bytes.IndexByte(text, '\\') >= 0 || bytes.IndexByte(text, '"') >= 0 {
+			return nil, false
+		}
+		ts, err := strconv.ParseFloat(string(rest[1:comma]), 64)
+		if err != nil {
+			return nil, false
+		}
+		v, _ := strconv.ParseFloat(string(text), 64) // as parsePointValue reads it
+		points = append(points, binaryPoint{metricPoint: metricPoint{ts: ts, v: v}})
+		rest = rest[end+1:]
+	}
+	return points, true
 }
 
 func decodeBinaryOperand(body []byte) ([]*binaryOperandSeries, error) {
@@ -94,18 +172,17 @@ func binarySamplesOf(ctx context.Context, operand []*binaryOperandSeries) (map[f
 			if err := poll.err(); err != nil {
 				return nil, err
 			}
-			if len(point) != 2 {
+			switch point.fault {
+			case binaryPointNotPair:
 				return nil, fmt.Errorf("invalid binary operand sample")
-			}
-			ts, ok := point[0].(float64)
-			if !ok {
+			case binaryPointNoTimestamp:
 				return nil, fmt.Errorf("invalid binary operand timestamp")
 			}
 			count++
 			if count > limit {
 				return nil, limitExceeded(limitspec.BinaryOperandSamples, limit, count)
 			}
-			result[ts] = append(result[ts], binarySample{series.Metric, parsePointValue(point[1]), series})
+			result[point.ts] = append(result[point.ts], binarySample{series.Metric, point.v, series})
 		}
 	}
 	return result, nil

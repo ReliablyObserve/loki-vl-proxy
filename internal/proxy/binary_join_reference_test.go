@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"sort"
 	"strings"
@@ -20,10 +21,18 @@ func joinPerStep(left, right []byte, op string, vm *physical.Matching, returnBoo
 		value  float64
 	}
 	read := func(body []byte) map[float64][]sample {
-		series, _ := decodeBinaryOperand(body)
+		var answer struct {
+			Data struct {
+				Result []struct {
+					Metric map[string]string `json:"metric"`
+					Values [][]any           `json:"values"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(body, &answer)
 		out := map[float64][]sample{}
-		for _, s := range series {
-			for _, p := range s.points() {
+		for _, s := range answer.Data.Result {
+			for _, p := range s.Values {
 				out[p[0].(float64)] = append(out[p[0].(float64)], sample{s.Metric, parsePointValue(p[1])})
 			}
 		}
@@ -196,6 +205,36 @@ func TestBinaryJoinAnswersAsPerStep(t *testing.T) {
 	if len(outcomes) < 5 {
 		t.Errorf("the operands did not reach every cardinality error: %v", outcomes)
 	}
+}
+
+// A sample reads as the generic decoder reads it, whatever its form.
+//
+// conformance: quality/offset-pair-side-cache
+func FuzzBinaryPointsReadAsGeneric(f *testing.F) {
+	for _, seed := range []string{`[]`, `null`, `[[1700000000,"1"],[1700000060.5,"NaN"]]`, `[ [1, "2"] , [3,"4"]]`, `[[1,"+Inf"],[2,"x"],[3,""]]`, `[[1,2],[3,"4"]]`,
+		`[["1","2"]]`, `[[1,"2","3"]]`, `[[1]]`, `[[]]`, `[null]`, `[[1,"2\u0031"]]`, `[[1,"a,b]"],[2,"3"]]`, `[[1e3,"1e400"]]`, `[[1,"0x10"]]`, `[[1,"2"],]`, `[,[1,"2"]]`, `{}`} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		var generic [][]any
+		wantErr := json.Unmarshal([]byte(text), &generic)
+		var got binaryPoints
+		err := json.Unmarshal([]byte(text), &got)
+		if (err != nil) != (wantErr != nil) {
+			t.Fatalf("%q: error %v, want %v", text, err, wantErr)
+		}
+		if err != nil {
+			return
+		}
+		if len(got) != len(generic) {
+			t.Fatalf("%q: %d points, want %d", text, len(got), len(generic))
+		}
+		for i, point := range generic {
+			if want := binaryPointOf(point); got[i].fault != want.fault || math.Float64bits(got[i].ts) != math.Float64bits(want.ts) || math.Float64bits(got[i].v) != math.Float64bits(want.v) {
+				t.Fatalf("%q point %d: %+v, want %+v", text, i, got[i], want)
+			}
+		}
+	})
 }
 
 // BenchmarkBinaryJoinSeries joins two operands of 360 steps, by series count.
