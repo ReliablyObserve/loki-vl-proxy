@@ -121,8 +121,7 @@ jobs:
           set -euo pipefail
           if ! go test ./... -count=1 -timeout=30m -json -coverprofile=coverage.out > test-results.json 2> test-stderr.log; then
             echo "::error::unit tests failed while collecting release metrics"
-            jq -r 'select(.Action=="fail" and .Test != null) | "\(.Package) \(.Test)"' test-results.json | sort -u
-            jq -r 'select(.Action=="output" and .Test != null) | .Output' test-results.json | grep -E -- '--- FAIL|_test\.go:[0-9]+:' | head -50 || true
+            python3 scripts/ci/failing_test_output.py test-results.json || true
             tail -20 test-stderr.log || true
             exit 1
           fi
