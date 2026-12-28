@@ -86,3 +86,18 @@ func TestUsageAndErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestReuseCommand(t *testing.T) {
+	dir := t.TempDir()
+	run := `{"date":"2026-11-14","set":"control","candidate":"main","rows":[{"shape":"logs | json","range":"1h","reuse":{"main":{"cold":{"vl_calls":2.0},"repeat":{"vl_calls":1.0,"vl_bytes":50000}}}}]}`
+	file(t, dir, "reuse.jsonl", `{"date":"2026-11-13","rows":{"control|logs | json|1h|aligned":{"repeat_vl_calls":1.0,"repeat_vl_bytes":100.0}}}`+"\n")
+	got := call(t, 0, "reuse", "-dir", dir, file(t, dir, "s.json", run))
+	for _, want := range []string{`"shape": "logs | json"`, `"detail": "moved-window repeat VictoriaLogs bytes 100 -> 50000"`, `"cold_vl_calls": 2.0`, `"exact_repeat_called": []`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s in %s", want, got)
+		}
+	}
+	call(t, 2, "reuse", "-dir", dir)
+	call(t, 1, "reuse", "-dir", dir, filepath.Join(dir, "none.json"))
+	call(t, 1, "reuse", "-dir", dir, file(t, dir, "bad.json", "{"))
+}

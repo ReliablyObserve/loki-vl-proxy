@@ -5,12 +5,15 @@
 //	perfhistory last-commit [-dir DIR]
 //	perfhistory alerts [-dir DIR] [-sets a,b] [-json FILE] [-markdown FILE] [-body FILE]
 //	perfhistory acceptance [-dir DIR]
+//	perfhistory reuse [-dir DIR] SUMMARY.json...
 //
 // It runs from the root of the repository. alerts updates ratchet.json and over-2x-loki.json in DIR; without -markdown
-// it prints its report.
+// it prints its report. reuse prints the cache reuse of the daily smoke's summaries, and the rows that lost some against
+// the day before, as JSON; its DIR is that smoke's history.
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -31,7 +34,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	err := command(args, stdout, stderr)
 	switch {
 	case errors.Is(err, errUsage):
-		fmt.Fprintln(stderr, "usage: perfhistory append | trend | last-commit | alerts | acceptance [flags]")
+		fmt.Fprintln(stderr, "usage: perfhistory append | trend | last-commit | alerts | acceptance | reuse [flags]")
 		return 2
 	case err != nil:
 		fmt.Fprintln(stderr, "perfhistory:", err)
@@ -62,14 +65,19 @@ func command(args []string, stdout, stderr io.Writer) error {
 		fs.StringVar(&files.Markdown, "markdown", "", "the alerts as markdown")
 		fs.StringVar(&files.Body, "body", "", "markdown shortened for a pull request body")
 	case "last-commit", "acceptance":
+	case "reuse":
+		*dir = "bench/ab/history/daily-smoke"
 	default:
 		return errUsage
 	}
-	if fs.Parse(args[1:]) != nil || (name == "append") != (fs.NArg() > 0) {
+	if fs.Parse(args[1:]) != nil || (name == "append" || name == "reuse") != (fs.NArg() > 0) {
 		return errUsage
 	}
 	if name == "append" {
 		return appendAll(*dir, *commit, fs.Args(), stdout)
+	}
+	if name == "reuse" {
+		return judgeReuse(*dir, fs.Args(), stdout)
 	}
 	h, err := history.Load(*dir)
 	if err != nil {
@@ -142,4 +150,23 @@ func appendAll(dir, commit string, summaries []string, stdout io.Writer) error {
 		}
 	}
 	return nil
+}
+
+func judgeReuse(dir string, paths []string, stdout io.Writer) error {
+	summaries := make([][]byte, len(paths))
+	for i, path := range paths {
+		data, err := os.ReadFile(path) // #nosec G304 -- the file the caller names
+		if err != nil {
+			return err
+		}
+		summaries[i] = data
+	}
+	got, err := history.JudgeReuse(dir, summaries)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", " ")
+	return enc.Encode(got)
 }
