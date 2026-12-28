@@ -47,7 +47,7 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 		return m, e.metricSince.IsZero() || !m.to.Before(e.metricSince)
 	}
 	hint, known := e.hints[orderDigest([3]string{getOrgID(r.Context()), m.source, m.value})]
-	if instant && known && hint.rows == 0 && e.field == "" {
+	if (instant || m.group != "") && known && hint.rows == 0 && e.field == "" {
 		// Multiple archived timestamps disable the single-group size hint.
 		// Verify each timestamp against its own sealed group instead.
 		m.discover = true
@@ -247,6 +247,16 @@ func (p *Proxy) serveVerifiedSamples(w http.ResponseWriter, r *http.Request, m o
 	return true
 }
 
+// VL accepts writes directly, including rows for a settled window.
+// Bound both result layers to the same short burst as absence hints.
+func (p *Proxy) orderResultTTL(endpoint string) time.Duration {
+	ttl := p.compatAnswerTTL(endpoint)
+	if ttl > time.Second {
+		return time.Second
+	}
+	return ttl
+}
+
 func (m orderMetric) pairKey(p *Proxy, r *http.Request) (string, time.Duration) {
 	endpoint := "query_range"
 	if m.step == 0 {
@@ -257,8 +267,8 @@ func (m orderMetric) pairKey(p *Proxy, r *http.Request) (string, time.Duration) 
 	}
 	org := getOrgID(r.Context())
 	key := p.queryRangeCacheKey(r, m.selector)
-	scope := orderDigest([]any{key, org, p.answerEpochs.epoch(org).gen, m.field, m.group, m.from.UnixNano(), m.to.UnixNano(), int64(m.step), int64(m.window), int64(p.compatAnswerTTL(endpoint))})
-	return fmt.Sprintf("order-pair:v1:%x", scope), p.compatAnswerTTL(endpoint)
+	scope := orderDigest([]any{key, org, p.answerEpochs.epoch(org).gen, m.field, m.group, m.from.UnixNano(), m.to.UnixNano(), int64(m.step), int64(m.window), int64(p.orderResultTTL(endpoint))})
+	return fmt.Sprintf("order-pair:v2:%x", scope), p.orderResultTTL(endpoint)
 }
 
 func (m orderMetric) supportsTimestampGroups(o *logOrderObservation) bool {
@@ -268,7 +278,7 @@ func (m orderMetric) supportsTimestampGroups(o *logOrderObservation) bool {
 	if m.step == 0 {
 		return true
 	}
-	return m.group != "" && o.index.evidence.groups == nil && !o.filtered
+	return m.group != "" && !o.filtered
 }
 
 func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation, budget int) (*verifiedMetricSamples, error) {
@@ -305,10 +315,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 			endpoint = "query"
 		}
 		if !requestEndsWithin(r, endpoint, max(time.Second, p.queryRangeFreshness, p.recentTailRefreshWindow)) {
-			ttl = p.compatAnswerTTL(endpoint)
-			if ttl > time.Second {
-				ttl = time.Second
-			}
+			ttl = p.orderResultTTL(endpoint)
 			if ttl > 0 {
 				absenceKey = fmt.Sprintf("order-absent:v1:%x", orderDigest([]any{key, p.queryRangeCacheKey(r, m.selector), int64(ttl)}))
 				if _, ok := p.cache.Peek(absenceKey); ok {

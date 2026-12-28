@@ -1102,3 +1102,48 @@ func TestLogOrderMetricOrderIndependentWinner(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricDiscoveryHint(t *testing.T) {
+	const stamp = "1798090200000000001"
+	key := orderDigest([3]string{"tenant", "app", "api"})
+	for _, simpleFirst := range []bool{false, true} {
+		e := &orderEvidence{primaryStreamField: "app"}
+		simple := map[string]string{"app": "api", "service_name": "api"}
+		full := map[string]string{"app": "api", "service_name": "api", "pod": "x"}
+		if simpleFirst {
+			e.rememberReadSize("tenant", stamp, simple, 4)
+			if e.hints[key].rows != 4 {
+				t.Fatal("missing single group size")
+			}
+		}
+		e.rememberReadSize("tenant", stamp, full, 4)
+		if !simpleFirst {
+			e.rememberReadSize("tenant", stamp, simple, 4)
+		}
+		if h, ok := e.hints[key]; !ok || h != (orderReadHint{}) || len(e.hints) != 1 {
+			t.Fatal("expected discovery only", e.hints)
+		}
+	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricLateWriteTTL(t *testing.T) {
+	p, _ := tiedMetricProxy(t, http.StatusOK)
+	p.compatCache = cache.New(time.Hour, 100)
+	t.Cleanup(p.compatCache.Close)
+	r := tiedMetricRequest("last")
+	m, ok := p.orderMetricFor(r, r.FormValue("query"), true)
+	if !ok {
+		t.Fatal("expected eligible request")
+	}
+	key, ttl, cacheable, settled, _ := p.compatAnswerKey("query", r)
+	pair, pairTTL := m.pairKey(p, r)
+	if !cacheable || settled || !strings.HasSuffix(key, "@order-burst-v1") || ttl <= 0 || ttl > time.Second || pair == "" || pairTTL != ttl {
+		t.Fatalf("answer=%q ttl=%s pair=%q ttl=%s", key, ttl, pair, pairTTL)
+	}
+	p.logOrder.evidence = nil
+	if k, _, _, _, _ := p.compatAnswerKey("query", r); strings.Contains(k, "@order-burst") {
+		t.Fatal("changed ordinary request")
+	}
+}

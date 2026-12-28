@@ -21,7 +21,27 @@ type orderReadHint struct {
 
 func (e *orderEvidence) rememberReadSize(tenant, stamp string, stream map[string]string, n int) {
 	ts, err := strconv.ParseInt(stamp, 10, 64)
-	if err != nil || len(stream) > 2 {
+	if err != nil {
+		return
+	}
+	// A multi-label stream cannot prove selector cardinality. Index
+	// only its primary stream field as a discovery hint, never a size.
+	// This keeps at most one key per group and cannot enlarge log pages.
+	simple := len(stream) == 1
+	if len(stream) == 2 && stream["service_name"] != "" {
+		for name, value := range stream {
+			if name != "service_name" {
+				simple = stream["service_name"] == value
+			}
+		}
+	}
+	if !simple {
+		if name := e.primaryStreamField; name != "" && stream[name] != "" {
+			if e.hints == nil {
+				e.hints = make(map[[32]byte]orderReadHint)
+			}
+			e.hints[orderDigest([3]string{tenant, name, stream[name]})] = orderReadHint{}
+		}
 		return
 	}
 	for name, value := range stream {

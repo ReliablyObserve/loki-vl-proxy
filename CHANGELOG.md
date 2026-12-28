@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Check archive groups with extra stream labels for eligible first and last samples. Limit verified answer reuse to one second for late writes.
 - Remove stream labels dropped immediately before unwrap from raw parser metrics before grouping samples.
 - Preserve series order past ten results in raw parser metrics and keep empty JSON strings in eligible ungrouped first/last results.
 

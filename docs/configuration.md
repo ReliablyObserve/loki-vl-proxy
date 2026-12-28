@@ -875,6 +875,14 @@ Set `-log-order-history-max-pages=16` to keep the smaller budget, which
 at limit 1 verifies at most 15 rows. Explicit budgets and tenant caps always
 apply. A saturated read still falls back.
 
+For eligible first and last queries, the answer and first/last pair caches
+reuse results for at most one second, even for settled windows. Shorter
+configured answer lifetimes still apply. A direct late write can be invisible
+during this interval and until VictoriaLogs exposes it. An archive with
+additional stream labels can trigger discovery by the first configured stream
+field. This hint never proves group size or order. The proxy checks each
+timestamp against the complete group before using its positions.
+
 For JSON `first_over_time` and `last_over_time`, an explicit larger budget
 can save one backend request. This applies to instant queries with an
 archive or a trusted JSON position as the sole source of order, and to

@@ -33,10 +33,11 @@ func LogOrderVerificationPages() int {
 // The archive is an immutable export for one backend. Keep only group and
 // row fingerprints, never lines. File order across groups has no meaning.
 type orderEvidence struct {
-	field, profile string
-	metricSince    time.Time
-	groups         map[[32]byte][][32]byte
-	hints          map[[32]byte]orderReadHint
+	primaryStreamField string
+	field, profile     string
+	metricSince        time.Time
+	groups             map[[32]byte][][32]byte
+	hints              map[[32]byte]orderReadHint
 }
 
 type archivedLog struct {
@@ -78,7 +79,10 @@ func loadOrderEvidence(cfg Config) (*orderEvidence, error) {
 	if !cfg.LogOrderHistory || cfg.LogOrderSourceField != "" || (field != "" && (!logOrderKeyFits(field) || !isValidLabelName(field))) {
 		return nil, errors.New("log-order evidence requires history mode, a valid optional JSON key and no log-order-source-field")
 	}
-	e := &orderEvidence{field: field, profile: "/evidence-v7-" + field}
+	e := &orderEvidence{field: field, profile: "/evidence-v8-" + field}
+	if cfg.LogOrderArchive != "" && field == "" && len(cfg.StreamFields) > 0 {
+		e.primaryStreamField = cfg.StreamFields[0]
+	}
 	if raw := cfg.LogOrderMetricSince; raw != "" {
 		since, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil || since.IsZero() || field == "" || cfg.LogOrderArchive != "" {

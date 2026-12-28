@@ -947,6 +947,11 @@ func (p *Proxy) compatAnswerKey(endpoint string, r *http.Request) (cacheKey stri
 		return cacheKey, ttl, false, false, false
 	}
 	cacheKey += p.compatAnswerTTLKeyFence(endpoint)
+	if p.logOrder != nil && p.logOrder.evidence != nil && (endpoint == "query" || endpoint == "query_range") {
+		if _, ok := p.eligibleOrderMetric(r, r.FormValue("query"), endpoint == "query"); ok {
+			return cacheKey + "@order-burst-v1", p.orderResultTTL(endpoint), true, false, false
+		}
+	}
 	if settled, ok := p.settledAnswerFor(endpoint, r); ok {
 		cacheKey += settled.fence
 		ttl = max(ttl, settled.ttl)
