@@ -52,7 +52,7 @@ gap:
   area: 'internal/proxy/binary_matching.go (binaryJoin, decodeBinaryOperand), internal/proxy/vector_matching.go, internal/proxy/metric_agg.go (keepMatrixSeriesOrder)'
   loki: 'a warm repeat is answered from the results cache'
   proxy: 'a refresh matched the labels of both sides again at every step (1.06x to 1.74x Loki warm at 6h, aligned profile)'
-  planned_test: 'TestBinaryJoinMatchesLabelsOncePerSeries, TestBinaryJoinAnswersAsPerStep, TestOffsetPairSidesAreReused (internal/proxy), TestRankedBinaryOffsetsMatchLoki (internal/querycorpus); bench/ab set offset-ranked-binary (O1-O3)'
+  planned_test: 'TestBinaryJoinMatchesLabelsOncePerSeries, TestBinaryJoinAnswersAsPerStep, TestOffsetPairSidesAreReused (internal/proxy), TestRankedBinaryOffsetsMatchLoki (internal/querycorpus); bench/ab sets offset-ranked-binary and offset-ranked-binary-24h (O1-O3)'
   note: 'Reported in issue #2177.'
   clusters: []
 perf:
