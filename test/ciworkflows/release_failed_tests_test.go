@@ -35,11 +35,15 @@ func TestReleaseValidationShowsTheFailedTests(t *testing.T) {
 	jobs, _ := loadJobs(t, "auto-release.yaml")
 	_, script := jobs["validate-release"].step(t, "Run release validation tests and collect metrics")
 	dir := t.TempDir()
-	scripts, err := filepath.Abs("../../scripts")
+	const printer = "scripts/ci/failing_test_output.py"
+	source, err := os.ReadFile("../../" + printer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(scripts, filepath.Join(dir, "scripts")); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(printer)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, printer), source, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(failingValidationGo), 0o700); err != nil {
