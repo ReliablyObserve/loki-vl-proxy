@@ -20,7 +20,7 @@ func TestHarnessRecordsLokiDeaths(t *testing.T) {
 	bin, out := t.TempDir(), t.TempDir()
 	docker := `#!/bin/sh
 case "$1" in
-events) echo "$@" > "$OUT/args"; cat "$STREAM"; : > "$OUT/replayed"; exec sleep 60 ;;
+events) echo $$ > "$OUT/pid"; echo "$@" > "$OUT/args"; cat "$STREAM"; : > "$OUT/replayed"; exec sleep 60 ;;
 inspect) case "$*" in *json*) echo '{"status":"running","oom_killed":false,"exit_code":0,"restart_count":1}' ;; *) echo 1 ;; esac ;;
 esac
 `
@@ -53,6 +53,28 @@ print("LEFT", os.path.exists(events), st.death_watch)
 		if !strings.Contains(string(answer), want) {
 			t.Errorf("missing %q in %s", want, answer)
 		}
+	}
+	left := t.TempDir()
+	// A caller that ends without a teardown (stack.py up) leaves no recording process behind.
+	cmd = exec.Command("python3", "-c", `
+import os, stack, sys, time
+stack.Stack("proof").watch_loki()
+while not os.path.exists(sys.argv[1] + "/again"):
+    time.sleep(0.05)
+`, left)
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(strings.ReplaceAll(docker, "replayed", "again")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "STREAM="+stream, "OUT="+left)
+	if answer, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, answer)
+	}
+	pid, err := os.ReadFile(filepath.Join(left, "pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run() == nil {
+		t.Errorf("the recording process %s outlives the harness", pid)
 	}
 	type deaths struct {
 		Recorded bool

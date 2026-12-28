@@ -27,6 +27,7 @@ The steps, in order:
      services this stack does not start are dropped.
 """
 import argparse
+import atexit
 import contextlib
 import json
 import math
@@ -315,6 +316,7 @@ class Stack:
                      "--filter", f"container={self.loki_container}",
                      *(x for e in ("start", "die", "oom", "kill") for x in ("--filter", f"event={e}")),
                      "--format", "{{json .}}"], stdout=target, stderr=subprocess.DEVNULL, env=self.env)
+            atexit.register(self.stop_loki_watch)  # also for a caller without teardown: `stack.py up` keeps its stack
         except OSError as error:
             log(f"Loki's container events are not recorded ({error})")
 
