@@ -44,6 +44,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/logfmt_identity_route.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_class.go",
@@ -123,6 +124,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/label_values_stream_proof.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/range_metric_compat.go",
         "internal/translate/extract_stages.go",
         "internal/translate/unwrap_gate.go",
@@ -769,7 +771,8 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
-        "internal/proxy/detected_labels_count.go"
+        "internal/proxy/detected_labels_count.go",
+        "internal/proxy/log_order_extrema.go"
       ]
     },
     {

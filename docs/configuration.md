@@ -877,8 +877,10 @@ apply. A saturated read still falls back.
 
 With `-log-order-history=true` and a trusted `-log-order-json-field` alone,
 grouped `first_over_time` and `last_over_time` can verify larger ties in
-counted windows. VictoriaLogs groups by writer position before selecting
-the smallest and largest positions per timestamp and output label. This
+counted windows. For a stream label, VictoriaLogs checks the exact distinct
+position count while selecting the first and last samples. For a parsed
+label it groups by writer position first, so a duplicate split between
+output labels still invalidates the result. This
 costs an additional aggregation when the raw page cannot prove the result.
 The reduction accepts one stream, compact flat JSON with literal keys,
 unsigned decimal positions and values of up to 19 digits, at most 4096

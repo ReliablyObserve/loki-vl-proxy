@@ -123,9 +123,13 @@ func TestLogOrderMetricExtremaLive(t *testing.T) {
 	}
 }
 
+func extremaGuardApps() []string {
+	return []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed", "forged", "nested", "trailing", "unicode", "escaped"}
+}
+
 func seedExtremaGuards(t *testing.T, input *bytes.Buffer, end int64) {
 	t.Helper()
-	for _, app := range []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed"} {
+	for _, app := range extremaGuardApps() {
 		for i := 0; i < 129; i++ {
 			msg := fmt.Sprintf(`{"seq":%d,"tag":"a","ms":9}`, i)
 			row := map[string]string{"app": app, "_time": time.Unix(end, 1).UTC().Format(time.RFC3339Nano)}
@@ -141,6 +145,17 @@ func seedExtremaGuards(t *testing.T, input *bytes.Buffer, end int64) {
 					msg = `{"seq":50,"tag":"a","ms":8,"ms":9}`
 				case "collision":
 					row["ms"] = "1"
+				case "forged":
+					row["_lvp_valid"] = "{"
+					msg = `{"seq":50,"tag":"a","ms":9,"extra":null}`
+				case "nested":
+					msg = `{"seq":50,"tag":"a","ms":9,"extra":{"k":5}}`
+				case "trailing":
+					msg = `{"seq":50,"tag":"a","ms":9}tail`
+				case "unicode":
+					msg = `{"seq":50,"tag":"東京🦊","ms":9}`
+				case "escaped":
+					msg = `{"seq":50,"tag":"a","ms":9,"\u006ds":8}`
 				case "malformed":
 					msg = `{"seq":50,"tag":"a","ms":9`
 				}
@@ -156,20 +171,22 @@ func seedExtremaGuards(t *testing.T, input *bytes.Buffer, end int64) {
 func checkExtremaGuards(t *testing.T, backend string, end int64) {
 	t.Helper()
 	now := time.Unix(end+5, 0)
-	for _, app := range []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed"} {
-		m := orderMetric{from: now, to: now, window: time.Hour, source: "app", value: app, group: "tag", field: "ms", fn: "first"}
-		query := m.extremaQuery(fmt.Sprintf(`{app="%s"}`, app), "seq", 129, 64)
-		resp, err := http.PostForm(backend+"/select/logsql/query", url.Values{"query": {query}, "start": {"1798412100"}, "end": {"1798412700"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err != nil || resp.StatusCode != 200 || len(data) == 0 {
-			t.Fatalf("%s %s %v %s", app, resp.Status, err, data)
-		}
-		if (m.decodeExtrema(data, 129, 64, 256) != nil) != (app == "valid") {
-			t.Fatalf("unexpected verification for %s: %s", app, data)
+	for _, group := range []string{"app", "tag"} {
+		for _, app := range extremaGuardApps() {
+			m := orderMetric{from: now, to: now, window: time.Hour, source: "app", value: app, group: group, field: "ms", fn: "first"}
+			query := m.extremaQuery(fmt.Sprintf(`{app="%s"}`, app), "seq", 129, 64)
+			resp, err := http.PostForm(backend+"/select/logsql/query", url.Values{"query": {query}, "start": {"1798412100"}, "end": {"1798412700"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != 200 || len(data) == 0 {
+				t.Fatalf("%s %s %v %s", app, resp.Status, err, data)
+			}
+			if (m.decodeExtrema(data, 129, 64, 256) != nil) != (app == "valid" || app == "unicode") {
+				t.Fatalf("unexpected verification for %s/%s: %s", group, app, data)
+			}
 		}
 	}
 }
