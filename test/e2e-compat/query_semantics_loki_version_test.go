@@ -55,16 +55,19 @@ func requireQuerySemanticsLoki(t *testing.T, tc querySemanticsCase) {
 		t.Fatal(err)
 	}
 	if !holds {
-		t.Skipf("%s is held to Loki %s and later, this is %s", tc.ID, tc.MinLokiVersion, version)
+		t.Skipf("%s is held to Loki %s and later, this is %s: %s", tc.ID, tc.MinLokiVersion, version, tc.MinLokiReason)
 	}
 }
 
 // casesFromLoki37 are the cases that hold from Loki 3.7 on.
-var casesFromLoki37 = []string{"regexp_line_filter_exact_below_vl_1_56", "regexp_boundary_or", "regexp_cold_tier_exact"}
+var casesFromLoki37 = []string{
+	"regexp_line_filter_exact_below_vl_1_56", "regexp_boundary_or", "regexp_cold_tier_exact",
+	"mixed_parser_body_level_collision_filter_instant", "mixed_parser_body_level_collision_filter_range",
+}
 
-// The fixture lines of these cases hold a bare level word ("error"). Loki 3.7 stores that level with the line, Loki 3.6
-// stores unknown, so the two return other streams for the same lines. The list is closed: another case that an older
-// Loki answers differently needs its cause proven first. The pinned Loki runs every one of them.
+// Loki 3.6 and 3.7 answer these cases differently for the same lines, and the proxy answers as 3.7 does; each case states
+// the reason. The list is closed: another case that an older Loki answers differently needs its cause proven first. The
+// pinned Loki runs every one of them.
 func TestQuerySemanticsMatrixMinLokiVersion(t *testing.T) {
 	want := map[string]bool{}
 	for _, id := range casesFromLoki37 {
@@ -87,12 +90,15 @@ func TestQuerySemanticsMatrixMinLokiVersion(t *testing.T) {
 	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
 		if tc.MinLokiVersion == "" {
 			if want[tc.ID] {
-				t.Errorf("%s runs against a Loki that stores another level for its lines", tc.ID)
+				t.Errorf("%s runs against a Loki that answers it differently", tc.ID)
 			}
 			continue
 		}
 		if !want[tc.ID] || tc.MinLokiVersion != "3.7" {
 			t.Errorf("%s is held to Loki %s and later without being listed here", tc.ID, tc.MinLokiVersion)
+		}
+		if tc.MinLokiReason == "" {
+			t.Errorf("%s does not say what Loki %s changed", tc.ID, tc.MinLokiVersion)
 		}
 		delete(want, tc.ID)
 		if holds, err := querySemanticsLokiHolds(tc, stack.Stack.Loki.Pinned); err != nil || !holds {
