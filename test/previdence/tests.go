@@ -45,7 +45,7 @@ const maxFailedNames = 30
 type testState struct {
 	action  byte // p, f or s
 	subtest bool
-	order   int32
+	order   int
 }
 
 // testEvents reduces test events to one outcome per test: the last one, but a test that failed once stays failed.
@@ -56,7 +56,7 @@ type testEvents struct {
 }
 
 type failedName struct {
-	order int32
+	order int
 	name  string
 }
 
@@ -71,7 +71,7 @@ func (e *testEvents) add(pkg, test, action string) error {
 		if len(e.seen) >= maxIdentities {
 			return fail("limit", "more than %d tests", maxIdentities)
 		}
-		state = testState{subtest: strings.Contains(test, "/"), order: int32(len(e.seen))} // #nosec G115 -- below maxIdentities
+		state = testState{subtest: strings.Contains(test, "/"), order: len(e.seen)}
 		if _, ok := e.packages[pkg]; !ok {
 			e.packages[strings.Clone(pkg)] = struct{}{}
 		}
@@ -148,7 +148,7 @@ func unitTests(s *stream) (*testCounts, error) {
 // listed twice counts once, covered when either is.
 func coverage(s *stream) (*float64, error) {
 	type block struct {
-		statements int32
+		statements int64
 		hit        bool
 	}
 	blocks, head := map[identity]block{}, true
@@ -174,13 +174,13 @@ func coverage(s *stream) (*float64, error) {
 		}
 		id := identify(row[:size])
 		old, known := blocks[id]
-		if known && int64(old.statements) != statements {
+		if known && old.statements != statements {
 			return bad()
 		}
 		if !known && len(blocks) >= maxIdentities {
 			return fail("limit", "%s has more than %d blocks", s.name, maxIdentities)
 		}
-		blocks[id] = block{int32(statements), old.hit || hits > 0} // #nosec G115 -- parsed as 32 bits
+		blocks[id] = block{statements, old.hit || hits > 0}
 		return nil
 	})
 	if err != nil {
@@ -188,9 +188,9 @@ func coverage(s *stream) (*float64, error) {
 	}
 	var covered, total int64
 	for _, b := range blocks {
-		total += int64(b.statements)
+		total += b.statements
 		if b.hit {
-			covered += int64(b.statements)
+			covered += b.statements
 		}
 	}
 	if total == 0 {

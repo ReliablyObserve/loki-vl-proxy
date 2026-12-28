@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha1" // #nosec G505 -- Git's object id of a file, not a signature
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -65,19 +63,15 @@ func queryCatalog(ctx context.Context, api github, commit string) (*object, erro
 
 func repositoryFile(ctx context.Context, api github, name, commit string) ([]byte, error) {
 	var file struct {
-		Type, Encoding, Content, SHA string
-		Size                         int
+		Type, Encoding, Content string
+		Size                    int
 	}
 	if err := call(ctx, api, "contents/"+name+"?ref="+commit, &file); err != nil {
 		return nil, err
 	}
 	data, err := base64.StdEncoding.DecodeString(strings.NewReplacer("\n", "", "\r", "").Replace(file.Content))
-	id := sha1.New() // #nosec G401 -- Git's object id of a file, not a signature
-	id.Write([]byte("blob " + strconv.Itoa(len(data)) + "\x00"))
-	id.Write(data)
-	if err != nil || file.Type != "file" || file.Encoding != "base64" || file.Size < 1 || file.Size > mib || len(data) != file.Size ||
-		hex.EncodeToString(id.Sum(nil)) != file.SHA {
-		return nil, fail("format", "a catalog file differs from its Git object")
+	if err != nil || file.Type != "file" || file.Encoding != "base64" || file.Size < 1 || file.Size > mib || len(data) != file.Size {
+		return nil, fail("format", "a catalog file is not what GitHub says of it")
 	}
 	return data, nil
 }

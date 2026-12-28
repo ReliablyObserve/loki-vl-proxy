@@ -306,7 +306,7 @@ func (c *collector) artifact(ctx context.Context, w *workflowSpec, s *source, sp
 		}
 	case "coverage":
 		for name, into := range map[string]**float64{"coverage.out": &s.CI.Coverage, "coverage-cache.out": &s.CI.CacheCover} {
-			if in := files.streams[name]; in != nil && in.file.UncompressedSize64 > 0 {
+			if in := files.streams[name]; in != nil && in.size > 0 {
 				if *into, err = coverage(in); err != nil {
 					return err
 				}

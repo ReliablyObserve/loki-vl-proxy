@@ -62,6 +62,7 @@ func TestArtifactLimits(t *testing.T) {
 		"all members": {claims(t, 0, map[string]uint64{"events.json": maxStream, "more.json": maxStream, "last.json": 1}),
 			"limit", "larger than 512 MiB together"},
 		"compression ratio": {archive(map[string]string{"events.json": strings.Repeat(" ", 2*mib)}), "limit", "events.json is compressed more than 200 times"},
+		"impossible size":   {claims(t, 0, map[string]uint64{"events.json": 1 << 63}), "limit", "an impossible size"},
 		"broken JSON":       {archive(map[string]string{"small.json": `{"a":`}), "format", "small.json is not a JSON document"},
 		"not finite":        {archive(map[string]string{"small.json": `{"a":NaN}`}), "format", "small.json is not a JSON document"},
 		"not UTF-8":         {archive(map[string]string{"small.json": "{\"a\":\"\xff\"}"}), "format", "small.json is not a JSON document"},
@@ -118,7 +119,7 @@ func streamOf(t *testing.T, content string) *stream {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &stream{r.File[0], "x"}
+	return &stream{r.File[0], "x", int64(len(content))}
 }
 
 func lowerIdentities(t *testing.T, n int) {

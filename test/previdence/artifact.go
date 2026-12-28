@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -40,8 +41,8 @@ const (
 	streamMember
 )
 
-func limitOf(k memberKind) uint64 {
-	return [...]uint64{objectMember: maxJSON, snapshotMember: maxSnapshot, textMember: maxText, streamMember: maxStream}[k]
+func limitOf(k memberKind) int64 {
+	return [...]int64{objectMember: maxJSON, snapshotMember: maxSnapshot, textMember: maxText, streamMember: maxStream}[k]
 }
 
 // member names a file an artifact may hold; a name ending in * stands for summary-<set>.json and the like.
@@ -76,7 +77,7 @@ func readArtifact(raw []byte, allowed []member) (*contents, error) {
 		return nil, fail("format", "not a ZIP archive")
 	}
 	out := &contents{map[string]*object{}, map[string]*stream{}}
-	var expanded uint64
+	var expanded int64
 	for _, f := range archive.File {
 		if path.IsAbs(f.Name) || strings.Contains(f.Name, `\`) || slices.Contains(strings.Split(f.Name, "/"), "..") {
 			continue
@@ -90,17 +91,24 @@ func readArtifact(raw []byte, allowed []member) (*contents, error) {
 		if out.objects[name] != nil || out.streams[name] != nil {
 			return nil, fail("format", "two members are named %s", shown)
 		}
-		size := f.UncompressedSize64
+		size, err := byteCount(f.UncompressedSize64)
+		if err != nil {
+			return nil, err
+		}
+		packed, err := byteCount(f.CompressedSize64)
+		if err != nil {
+			return nil, err
+		}
 		if limit := limitOf(kind); size > limit {
 			return nil, fail("limit", "member %s is larger than %d MiB", shown, limit/mib)
 		}
 		if expanded += size; expanded > maxExpanded {
 			return nil, fail("limit", "the members are larger than %d MiB together", maxExpanded/mib)
 		}
-		if size > ratioApplies && size/maxRatio > f.CompressedSize64 {
+		if size > ratioApplies && size/maxRatio > packed {
 			return nil, fail("limit", "member %s is compressed more than %d times", shown, maxRatio)
 		}
-		s := &stream{f, shown}
+		s := &stream{f, shown, size}
 		if kind == textMember || kind == streamMember {
 			out.streams[name] = s
 			continue
@@ -118,6 +126,15 @@ func readArtifact(raw []byte, allowed []member) (*contents, error) {
 type stream struct {
 	file *zip.File
 	name string
+	size int64 // as its header states
+}
+
+// byteCount is a size from a ZIP header, which can state more than any file has.
+func byteCount(stated uint64) (int64, error) {
+	if stated > math.MaxInt64 {
+		return 0, fail("limit", "a member states an impossible size")
+	}
+	return int64(stated), nil
 }
 
 // each calls read with the member's text. It fails when the member does not hold exactly the bytes its header
@@ -129,12 +146,12 @@ func (s *stream) each(read func(io.Reader) error) error {
 	}
 	defer body.Close()
 	// One byte more than stated, so that a longer member shows; the archive reader checks length and checksum at the end.
-	in := &counted{r: io.LimitReader(body, int64(min(s.file.UncompressedSize64, maxStream))+1)} // #nosec G115 -- bounded by maxStream
+	in := &counted{r: io.LimitReader(body, min(s.size, maxStream)+1)}
 	err = read(in)
 	if in.err == nil {
 		_, _ = io.Copy(io.Discard, in)
 	}
-	if in.err != nil || in.n != s.file.UncompressedSize64 {
+	if in.err != nil || in.n != s.size {
 		return fail("format", "member %s is damaged", s.name)
 	}
 	return err
@@ -142,13 +159,13 @@ func (s *stream) each(read func(io.Reader) error) error {
 
 type counted struct {
 	r   io.Reader
-	n   uint64
+	n   int64
 	err error // the first error other than the end
 }
 
 func (c *counted) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
-	c.n += uint64(n) // #nosec G115 -- never negative
+	c.n += int64(n)
 	if err != nil && !errors.Is(err, io.EOF) {
 		c.err = err
 	}

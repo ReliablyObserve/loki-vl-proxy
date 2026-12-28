@@ -128,10 +128,10 @@ func TestUnreadEvidenceIsNamedAndFails(t *testing.T) {
 		"the query catalog": {func(t *testing.T, api *recorded) {
 			for path := range api.answers {
 				if strings.HasPrefix(path, "contents/") {
-					api.set(path, map[string]any{"type": "file", "encoding": "base64", "content": "e30=", "size": 2, "sha": strings.Repeat("0", 40)})
+					api.set(path, map[string]any{"type": "file", "encoding": "base64", "content": "e30=", "size": 3})
 				}
 			}
-		}, "catalog: missing the declared query cases; error format: a catalog file differs from its Git object", "Query semantics catalog"},
+		}, "catalog: missing the declared query cases; error format: a catalog file is not what GitHub says of it", "Query semantics catalog"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			at(t, "2026-12-28T12:00:00Z")

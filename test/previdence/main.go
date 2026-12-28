@@ -22,11 +22,15 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 )
 
-func main() {
+func main() { os.Exit(command()) }
+
+// command is the whole program; its result is the exit code.
+func command() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	out := flag.String("out", "pr-quality-report.md", "the report; its evidence is written beside it as .json")
@@ -39,9 +43,9 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "::error::previdence:", asFailure(err))
-		stop()
-		os.Exit(1) //nolint:gocritic // stop has run
+		return 1
 	}
+	return 0
 }
 
 type options struct {
@@ -92,7 +96,12 @@ const maxPulls = 10
 
 // triggered is the pull requests of the workflow run that started this one.
 func triggered(ctx context.Context, api github, path string) ([]int, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- the event file of the runner
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, fail("missing", "no event file")
+	}
+	defer func() { _ = dir.Close() }()
+	data, err := dir.ReadFile(filepath.Base(path))
 	if err != nil {
 		return nil, fail("missing", "no event file")
 	}
