@@ -451,7 +451,7 @@
     "quality/numeric-filter-unpack-projection | perf",
     "quality/numeric-filter-unpack-projection | query",
     "quality/offset-pair-side-cache | compare:exact",
-    "quality/offset-pair-side-cache | gap:open",
+    "quality/offset-pair-side-cache | gap:fixed",
     "quality/offset-pair-side-cache | perf",
     "quality/offset-pair-side-cache | query",
     "quality/parity-corpus-asymmetric-visual-fixtures | compare:observed",
@@ -2541,12 +2541,16 @@
     "internal/proxy/binary_ignoring_matching_test.go | loki_api_v1_query",
     "internal/proxy/binary_ignoring_matching_test.go | loki_api_v1_query_range",
     "internal/proxy/binary_ignoring_matching_test.go | semantics/binary-ignoring-matching",
+    "internal/proxy/binary_join_reference_test.go | loki_api_v1_query_range",
+    "internal/proxy/binary_join_reference_test.go | quality/offset-pair-side-cache",
     "internal/proxy/binary_literal_reprint_test.go | semantics/binary-operand-literals-reprint",
     "internal/proxy/binary_literal_reprint_test.go | semantics/label-filter-expression-syntax",
     "internal/proxy/binary_matching_differential_test.go | loki_api_v1_query_range",
     "internal/proxy/binary_matching_differential_test.go | semantics/binary-ignoring-matching",
     "internal/proxy/binary_matching_test.go | loki_api_v1_query",
     "internal/proxy/binary_matching_test.go | semantics/scalar-sample-time-units",
+    "internal/proxy/binary_offset_pair_reuse_test.go | loki_api_v1_query_range",
+    "internal/proxy/binary_offset_pair_reuse_test.go | quality/offset-pair-side-cache",
     "internal/proxy/binary_operand_filter_test.go | semantics/json-count-mixed-window-binary-failures",
     "internal/proxy/binary_operand_test.go | architecture-syntax-package-layering",
     "internal/proxy/binary_operator_loki_answers_test.go | semantics/binary-division-by-zero-nan",
@@ -4518,6 +4522,7 @@
     "internal/querycorpus/rank_loki_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/rank_step_alloc_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/rank_step_grid_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go | quality/offset-pair-side-cache",
     "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go | semantics/offset-different-per-range-vector",
     "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go | semantics/sort-offset-ratio-evaluation-failure",
     "internal/querycorpus/ranked_parser_window_loki_diff_test.go | semantics/pipeline-error-text-parity",
@@ -5579,7 +5584,7 @@
       "operator": 32
     },
     "claiming_tests": {
-      "go": 1332,
+      "go": 1334,
       "playwright": 3
     },
     "page_kinds": {
@@ -5603,8 +5608,8 @@
     },
     "shape_covers_distinct": 186,
     "shapes_path_only": 10,
-    "unwired_items": 205,
-    "wired_items": 716
+    "unwired_items": 204,
+    "wired_items": 717
   },
   "gates": [
     "A/B shape selection",
@@ -6579,6 +6584,9 @@
     "numeric-filter-guard/NG4 count, json status == 200",
     "numeric-filter-guard/NG5 count, json status >= 1s (Loki: conversion error)",
     "numeric-filter-guard/NG6 count, logfmt amount > 5000",
+    "offset-ranked-binary-24h/O1 sort over a per-service ratio, offset on one side",
+    "offset-ranked-binary-24h/O2 sort_desc over a per-service difference, offset on one side",
+    "offset-ranked-binary-24h/O3 per-service ratio, different offsets on the two sides",
     "offset-ranked-binary/O1 sort over a per-service ratio, offset on one side",
     "offset-ranked-binary/O2 sort_desc over a per-service difference, offset on one side",
     "offset-ranked-binary/O3 per-service ratio, different offsets on the two sides",

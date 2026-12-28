@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
+  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
+  beside the window's line count could start before that count was registered and sent a narrower count of its own.
+  Answers are unchanged.
 - Log and metric queries with a pattern line filter (`|>`, `!>`) after a `line_format` or `label_format` template that calls a function now answer as Loki instead of HTTP 500. A line filter with `or` alternatives in the same place now keeps a line any alternative matches, as Loki does; before, only the first alternative was applied. The query plan now declares these stages as evaluated by the proxy, so plan counts and route reports name them. Cached answers of the changed `or` queries are keyed apart from earlier ones.
 - `avg by (level) (first_over_time(... | json | label_format code="{{.status}}" | unwrap ... [5m]))` and other unwrap queries whose template reads a missing label now keep the empty label as Loki does, so the series Loki keeps apart are no longer merged. Cached answers of these queries are keyed apart from earlier ones.
 - Queries whose `unpack` runs before a `line_format` or `label_format` template that calls a function now mark the lines that are not a JSON object as Loki does: log answers carry `__error__="JSONParserErr"` and `__error_details__` on them, and a metric over them answers Loki's HTTP 400 pipeline error instead of a count. The proxy now runs such an unpack itself, with the template; with a pattern filter or `or` alternatives after the template these queries answered HTTP 500 before. Cached answers of these queries are keyed apart from earlier ones.

@@ -214,7 +214,7 @@ func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
 // distinct lines of a --strict window's screen (each well formed) as distinct.
 // A raw-row read (the per-entry evaluator's) answers a row a bucket, the line `connection <k mod distinct> closed`
 // (text without pairs: one series bare or --strict), and is counted as rows.
-func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Duration) (*httptest.Server, func() map[string]int) {
+func logfmtIdentityRepeatBackend(t testing.TB, distinct int64, bucket time.Duration) (*httptest.Server, func() map[string]int) {
 	t.Helper()
 	var mu sync.Mutex
 	calls := map[string]int{}
