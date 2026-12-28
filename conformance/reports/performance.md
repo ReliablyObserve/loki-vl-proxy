@@ -385,10 +385,10 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/line-filter-or-alternatives` | 7 × 7 ranges | 26 same | worst 1.45s / 0.01s (24h) | 4.23s / 0.05s | same | not locked |
 | `semantics/line-format-template-functions` | 2 × 1 ranges | 2 same | worst 0.06s / 0.05s (1h) | 0.04s / 0.05s | same | not locked |
 | `semantics/line-format-template-functions-on-victorialogs` | 3 × 2 ranges | 3 same | worst 0.34s / 0.34s (instant) | 1.25s † / 1.25s | same | not locked |
+| `semantics/logfmt-count-by-level-windows` | 1 × 2 ranges | 2 same | worst 0.07s / 0.03s (3h) | 0.02s † / 0.01s | same | locked 2026-12-18 |
 | `semantics/logfmt-duplicate-key-first-wins` | 1 × 3 ranges | 3 same | worst 0.03s / 0.01s (24h) | 0.02s † / 0.01s | same | locked 2026-12-25; exception |
 | `semantics/logfmt-filter-native-guards` | 3 × 3 ranges | 9 same | worst 0.12s / 0.04s (24h) | 0.28s † / 0.01s | same | not locked; exception |
 | `semantics/logfmt-flags-bare-metric-identity` | 2 × 3 ranges | 6 same | worst 0.00s / 0.00s (1h) | 0.01s † / 0.00s | same | not locked |
-| `semantics/logfmt-level-group-membership-residual` | 1 × 2 ranges | 2 same | worst 0.07s / 0.03s (3h) | 0.02s † / 0.01s | same | locked 2026-12-18 |
 | `semantics/logfmt-strict-parser-error-not-raised` | 2 × 3 ranges | 6 same | worst 0.03s / 0.01s (24h) | 0.02s † / 0.01s | same | not locked |
 | `semantics/logfmt-unterminated-quote-ends-line` | 1 × 2 ranges | 2 same | worst 0.07s / 0.03s (3h) | 0.02s † / 0.01s | same | locked 2026-12-21 |
 | `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.03s / 0.00s (24h) | 0.01s † / 0.01s | differs | locked 2026-10-27 |
