@@ -27,6 +27,8 @@ compare:
   mode: observed
   fields: [status, data.result]
   expect: "Loki's lines of the last hour; the VictoriaLogs reads carry start and end."
+open_cases:
+  - semantics/two-parsers-keep-one
 gap:
   status: fixed
   fixed_by: "#1832"

@@ -1099,6 +1099,7 @@ func caseChanges(c *changeSet, s Summary, prev *Previous) {
 	c.add("Cases whose verdict changed", verdictMoves(s.detail, prev.Cases))
 	for _, f := range []struct{ flag, now, gone string }{
 		{"regression", "New regressions", "Regressions resolved"},
+		{lastDigitsFlag, "New last-digit differences", "Last-digit differences gone"},
 		{"proposed_close", "New proposed closes", "No longer proposed for close"},
 		{"behaviour_changed", "Accepted behaviour newly changed", "Accepted behaviour back as accepted"},
 	} {
@@ -1397,6 +1398,7 @@ var wrongRules = []struct {
 	{"of the weekly ratchet lost", "Perf ratchet rows lost", "restore each row's speed or ratchet, never relax the ratchet", true},
 	{"reuse the proxy's cache less", "Perf rows lost cache reuse", "restore the reuse of each row", true},
 	{"differs from Loki on VictoriaLogs", "Fixed case differs from Loki", "fix the regression, or reopen the case with the owner's decision", false},
+	{"in the last digits, and did not the day before", "Fixed case newly differs in the last digits", "fix it, or record what Loki does under the open case it names", false},
 	{"proxy built from", "Stale proxy build measured", "re-run with the proxy built from the measured commit", false},
 	{"the run produced no result", "Input missing today", "open the job that should have produced it, fix and re-run", false},
 }

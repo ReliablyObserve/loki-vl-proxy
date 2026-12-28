@@ -39,6 +39,8 @@ compare:
   fields: [status]
   expect: |
     200 with Loki's answer.
+open_cases:
+  - semantics/logfmt-malformed-lines
 gap:
   status: fixed
   fixed_by: "#1210"

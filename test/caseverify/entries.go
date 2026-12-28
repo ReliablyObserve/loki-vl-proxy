@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -216,42 +217,95 @@ func withLimitCounts(diffs []Difference, c *limitCounts) []Difference {
 	return diffs
 }
 
-// sampleRange is the first and last sample bucket of a patterns answer.
-func (p parsed) sampleRange() (any, any) {
-	var first, last any
+// bucketsOf are the sample buckets of a patterns answer, in order.
+func (p parsed) bucketsOf() []any {
+	seen := map[string]any{}
 	list, _ := field(p.doc, "data").([]any)
 	for _, item := range list {
 		samples, _ := field(item, "samples").([]any)
 		for _, s := range samples {
-			pair, _ := s.([]any)
-			if len(pair) != 2 {
-				continue
-			}
-			if first == nil || tsLess(pair[0], first) {
-				first = pair[0]
-			}
-			if last == nil || tsLess(last, pair[0]) {
-				last = pair[0]
+			if pair, _ := s.([]any); len(pair) == 2 {
+				seen[tsText(pair[0])] = pair[0]
 			}
 		}
 	}
-	return first, last
+	out := make([]any, 0, len(seen))
+	for _, ts := range seen {
+		out = append(out, ts)
+	}
+	sort.Slice(out, func(i, j int) bool { return tsLess(out[i], out[j]) })
+	return out
 }
 
-// trimPatternEdges drops the samples of the first and last buckets either side holds: they cover part of the
-// window, and what lands in them depends on the instant each side read it.
-func trimPatternEdges(l, p parsed) {
-	fl, ll := l.sampleRange()
-	fp, lp := p.sampleRange()
-	if fl == nil || fp == nil {
-		return
+// patternRange is the open range of buckets both sides are compared over: without the first and last bucket either
+// side holds (they cover part of the window), and from where Loki has mined on, which may be later than the proxy,
+// whose patterns need no ingester that saw the lines. A proxy that starts more than a bucket after Loki, or where one
+// side ends more than a bucket before the other, lacks data: that is not cut away.
+func patternRange(l, p parsed) (low, high any) {
+	bl, bp := l.bucketsOf(), p.bucketsOf()
+	if len(bl) == 0 || len(bp) == 0 {
+		return nil, nil
 	}
-	low, high := fl, ll
-	if tsLess(low, fp) {
+	low, high = bl[0], bl[len(bl)-1]
+	if fp := bp[0]; tsLess(low, fp) && len(bl) > 1 && !tsLess(bl[1], fp) {
 		low = fp
 	}
-	if tsLess(lp, high) {
+	lp := bp[len(bp)-1]
+	switch {
+	case tsLess(lp, high) && len(bl) > 1 && !tsLess(lp, bl[len(bl)-2]):
 		high = lp
+	case tsLess(high, lp) && len(bp) > 1 && tsLess(high, bp[len(bp)-2]):
+		high = lp
+	}
+	return low, high
+}
+
+// patternCut says from when a patterns answer is compared, when that is later than the proxy's first bucket.
+func patternCut(loki, proxy Answer) string {
+	l, p := parse(loki), parse(proxy)
+	bl, bp := l.bucketsOf(), p.bucketsOf()
+	if len(bl) == 0 || len(bp) < 2 || !tsLess(bp[1], bl[0]) {
+		return ""
+	}
+	return fmt.Sprintf("patterns are compared after %s, Loki's first mined bucket; the proxy's start at %s and its earlier samples are not compared",
+		tsText(bl[0]), tsText(bp[0]))
+}
+
+// byTotal reports whether a patterns answer lists its patterns by their total, highest first, as Loki does.
+func (p parsed) byTotal() bool {
+	last := math.Inf(1)
+	list, _ := field(p.doc, "data").([]any)
+	for _, item := range list {
+		total := 0.0
+		samples, _ := field(item, "samples").([]any)
+		for _, s := range samples {
+			if pair, _ := s.([]any); len(pair) == 2 {
+				n, _ := number(pair[1])
+				total += n
+			}
+		}
+		if total > last {
+			return false
+		}
+		last = total
+	}
+	return true
+}
+
+// sortPatterns orders the patterns of an answer by their text: for answers whose own order was proven (byTotal).
+func (p parsed) sortPatterns() {
+	if data, _ := p.doc.(map[string]any); data != nil {
+		if _, ok := data["data"].([]any); ok {
+			data["data"] = sortedSet(data["data"])
+		}
+	}
+}
+
+// trimPatternEdges keeps the samples of both sides inside patternRange, and drops the patterns with none.
+func trimPatternEdges(l, p parsed) {
+	low, high := patternRange(l, p)
+	if low == nil {
+		return
 	}
 	for _, side := range []parsed{l, p} {
 		data, _ := side.doc.(map[string]any)
@@ -289,7 +343,14 @@ func CompareWith(facets []string, loki, proxy Answer, o Options) []Difference {
 	p.sortStreams()
 	counts := trimLimitEdge(l, p, o)
 	if o.Patterns {
+		// Each side lists its patterns by their total, and patterns of one total in no fixed order (Loki changes it
+		// between two reads). Once both orders are proven to be by total, the patterns compare as a set.
+		ordered := l.byTotal() && p.byTotal()
 		trimPatternEdges(l, p)
+		if ordered {
+			l.sortPatterns()
+			p.sortPatterns()
+		}
 	}
 	var ranked bool
 	rest := make([]string, 0, len(facets))
