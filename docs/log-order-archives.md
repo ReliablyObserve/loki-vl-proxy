@@ -43,6 +43,21 @@ bytes and latency for first, repeated and shifted reads. Reusing verified
 positions cannot replace checking the current rows. See the
 [limits and fallback rules](configuration.md#historical-order-evidence).
 
+## Check whether existing history is recoverable
+
+For each output series, compare all eligible numeric values at the winning
+timestamp. If they agree, changing the order cannot change that sample.
+Distinct values need a trusted ordering signal, even if two test runs agree.
+Check the writer contract before selecting a field. In particular, a counter
+that resets between writers can produce distinct numbers in the wrong order.
+A field named `seq` alone proves nothing.
+
+Compare the same windows with ordinary reads, with the trusted JSON field,
+and with a pinned archive when available. Keep alignment, lowering, tenant,
+grouping and cache state fixed. Compare HTTP status, series order, values
+and backend calls separately. Position verification can add reads. Check
+ties at both ends of a window and across file rotations before rollout.
+
 ## Check first and last samples
 
 Match the proxy's `-align-queries-with-step` to Loki's
@@ -513,8 +528,43 @@ docker build -f scripts/compat/order-init.Dockerfile -t "$ORDER_INIT_IMAGE" scri
    proof, export and existing file before reusing it. It cannot replace a
    mismatched file. Correct the inputs and recreate the pod on failure.
 
-This example does not copy data between clusters, grant access to VL or
-create the input Secret. Retain the publication records outside the pods.
+### Stage one publication in several clusters
+
+Run the distributor on a trusted deployment host with `kubectl` and an
+explicit target list. Each target is a kubeconfig context followed by
+`/` and a namespace. Use protected kubeconfig files and verify target
+identities first. Only the compact proof travels to the clusters. Each site
+must already have the complete normalized export for the same publication.
+Keep raw logs, credentials and trusted digest records out of the proof.
+
+```sh
+set -eu
+python3 scripts/compat/order_distribute.py order.proof \
+  --publication team-a-20261201-01 --proof-sha256 "$PROOF_SHA" \
+  --archive-sha256 "$ARCHIVE_SHA" --target east/logs --target west/logs
+```
+
+By default this validates the proof and target syntax offline and prints
+the planned Secret name. Append `--send` to create the immutable Secret
+in each namespace and check its contents by reading it back. The tool
+uses the first 48 hex digits of the proof digest in the name and checks
+the entire payload. It accepts a matching retry and never updates or
+deletes existing objects. A failed create can still succeed as a retry
+if readback confirms an identical, immutable object.
+
+Grant only the required Secret create and get access in dedicated namespaces.
+Use protected transport and restrict read access. See the Kubernetes
+[Secret guide](https://kubernetes.io/docs/concepts/configuration/secret/).
+For proofs above 1 MiB use a read-only volume. The distributor does not
+grant access to VL, deploy workloads or transfer normalized exports.
+
+Staging is sequential. A failure can leave earlier targets staged. Stop
+the rollout on any nonzero exit, correct the failure and rerun the same
+command. Only after every target reports `verified`, use the printed name
+in `extraVolumes[].secret.secretName` in the Helm example. Keep the prior
+Secret until every replica has been checked and the rollback window closes.
+The init container independently checks the local export against the proof.
+Retain the publication records outside the pods.
 
 ## Deploy and verify
 
