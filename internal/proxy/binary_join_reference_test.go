@@ -1,0 +1,215 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+)
+
+// joinPerStep is the join written per evaluation, as LogQL describes it: every key and label set is built anew at every
+// step, and nothing is carried between steps. binaryJoin must answer as it does.
+func joinPerStep(left, right []byte, op string, vm *physical.Matching, returnBool bool) (string, error) {
+	type sample struct {
+		labels map[string]string
+		value  float64
+	}
+	read := func(body []byte) map[float64][]sample {
+		series, _ := decodeBinaryOperand(body)
+		out := map[float64][]sample{}
+		for _, s := range series {
+			for _, p := range s.points() {
+				out[p[0].(float64)] = append(out[p[0].(float64)], sample{s.Metric, parsePointValue(p[1])})
+			}
+		}
+		return out
+	}
+	lhs, rhs := read(left), read(right)
+	var axis []float64
+	for ts := range lhs {
+		axis = append(axis, ts)
+	}
+	for ts := range rhs {
+		if _, both := lhs[ts]; !both {
+			axis = append(axis, ts)
+		}
+	}
+	sort.Float64s(axis)
+	set := op == "and" || op == "or" || op == "unless"
+	groupLeft := vm != nil && vm.GroupSide == "group_left"
+	groupRight := vm != nil && vm.GroupSide == "group_right"
+	const ambiguous = vectorMatchError("multiple matches for labels: grouping labels must ensure unique matches")
+	key := func(s sample) string { return binaryLabelKey(binaryMatchingLabels(s.labels, vm)) }
+	answer := map[string]*binaryMatchedSeries{}
+	for _, ts := range axis {
+		l, r := lhs[ts], rhs[ts]
+		emit := func(labels map[string]string, value float64) error {
+			k := binaryLabelKey(labels)
+			s := answer[k]
+			if s == nil {
+				s = &binaryMatchedSeries{labels: labels}
+				answer[k] = s
+			}
+			if n := len(s.points); n > 0 && s.points[n-1].ts == ts {
+				return ambiguous
+			}
+			s.points = append(s.points, metricPoint{ts: ts, v: value})
+			return nil
+		}
+		held := func(side []sample) map[string]int {
+			out := map[string]int{}
+			for _, s := range side {
+				out[key(s)]++
+			}
+			return out
+		}
+		inLeft, inRight := held(l), held(r)
+		if set {
+			for _, s := range l {
+				if op == "or" || (inRight[key(s)] > 0) == (op == "and") {
+					if err := emit(s.labels, s.value); err != nil {
+						return "", err
+					}
+				}
+			}
+			for _, s := range r {
+				if op == "or" && inLeft[key(s)] == 0 {
+					if err := emit(s.labels, s.value); err != nil {
+						return "", err
+					}
+				}
+			}
+			continue
+		}
+		oneSide, side := inRight, "right"
+		if groupRight {
+			oneSide, side = inLeft, "left"
+		}
+		for _, n := range oneSide {
+			if n > 1 {
+				return "", vectorMatchError(fmt.Sprintf("found duplicate series on the %s hand-side;many-to-many matching not allowed: matching labels must be unique on one side", side))
+			}
+		}
+		if !groupLeft && !groupRight {
+			for k, n := range inLeft {
+				if n > 1 && inRight[k] > 0 {
+					return "", vectorMatchError("multiple matches for labels: many-to-one matching must be explicit (group_left/group_right)")
+				}
+			}
+		}
+		many, one := l, r
+		if groupRight {
+			many, one = r, l
+		}
+		made := map[string]bool{}
+		for _, m := range many {
+			for _, o := range one {
+				if key(m) != key(o) {
+					continue
+				}
+				labels := binaryResultLabels(m.labels, o.labels, vm)
+				if made[binaryLabelKey(labels)] {
+					return "", ambiguous
+				}
+				made[binaryLabelKey(labels)] = true
+				a, b := m.value, o.value
+				if groupRight {
+					a, b = b, a
+				}
+				if v, keep := binarySampleValue(a, b, op, returnBool); keep {
+					if err := emit(labels, v); err != nil {
+						return "", err
+					}
+				}
+			}
+		}
+	}
+	body, err := encodeBinarySeriesContext(binaryEvaluationContext(context.Background()), answer, "matrix", 64<<20)
+	return string(body), err
+}
+
+// The join finds a series' match key and output labels once per request; over random operands (gaps, shared match keys,
+// empty labels, every operator and matching clause) its bytes, its order and its errors are those of the join that finds
+// them at every step (#2177).
+//
+// conformance: quality/offset-pair-side-cache
+func TestBinaryJoinAnswersAsPerStep(t *testing.T) {
+	rng := rand.New(rand.NewSource(2177))
+	operand := func() []byte {
+		type series struct {
+			Metric map[string]string `json:"metric"`
+			Values [][]any           `json:"values"`
+		}
+		var out []series
+		seen := map[string]bool{}
+		for range rng.Intn(6) {
+			m := map[string]string{}
+			for _, name := range []string{"app", "zone", "tier"} {
+				if v := []string{"a", "b", "", "-"}[rng.Intn(4)]; v != "-" {
+					m[name] = v
+				}
+			}
+			if seen[binaryLabelKey(m)] {
+				continue
+			}
+			seen[binaryLabelKey(m)] = true
+			s := series{Metric: m}
+			for step := range 8 {
+				if rng.Intn(4) > 0 {
+					s.Values = append(s.Values, []any{1700000000 + 60*step, fmt.Sprint(rng.Intn(3))})
+				}
+			}
+			out = append(out, s)
+		}
+		body, _ := json.Marshal(map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": out}})
+		return body
+	}
+	matchings := []*physical.Matching{
+		nil,
+		{MatchOn: true, On: []string{"app"}},
+		{MatchOn: true},
+		{Ignoring: []string{"zone"}},
+		{MatchOn: true, On: []string{"app"}, GroupSide: "group_left", GroupLeft: []string{"tier"}},
+		{MatchOn: true, On: []string{"app"}, GroupSide: "group_right", GroupRight: []string{"tier"}},
+		{Ignoring: []string{"zone", "tier"}, GroupSide: "group_left"},
+	}
+	ops := []string{"+", "-", "*", "/", "%", "^", "==", "!=", ">", "<", ">=", "<=", "and", "or", "unless"}
+	outcomes := map[string]int{}
+	for i := range 20000 {
+		left, right, vm, op := operand(), operand(), matchings[rng.Intn(len(matchings))], ops[rng.Intn(len(ops))]
+		if vm != nil && vm.GroupSide != "" && (op == "and" || op == "or" || op == "unless") {
+			continue // not LogQL
+		}
+		returnBool := rng.Intn(2) == 0 && strings.ContainsAny(op, "=<>")
+		want, wantErr := joinPerStep(left, right, op, vm, returnBool)
+		got, gotErr := matchBinaryMetricResults(left, right, op, "matrix", vm, returnBool)
+		if fmt.Sprint(gotErr) != fmt.Sprint(wantErr) || (wantErr == nil && string(got) != want) {
+			t.Fatalf("case %d: %s %+v bool=%v\nleft  %s\nright %s\ngot  %s %v\nwant %s %v", i, op, vm, returnBool, left, right, got, gotErr, want, wantErr)
+		}
+		outcomes[fmt.Sprint(wantErr)]++
+	}
+	if len(outcomes) < 5 {
+		t.Errorf("the operands did not reach every cardinality error: %v", outcomes)
+	}
+}
+
+// BenchmarkBinaryJoinSeries joins two operands of 360 steps, by series count.
+func BenchmarkBinaryJoinSeries(b *testing.B) {
+	for _, series := range []int{1, 10, 50, 500} {
+		body := limitBenchOperand(series, 360)
+		b.Run(fmt.Sprintf("series=%d", series), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				ctx := binaryEvaluationContext(withExecutionLimits(context.Background(), defaultExecutionLimits()))
+				if _, err := matchBinaryMetricResultsContext(ctx, body, body, "/", "matrix", nil, false); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
