@@ -121,9 +121,9 @@ func (h *History) Compare(in Inputs) (*Alerts, error) {
 			continue
 		}
 		looked[cur.Set] = true
-		var older []*Line // the full lines before it, newest first
+		var older []*Line // the full lines before it measured against the same Loki, newest first
 		for i := len(f.Lines) - 2; i >= 0; i-- {
-			if f.Lines[i].full(want) {
+			if f.Lines[i].full(want) && f.Lines[i].LokiReference == cur.LokiReference {
 				older = append(older, f.Lines[i])
 			}
 		}

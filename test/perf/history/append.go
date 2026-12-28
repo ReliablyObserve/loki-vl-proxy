@@ -14,6 +14,10 @@ import (
 )
 
 // Columns is the columns of a line written today.
+// LokiReference marks a line measured against a Loki on a new process that holds each seeded line once; lines without it
+// were measured against an earlier reference, and a line is compared only with lines of its own reference.
+const LokiReference = "stored-once"
+
 var Columns = []string{"shape", "range", "status", "p50", "cold", "loki_p50", "loki_cold", "loki_status", "parity",
 	"base_p50", "verdict", "loki_cold_computed", "like_for_like",
 	"vl_calls", "vl_bytes", "cpu_seconds"}
@@ -82,6 +86,7 @@ func NewLine(summary *pyjson.Object, commit string) (*pyjson.Object, error) {
 	b.add("runs", s["runs"])
 	b.add("valid", valid)
 	b.add("restarts", []any{s["restart_before"], s["restart_after"]})
+	b.add("loki_reference", LokiReference)
 	b.add("cols", cols)
 	b.add("rows", rows)
 	return b.Object, nil

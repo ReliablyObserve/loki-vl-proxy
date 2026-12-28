@@ -63,7 +63,8 @@ type Line struct {
 	Date, MeasuredAt, Commit, Run, Set, Label, Profile string
 	Runs                                               string // as written: a number, or None
 	Valid, LokiRestarted                               bool
-	Rows                                               []Row // a shape and range given twice keeps its first place and its last values
+	LokiReference                                      string // the Loki the line was measured against; "" before the mark
+	Rows                                               []Row  // a shape and range given twice keeps its first place and its last values
 	index                                              map[Key]int
 }
 
@@ -154,6 +155,7 @@ func parseLine(data []byte) (*Line, error) {
 		l.Valid, _ = v.(bool)
 	}
 	l.LokiRestarted, _ = m["loki_restarted"].(bool)
+	l.LokiReference = text("loki_reference")
 	cols, err := columns(m["cols"])
 	if err != nil {
 		return nil, err

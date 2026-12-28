@@ -3,8 +3,10 @@ package history
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -67,12 +69,12 @@ func (h *History) Acceptance(s *judge.Spec) []byte {
 		bands map[bandKey]banded
 	}
 	type run struct {
-		date     string
-		profiles map[string]*part
+		date, ref string // ref: the Loki reference of the run's first line
+		profiles  map[string]*part
 	}
 	r := &report{h: h, firstAsk: s.FirstAsk()}
 	runs := map[RunID]*run{}
-	for set := range s.Sets {
+	for _, set := range slices.Sorted(maps.Keys(s.Sets)) {
 		want := FullRanges(s, set)
 		if len(want) == 0 {
 			continue
@@ -84,7 +86,7 @@ func (h *History) Acceptance(s *judge.Spec) []byte {
 				}
 				d := runs[l.ID()]
 				if d == nil {
-					d = &run{l.Date, map[string]*part{}}
+					d = &run{l.Date, l.LokiReference, map[string]*part{}}
 					runs[l.ID()] = d
 				}
 				d.date = min(d.date, l.Date)
@@ -121,6 +123,9 @@ func (h *History) Acceptance(s *judge.Spec) []byte {
 		day := map[string]any{"date": runs[id].date, "commits": []any{short(id.Commit)}, "profiles": profiles}
 		if strings.Contains(id.Stamp, "T") {
 			day["measured_at"] = id.Stamp
+		}
+		if runs[id].ref != "" {
+			day["loki_reference"] = runs[id].ref
 		}
 		days = append(days, day)
 	}

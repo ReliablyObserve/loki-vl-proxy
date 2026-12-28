@@ -1,6 +1,6 @@
 {
  "scripts": {
-  "bench/ab/history.py": "8d3621d98fe0324c81d001ab8c14d568c2d8cbde3e95714ed7b72e6dcfaba647",
+  "bench/ab/history.py": "96bfc5802934e1de1eb46cbfabc541c7147723e604d611d98757f1bf96b3588b",
   "bench/ab/over2x.py": "e4783a8c4ec9f2a89dfaef05a38baf4bc53b29b0f62ddf8245628b991417293f"
  },
  "steps": {
@@ -259,7 +259,7 @@
    "alerts.json": "861211f2cd1163f7e2561d83213504324482d5cd978e752ecbc93f8dc417f6c5",
    "alerts.md": "8bd15afad274b786a0673ac650026ff7fcf070bcb0da5ec9194dc9ba54b3268a",
    "body.md": "9b0fcdbfd3c58294b66c6922673eea54ecfe9204e336eb715a4f28c5ffdff4b1",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "4d23a118695e808b412bf38fac13741538d286fc3665cdfcb6d38f406b233190",
    "ratchet.json": "a158a00ef89ce901ea9e914d19446ab4dc05d862b50251dd0525d35c9e6a6ca4",
    "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
@@ -269,7 +269,7 @@
    "alerts.json": "ce8e1514f728ebfd348fbdb4f92e8990bfed74cfc756cf844ca8df6849b6cb42",
    "alerts.md": "fa09775da38be39e6b9919a6d3b2e04135c421d28c75713467d631b3673cc767",
    "body.md": "9982dcdad613b439665dd3f97ba43c2ff0619b68738e1b35e7f82beeaac2c057",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "c96844e0bdd20b8da7f69796e675b0fe31a17f15ea18b770294463bee7f384ec"
@@ -289,7 +289,7 @@
    "alerts.json": "1274df81089ff3a05fd7e85d4821fc5d4b14c18bb8d5653e9e5ce27310d2fb93",
    "alerts.md": "069fc5240475b1c5a625207b1b49bfab0394054682e748292a3876289e6d173a",
    "body.md": "b3d2ed55006beef5b8b7f699e89d8d46f53b26fc557acdc0ed0319988304fecb",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "eab703135316dfbf61008f27b5d2749b68a907ac3bc3b38487c28d8669f39788",
    "trend.md": "84586e9ede9c0cd14052010c428262492fcdf7988085a408d1cd9281d2b63aab"
@@ -299,7 +299,7 @@
    "alerts.json": "9310c99989603abce7b0367b87bb736d12e54b7d878ccf4ed5b7969383153512",
    "alerts.md": "1c1ef4b6f8af9afc85d38d710339a20f3a17d8b046871fd5d196d13c55db5c35",
    "body.md": "ea26a02bfd34e3375e1d991298cb18d1cadec8dbfdbe33bf0c3f387acc374500",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "ratchet.json": "15563d23169a1acb5d7c3368de1b4cbd1a0daab03e317b0aaa2b516f7edf8b1b",
    "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
   },
@@ -308,7 +308,7 @@
    "alerts.json": "c7d2f365cdb5fc57c17fd583857772eb67566caf98512309e9f4323751c26ede",
    "alerts.md": "b826d72b62682bf1a064490f14970bf033938e23ee099b623c59e69bb89a1a57",
    "body.md": "ed6fb6761a5667b83915e3e0bfb9bde24a05d7d9be6b5f2095649f0daeaf7d4f",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
@@ -318,7 +318,7 @@
    "alerts.json": "bd32a0f3cf9073facb31d882162cd65723ac66f7c468442d420b96f49162bc57",
    "alerts.md": "053241edf34ae28ebf2413e907a055dcef368b9bb0ae7db852aa648dd731a951",
    "body.md": "db4073c548f9763db4120a71de81a25d51096efaedf83e75b9fc2bf29eab1ea0",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "d9f9e46d61166cffb50722caaca40324e4dfbff2a19aa33daf565c315536631b",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "a4dc711cf1faca0669d016a57038ad17126b9e0bb3a90554c84f33b2b2c7549c"
@@ -328,7 +328,7 @@
    "alerts.json": "abd4177b848dca9a2ff5ab8f45c120e98f7c404ab119adb90c35d6779388e743",
    "alerts.md": "05ae68775f70bfc5b8d2814f303180a5305cee3bd382f7776263c131db55523d",
    "body.md": "d5ebd80602e84446e89b1f313863c724b8b2c5b2a459967c1cb426abcc76a057",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "9c79a86e158dbf27087fff24406ffc31ae1bd3ec25cdfb4d9d3ffe0443f98e16"
@@ -338,29 +338,29 @@
    "alerts.json": "82dc90230699184cae18d46eb5d3464872544704693cfd83bd240d28fcf97859",
    "alerts.md": "8a4536459892da499a38891f9d5a8d22b13614ebf429a275bb59ac9a639f1385",
    "body.md": "8a4536459892da499a38891f9d5a8d22b13614ebf429a275bb59ac9a639f1385",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "e5092f901a156298c2925210b688e7b32c9adf4a1d2c277b450bc42197e55b5b"
   },
   "append full": {
-   "control.loki-defaults.jsonl": "ba665cd39702eb81f2b80d9cbdb329ccf4ec827b931403e033f97aa665e140da"
+   "control.loki-defaults.jsonl": "bf60fafbfa9dfc3a76b2d165b79e88fd4cdc785cb28d8364e213619424cf8baa"
   },
   "append no rows": {
-   "control.jsonl": "bc27b92c0a9bba006173b0fcecbcc4bf0c7c1e3170a30086d06502c0c7ec2c65"
+   "control.jsonl": "d6f16612c46a61b3f0de5878c9da2408c7669a8020d2530f59d827ab84b70da8"
   },
   "append no sides": {
-   "control.jsonl": "f1f5c6d6e6ba4b16b13e46d9548e840be94677a11ef0a8128d9189fb8a78c735"
+   "control.jsonl": "2a184b8114c91bcd97aa6f5d924528fbc1c553d34f41436aec59dc25aabd4d63"
   },
   "append plain": {
-   "control.jsonl": "49006bad7f5f264eca664adfde31b14f7f93f1ae3a3d7b47584abcc33500db78"
+   "control.jsonl": "11993dadc4b37e1ce17ae4a7494101e40281eb097770bca4938e30b5df91dc14"
   },
   "failures": {
    "acceptance.json": "6623da58f9009dcbcc7e4c48861eae7e2d20d9ad39efe0287829fa5fb49b49c8",
    "alerts.json": "05cfa1eb42380358a1b23bac381d17fc52d8d7b63c1640e783fef98d75f9a1fc",
    "alerts.md": "8d6048c5186faecc74a2f3ac1f71757e2a6e8450028fd13a530b08129212fd8d",
    "body.md": "fb72fdde0c6e46eec489ae83f00fdf2059507876ada52d9194a380aabd0e69a8",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "5c6ae280c3dff6cb8518e146b960002050f1f9a2dac36a89e4c538abbbfd81b8"
@@ -370,7 +370,7 @@
    "alerts.json": "3bc1f676f7ea15fcf93defaebfd159a163216222b937582b7c6bc9929189ce14",
    "alerts.md": "2aaf30f986e2987384699c19bf6e1c401d844d105304432a46987d527c5490cf",
    "body.md": "2aaf30f986e2987384699c19bf6e1c401d844d105304432a46987d527c5490cf",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "612bd418fc828e832ee4ff69bcc642e1749304262afc2b46e97fe0b7e1239795"
@@ -399,7 +399,7 @@
    "alerts.json": "630ba7be62743bd2d141859f57142c7bccd9caa16af3cf53b266b3bc12173271",
    "alerts.md": "32b54b6ad95e7db72f8b6db391ebd6778ab480600f533f258ef02a3a2b6bad21",
    "body.md": "7ff4830b382c96be16acdbab76ad133e908a0a7e9d6da46e283d47baf7c93d33",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "ratchet.json": "fdd4f7a1ff66199a13ba5cfa3302486e3edd58c9680c3a08353f321c49f66d93",
    "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
   },
@@ -408,7 +408,7 @@
    "alerts.json": "23822b22a37f66ed1f4c8fb5f63d323f2d21d47d800d919ad40e57e623d46d90",
    "alerts.md": "ff8b124bf0c75ab89da27866e382aa80a9e3f813781faf855f4cf3bbffb348f9",
    "body.md": "32703aad60f479361f00f9beda475fe7824098a1ede451fd3e196fa28a2d7e10",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "149014d5c3e293dc8d28542c6ee181c74b293c509d6b8295670808a6925a7383",
    "trend.md": "14bb0728c9b864d8f42fcad3bbf20fc2705a7e2bf8d46df52b5b78d5487edac5"
@@ -418,7 +418,7 @@
    "alerts.json": "c5fb68463c1d5b1ac99f7e2e2ad70f6c91122a9f210a3cfedc6847a703b9a4b7",
    "alerts.md": "2a392d1709c6750f4be6ec9a1aedde01719c888711069ae80589e1db3b158b68",
    "body.md": "512af8427e0e8cc4c8a031a5d4629e821f06a5572f20f6a4c7c69c5d4a001fe3",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
@@ -428,7 +428,7 @@
    "alerts.json": "af6fc9e4a33a8c9197f32accba2b25dd6e43632037e51e3cd725fa7fc530055b",
    "alerts.md": "35a8f7ab73ab2d13d4e0c5a0dd92267481baa790aed9b43eb4bfacdafaae35dc",
    "body.md": "35a8f7ab73ab2d13d4e0c5a0dd92267481baa790aed9b43eb4bfacdafaae35dc",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
@@ -438,7 +438,7 @@
    "alerts.json": "305e977e091f983d7b513157f43f076bf6edce95dfd2f560f0985d7125c400a9",
    "alerts.md": "a7b19ea0a7733a65bd8719bfbbc2d8350f468b8ac039a1be524f5cc673de6cff",
    "body.md": "53dcfd3b5af8e90f1bd1394c44c0eccb635ac611af8c1009de4758bbd4de0f7b",
-   "last-commit": "8d2a00d12d8f22e78549877d9ea2fcd05e5591ddd296fd81fb41bb2ba7be867a",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
    "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
    "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
    "trend.md": "818534030324751aeb1862a94fe86c9857a6f40d26b5dfb1d9bdf3b28453802d"
