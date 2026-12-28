@@ -222,6 +222,12 @@ func (c *collector) workflow(ctx context.Context, w *workflowSpec, s *source) er
 	if s.CI.Tests == nil {
 		s.CI.Coverage, s.CI.CacheCover = nil, nil // no artifact names the revision it was measured on
 	}
+	c.jobLogs(ctx, w, s, jobs)
+	return nil
+}
+
+// jobLogs reads the named tests from the logs of the jobs that have them.
+func (c *collector) jobLogs(ctx context.Context, w *workflowSpec, s *source, jobs []workflowJob) {
 	for _, j := range jobs {
 		if !w.hasTests(j.Name) || j.Status != "completed" || j.Conclusion == "skipped" {
 			continue
@@ -242,7 +248,6 @@ func (c *collector) workflow(ctx context.Context, w *workflowSpec, s *source) er
 		got.Name = j.Name
 		s.Scopes = append(s.Scopes, got)
 	}
-	return nil
 }
 
 // keptFor is the shortest time that a workflow asks GitHub to keep an artifact this report reads.
