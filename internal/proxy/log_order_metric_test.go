@@ -835,6 +835,112 @@ func TestLogOrderGroupedProjectionIsolation(t *testing.T) {
 }
 
 // conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricRollingPositions(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 65, EmitStructuredMetadata: true})
+	const cut = "2026-12-24T05:30:00.000000001Z"
+	var body atomic.Value
+	p.client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body.Load().(string))), Header: make(http.Header)}, nil
+	})
+	row := func(older bool, value, seq int) string {
+		data := orderFixture("fixed", fmt.Sprintf(`{"ms":%d,"seq":%d}`, value, seq))
+		if older {
+			return strings.Replace(data, cut, "2026-12-24T05:29:00.000000001Z", 1)
+		}
+		return data
+	}
+	body.Store(row(false, 2, 1) + row(true, 4, 0) + row(false, 1, 0) + row(true, 5, 1))
+	check := func(fn string, want string) {
+		t.Helper()
+		q := strings.Replace(tiedMetricRequest(fn).FormValue("query"), "[5m]", "[2m]", 1)
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?start=1798090200&end=1798090380&step=60&query="+url.QueryEscape(q), nil)
+		w := httptest.NewRecorder()
+		ok := p.serveOrderMetric(w, req, q, false)
+		if ok != (want != "") || ok && (w.Code != 200 || !strings.Contains(w.Body.String(), want)) {
+			t.Fatalf("%s %t %s", fn, ok, w.Body.String())
+		}
+	}
+	check("first", `[[1798090200,"4"],[1798090260,"4"],[1798090320,"1"]]`)
+	check("last", `[[1798090200,"5"],[1798090260,"2"],[1798090320,"2"]]`)
+	body.Store(row(false, 2, 1) + row(true, 4, 0) + row(false, 1, 0) + row(true, 5, 0))
+	check("last", "")
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricPositionBoundary(t *testing.T) {
+	const cut = "2026-12-24T05:30:00.000000001Z"
+	for _, tc := range []struct {
+		name   string
+		span   time.Duration
+		newest int
+		calls  int
+		accept bool
+	}{
+		{"below", 6*time.Hour - time.Nanosecond, 64, 1, false},
+		{"exact", 6 * time.Hour, 64, 2, true},
+		{"above", 6*time.Hour + time.Nanosecond, 64, 2, true},
+		{"overflow", 6 * time.Hour, 65, 2, false},
+		{"missing", 6 * time.Hour, 64, 2, false},
+		{"duplicate", 6 * time.Hour, 64, 2, false},
+		{"changed count", 6 * time.Hour, 64, 2, false},
+		{"changed cut", 6 * time.Hour, 64, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 129, EmitStructuredMetadata: true})
+			p.backendHeavyQueryMinRange = 6 * time.Hour
+			var body strings.Builder
+			for i := tc.newest - 1; i >= 0; i-- {
+				seq := fmt.Sprintf("%d", uint64(1<<53)+uint64(i))
+				if tc.name == "duplicate" && i == 1 {
+					seq = "9007199254740992"
+				}
+				msg := fmt.Sprintf(`{"ms":%d,"seq":"%s"}`, i+1, seq)
+				if tc.name == "missing" && i == 1 {
+					msg = `{"ms":2}`
+				}
+				body.WriteString(orderFixture("fixed", msg))
+			}
+			for i := range 2 {
+				line := orderFixture("fixed", fmt.Sprintf(`{"ms":%d,"seq":%d}`, 91-i, 1-i))
+				body.WriteString(strings.Replace(line, cut, "2026-12-24T05:29:00.000000001Z", 1))
+			}
+			var calls atomic.Int32
+			p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls.Add(1)
+				data := body.String()
+				estimate := tc.newest + 2
+				if tc.name == "changed count" {
+					estimate++
+				}
+				if strings.HasSuffix(r.FormValue("query"), " | stats count() as rows, max(_time) as newest") {
+					seam := cut
+					if tc.name == "changed cut" {
+						seam = "2026-12-24T05:29:59Z"
+					}
+					data = fmt.Sprintf(`{"rows":"%d","newest":%q}`, estimate, seam)
+				} else if tc.calls == 2 && r.FormValue("limit") != fmt.Sprint(estimate+1) {
+					return nil, fmt.Errorf("limit %v", r.Form)
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data)), Header: make(http.Header)}, nil
+			})
+			for fn, want := range map[string]string{"first": "90", "last": "64"} {
+				req := tiedMetricRequest(fn)
+				m, ok := p.orderMetricFor(req, req.FormValue("query"), true)
+				if !ok {
+					t.Fatal("ineligible")
+				}
+				m.window = tc.span
+				w := httptest.NewRecorder()
+				served := p.serveVerifiedSamples(w, req, m)
+				if got := calls.Swap(0); int(got) != tc.calls || served != tc.accept || served && (w.Code != 200 || !strings.Contains(w.Body.String(), `[1798090260,"`+want+`"]`)) {
+					t.Fatalf("%s calls=%d served=%t status=%d body=%s", fn, got, served, w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
 func TestLogOrderMetricSharedNewest(t *testing.T) {
 	const cut = "2026-12-24T05:30:00.000000001Z"
 	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 65, EmitStructuredMetadata: true})

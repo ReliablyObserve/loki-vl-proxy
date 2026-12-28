@@ -261,6 +261,16 @@ func (m orderMetric) pairKey(p *Proxy, r *http.Request) (string, time.Duration) 
 	return fmt.Sprintf("order-pair:v1:%x", scope), p.compatAnswerTTL(endpoint)
 }
 
+func (m orderMetric) supportsTimestampGroups(o *logOrderObservation) bool {
+	if !m.discover {
+		return false
+	}
+	if m.step == 0 {
+		return true
+	}
+	return m.group != "" && o.index.evidence.groups == nil && !o.filtered
+}
+
 func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation, budget int) (*verifiedMetricSamples, error) {
 	ctx := r.Context()
 	q, err := p.translateQueryWithContext(ctx, m.selector)
@@ -269,12 +279,15 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	}
 	start := m.from.Add(-m.window + 1)
 	params := url.Values{"query": {q}, "limit": {strconv.Itoa(o.limit)}, "start": {start.UTC().Format(time.RFC3339Nano)}, "end": {m.to.Add(1).UTC().Format(time.RFC3339Nano)}}
-	o.allowTimes = m.discover && m.step == 0
+	o.allowTimes = m.supportsTimestampGroups(o)
 	// Only concurrent, identically scoped reads may share the decoded group.
 	// Verify the same field once. Each caller projects independently.
 	org := getOrgID(ctx)
 	tenantLimit := p.requestQueryLimits(ctx).MaxEntriesLimitPerQuery
-	count := p.needsRawMetricCount(q, m.to.Sub(start))
+	// VL receives [start, to+1ns). Compare the full interval to the
+	// admission threshold, including the final nanosecond.
+	span := m.to.Add(1).Sub(start)
+	count := p.needsRawMetricCount(q, span)
 	scope := orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes})
 	reuse := m.discover && r.Method == http.MethodGet && r.Header.Get("Cache-Control") == "" && r.Header.Get("Pragma") == ""
 	if reuse {
@@ -299,7 +312,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 			if ttl > 0 {
 				absenceKey = fmt.Sprintf("order-absent:v1:%x", orderDigest([]any{key, p.queryRangeCacheKey(r, m.selector), int64(ttl)}))
 				if _, ok := p.cache.Peek(absenceKey); ok {
-					return nil, p.precheckRawMetricRows(ctx, q, params, m.to.Sub(start), budget)
+					return nil, p.precheckRawMetricRows(ctx, q, params, span, budget)
 				}
 			}
 		}
@@ -335,6 +348,9 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 		return nil, nil
 	}
 	if len(g.groups) > 0 {
+		if m.step > 0 {
+			return m.projectRangeTimes(g.groups, o.keyBytes), nil
+		}
 		return m.projectTimes(g.groups, o.keyBytes), nil
 	}
 	if g.absent {
@@ -377,7 +393,10 @@ func (o *logOrderObservation) canSplitMetricWindow(budget, tenantLimit int) bool
 // The operator's per-read budget may fit both partitions and a
 // sentinel. The ordinary 65-page budget still requires separate reads.
 func (o *logOrderObservation) metricReadBudget(budget, tenantLimit int) int {
-	if o.index.evidence.groups == nil || o.index.evidence.field != "" || o.filtered {
+	e := o.index.evidence
+	archiveOnly := e.groups != nil && e.field == ""
+	positionsOnly := e.groups == nil && e.field != ""
+	if o.filtered || !archiveOnly && !positionsOnly {
 		return 0
 	}
 	if tenantLimit > 0 {
@@ -470,7 +489,10 @@ func (m orderMetric) readCombinedWindow(p *Proxy, r *http.Request, o logOrderObs
 		return nil, nil
 	}
 	newest := g.groups[len(g.groups)-1]
-	if newest.stamp != edge.newest.UnixNano() || len(newest.rows) != o.partition.newest {
+	// A separate newest read requires a complete permutation. The
+	// general multi-time projection can also accept invariant values,
+	// but it must not broaden that contract for a combined read.
+	if newest.stamp != edge.newest.UnixNano() || len(newest.rows) != o.partition.newest || len(newest.pos) != len(newest.rows) {
 		return nil, nil
 	}
 	return g, nil
@@ -840,6 +862,30 @@ func (m orderMetric) verifyTimes(p *Proxy, r *http.Request, o *logOrderObservati
 	}
 	if !verifiedTie && len(times) > 1 {
 		return nil
+	}
+	return out
+}
+
+// A range cannot reuse the instant winner across steps. Pick one
+// verified value per timestamp and series, then let the existing window
+// evaluator decide when that timestamp enters and leaves each step.
+func (m orderMetric) projectRangeTimes(groups []*orderMetricGroup, budget int) *verifiedMetricSamples {
+	out := &verifiedMetricSamples{series: make(map[string]manualSeriesSamples)}
+	for _, g := range groups {
+		if len(g.pos) != len(g.rows) {
+			return nil
+		}
+		m.hint.stamp = g.stamp
+		point := m.project(g.labels, g.rows, g.pos, g.numbers, budget)
+		if point == nil {
+			return nil
+		}
+		for key, entry := range point.series {
+			if prior, ok := out.series[key]; ok {
+				entry.Samples = append(prior.Samples, entry.Samples...)
+			}
+			out.series[key] = entry
+		}
 	}
 	return out
 }

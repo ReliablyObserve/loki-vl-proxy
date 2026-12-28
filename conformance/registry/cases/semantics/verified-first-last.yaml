@@ -7,6 +7,10 @@ proves:
   - loki_api_v1_query
 consumer: explore
 why: |
+  TestLogOrderMetricPositionBoundary checks a trusted JSON field across
+  the exact heavy-read threshold and its two neighbouring nanoseconds.
+  TestLogOrderMetricRollingPositions checks interleaved ties entering
+  and leaving overlapping windows and changed positions on a fresh read.
   TestLogOrderMetricCombinedWindow repeats split-window cases in one
   bounded read with an explicit larger budget. It rejects stale counts,
   replacements, overflow and stream mismatches and checks backend calls.
@@ -107,6 +111,6 @@ gap:
   area: internal/proxy/log_order_metric.go
   loki: Ordered values follow the source publication.
   proxy: Unverified winners and multiple timestamps on range grids use the existing evaluator.
-  planned_test: TestLogOrderMetricOrderIndependentWinner, TestLogOrderMetricPublicationIsolation, TestBareParserStableLabelOrder, TestLogOrderMetricStreamProjection, TestLogOrderMetricSharedNewest, TestLogOrderGroupedProjectionIsolation, TestLogOrderMetricSequentialRanks, TestLogOrderMetricCombinedWindow, TestLogOrderMetricSplitWindow, TestLogOrderMetricSharedAdmission, TestLogOrderMetricAdmissionWaiters, TestLogOrderMetricOrderFields, TestLogOrderMetricWideHTTP, TestLogOrderMetricOrderedProjection, TestBareParserMetricSeriesOrder, TestBareParserEmptyJSONLabels, TestLogOrderMetricMultipleTimesSharedRead, TestLogOrderMetricMultipleTimesHTTP, TestLogOrderMetricCalendarHTTP, TestLogOrderMetricReuseScopes, TestLogOrderMetricAbsentWindow, TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
+  planned_test: TestLogOrderMetricOrderIndependentWinner, TestLogOrderMetricPublicationIsolation, TestBareParserStableLabelOrder, TestLogOrderMetricStreamProjection, TestLogOrderMetricSharedNewest, TestLogOrderGroupedProjectionIsolation, TestLogOrderMetricSequentialRanks, TestLogOrderMetricPositionBoundary, TestLogOrderMetricRollingPositions, TestLogOrderMetricCombinedWindow, TestLogOrderMetricSplitWindow, TestLogOrderMetricSharedAdmission, TestLogOrderMetricAdmissionWaiters, TestLogOrderMetricOrderFields, TestLogOrderMetricWideHTTP, TestLogOrderMetricOrderedProjection, TestBareParserMetricSeriesOrder, TestBareParserEmptyJSONLabels, TestLogOrderMetricMultipleTimesSharedRead, TestLogOrderMetricMultipleTimesHTTP, TestLogOrderMetricCalendarHTTP, TestLogOrderMetricReuseScopes, TestLogOrderMetricAbsentWindow, TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
   note: The archive is optional and cannot be inferred from equal timestamps.
   clusters: []

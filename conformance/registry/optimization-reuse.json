@@ -710,10 +710,10 @@
         "test": "TestLogOrderMetricSplitWindow"
       },
       {
-        "family": "complete archived instant windows within a single read budget",
+        "family": "archived and JSON position windows within a single read budget",
         "callers": ["log_order_metric.go#readCombinedWindow"],
         "case": "semantics/verified-first-last",
-        "test": "TestLogOrderMetricCombinedWindow"
+        "test": "TestLogOrderMetricPositionBoundary"
       },
       {
         "family": "overlapping lookbacks at a common newest timestamp",
