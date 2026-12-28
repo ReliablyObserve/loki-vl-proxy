@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Archived instant first and last queries can combine two reads when an explicit page budget covers the full window and a sentinel.
 - Sequential first and last queries can reuse the verified order of unchanged archived groups after a fresh read.
 - A unique historical archive hint can combine the log page and its verification into one bounded read.
 

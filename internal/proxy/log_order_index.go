@@ -84,6 +84,7 @@ type orderRecord struct {
 }
 
 type logOrderObservation struct {
+	partition                    *metricReadPartition
 	metricScope                  [32]byte
 	sourceMissing                bool
 	filtered, parsed             bool
@@ -178,7 +179,7 @@ func (o *logOrderObservation) add(row *fj.Value, stamp string) {
 	if o.invalid {
 		return
 	}
-	if o.count >= o.limit || o.count >= o.rowsAllowed || (!o.allowTimes && o.stamp != "" && stamp != o.stamp) {
+	if o.count >= o.limit || !o.acceptMetricRow(stamp) || (!o.allowTimes && o.stamp != "" && stamp != o.stamp) {
 		o.invalid = true
 		return
 	}

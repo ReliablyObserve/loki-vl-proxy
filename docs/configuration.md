@@ -875,6 +875,17 @@ Set `-log-order-history-max-pages=16` to keep the smaller budget, which
 at limit 1 verifies at most 15 rows. Explicit budgets and tenant caps always
 apply. A saturated read still falls back.
 
+For instant JSON `first_over_time` and `last_over_time` with an archive
+as the sole order source, an explicit larger budget can save one backend
+request. For example, a count of 94 requires at least 95 page equivalents
+for a single read. A budget of 129 can cover two groups of 64 with a
+sentinel. The default remains 65. The latest timestamp and all earlier
+rows each have a separate 64-row cap. The count check, tenant, row and
+byte limits still apply. A changed count or boundary invalidates the proof.
+A larger budget also applies to historical log pages and can increase
+transfer. Separate reads can share the latest group across overlapping
+queries, so compare calls and bytes under your actual concurrency.
+
 For a matching group, verify every current row against the archive. If both
 sources apply, they must agree. With no archived group the JSON option can
 still supply positions. Conflicts, missing evidence and incomplete groups

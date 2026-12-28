@@ -312,7 +312,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 		var edge *metricWindowEdge
 		if count {
 			if o.canSplitMetricWindow(budget, tenantLimit) {
-				edge = &metricWindowEdge{}
+				edge = &metricWindowEdge{maxRead: o.metricReadBudget(budget, tenantLimit)}
 			}
 			if err := p.checkRawMetricCount(callCtx, q, params, budget, edge); err != nil {
 				return nil, err
@@ -374,9 +374,39 @@ func (o *logOrderObservation) canSplitMetricWindow(budget, tenantLimit int) bool
 	return o.allowTimes && o.limit == o.rowsAllowed+1 && budget >= 2*o.rowsAllowed && (tenantLimit <= 0 || tenantLimit >= 2*o.rowsAllowed)
 }
 
+// The operator's per-read budget may fit both partitions and a
+// sentinel. The ordinary 65-page budget still requires separate reads.
+func (o *logOrderObservation) metricReadBudget(budget, tenantLimit int) int {
+	if o.index.evidence.groups == nil || o.index.evidence.field != "" || o.filtered {
+		return 0
+	}
+	if tenantLimit > 0 {
+		budget = min(budget, tenantLimit)
+	}
+	return min(budget, o.index.historyPages)
+}
+
+type metricReadPartition struct {
+	cut    string
+	newest int
+}
+
+func (o *logOrderObservation) acceptMetricRow(stamp string) bool {
+	part := o.partition
+	if part == nil {
+		return o.count < o.rowsAllowed
+	}
+	if stamp == part.cut {
+		part.newest++
+		return part.newest <= o.rowsAllowed
+	}
+	return o.count-part.newest < o.rowsAllowed
+}
+
 type metricWindowEdge struct {
-	rows   int
-	newest time.Time
+	maxRead int
+	rows    int
+	newest  time.Time
 }
 
 // A count can suggest a cut, never a result. Both halves must independently
@@ -388,6 +418,12 @@ func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservatio
 			return nil, errBreakerOpen
 		}
 		return m.readGroup(p, r, o, params, &remaining, false)
+	}
+	if edge.rows < edge.maxRead {
+		if !p.breaker.Allow() {
+			return nil, errBreakerOpen
+		}
+		return m.readCombinedWindow(p, r, *o, params, edge, &remaining)
 	}
 	cut := edge.newest.UTC().Format(time.RFC3339Nano)
 	left, right := maps.Clone(params), maps.Clone(params)
@@ -413,6 +449,31 @@ func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservatio
 	}
 	older.groups = append(older.groups, newest.group)
 	return older, nil
+}
+
+// Read exactly the estimated rows and one sentinel. Reject a changed
+// count or seam, even when both partitions would still fit. Each side
+// has its original independent row cap and the same shared byte cap.
+func (m orderMetric) readCombinedWindow(p *Proxy, r *http.Request, o logOrderObservation, params url.Values, edge *metricWindowEdge, remaining *int64) (*orderMetricGroup, error) {
+	o.multipleTimes = true
+	o.partition = &metricReadPartition{cut: strconv.FormatInt(edge.newest.UnixNano(), 10)}
+	o.limit = edge.rows + 1
+	q := maps.Clone(params)
+	q.Set("limit", strconv.Itoa(o.limit))
+	g, err := m.readGroup(p, r, &o, q, remaining, false)
+	if err != nil || g == nil || len(g.groups) < 2 || o.count != edge.rows {
+		return nil, err
+	}
+	// Preserve the older partition's independent verification rule.
+	older := g.groups[:len(g.groups)-1]
+	if len(older) > 1 && !slices.ContainsFunc(older, func(group *orderMetricGroup) bool { return len(group.pos) > 1 }) {
+		return nil, nil
+	}
+	newest := g.groups[len(g.groups)-1]
+	if newest.stamp != edge.newest.UnixNano() || len(newest.rows) != o.partition.newest {
+		return nil, nil
+	}
+	return g, nil
 }
 
 // Different lookbacks can overlap on the same newest timestamp. Share

@@ -592,6 +592,24 @@ func TestLogOrderMetricAdmissionWaiters(t *testing.T) {
 
 // conformance: semantics/verified-first-last, log-order-observation
 func TestLogOrderMetricSplitWindow(t *testing.T) {
+	testOrderMetricPartitions(t, 65)
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricCombinedWindow(t *testing.T) {
+	testOrderMetricPartitions(t, 129)
+	o := logOrderObservation{index: &logOrderIndex{historyPages: 129, evidence: &orderEvidence{groups: make(map[[32]byte][][32]byte)}}}
+	if o.metricReadBudget(128, 0) != 128 || o.metricReadBudget(200, 94) != 94 || o.metricReadBudget(200, 0) != 129 {
+		t.Fatal("combined read escaped its budget")
+	}
+	o.filtered = true
+	if o.metricReadBudget(200, 200) != 0 {
+		t.Fatal("filtered selector joined")
+	}
+}
+
+func testOrderMetricPartitions(t *testing.T, pages int) {
+	t.Helper()
 	const cut = "2026-12-24T05:30:00.000000001Z"
 	for _, tc := range []struct {
 		name            string
@@ -638,14 +656,21 @@ func TestLogOrderMetricSplitWindow(t *testing.T) {
 			case "bad conversion":
 				older = strings.ReplaceAll(older, "ms", "bad")
 			}
-			p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderHistoryMaxPages: 65, EmitStructuredMetadata: true})
+			p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderHistoryMaxPages: pages, EmitStructuredMetadata: true})
 			p.backendHeavyQueryMinRange = time.Minute
 			p.logOrder.evidence = e
+			var calls atomic.Int32
 			p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls.Add(1)
 				var data string
 				switch {
 				case strings.HasSuffix(r.FormValue("query"), " | stats count() as rows, max(_time) as newest"):
 					data = fmt.Sprintf(`{"rows":"%d","newest":%q}`, tc.estimate, cut)
+				case pages == 129:
+					if r.FormValue("limit") != fmt.Sprint(tc.estimate+1) || r.FormValue("start") == cut || r.FormValue("end") == cut {
+						return nil, fmt.Errorf("wrong combined request %v", r.Form)
+					}
+					data = older + newer
 				case r.FormValue("limit") != "65":
 					return nil, fmt.Errorf("wrong limit %q", r.FormValue("limit"))
 				case r.FormValue("start") == cut:
@@ -666,6 +691,9 @@ func TestLogOrderMetricSplitWindow(t *testing.T) {
 				}
 			}
 			if tc.name == "exact" {
+				if pages == 129 && calls.Load() != 4 || pages == 65 && calls.Load() != 6 {
+					t.Fatalf("calls=%d pages=%d", calls.Load(), pages)
+				}
 				// The count and cut stay fixed. A stale archive must not
 				// validate a replacement at the winning timestamp.
 				newer = strings.Replace(newer, orderFixture("fixed", `{"ms":163}`), orderFixture("fixed", `{"ms":164}`), 1)
