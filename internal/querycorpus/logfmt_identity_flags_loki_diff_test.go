@@ -246,6 +246,8 @@ func TestLogfmtIdentityFlagsMatchLoki(t *testing.T) {
 	moved, reused, inOrder, sameTimeOrder := 0, 0, 0, 0
 	for _, mq := range queries {
 		for _, prof := range diffProfiles() {
+			// Check both possible winners even when the handler always schedules one first.
+			recordLogfmtSuffix(t, mq.q, &metricFront{version: prof.version, answers: answers[mq.q].VL[prof.version]})
 			for _, mr := range mq.reqs {
 				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: answers[mq.q].VL[prof.version]})
 				if missing := answerRequests(run.missing); len(missing) > 0 {
@@ -426,7 +428,7 @@ func compareValueRuns(want, got orderedResult) (exact, same bool, diff string) {
 	return exact, true, ""
 }
 
-// Record the observed suffix probes on the same tenant as each wrapper.
+// Record or replay the observed suffix probes on the same tenant as each wrapper.
 // A moved window can ask for the last five steps plus one lookback even
 // when a fresh recording answers from the prior window. Do not infer the
 // answer from a different query, version or tenant.
@@ -435,19 +437,22 @@ func recordLogfmtSuffix(t *testing.T, q string, front *metricFront) {
 	if !strings.Contains(q, `{app="lfc"}`) {
 		return
 	}
-	// Either the series or the distinct-line probe may win the race.
-	for _, limit := range []string{"501", "20001"} {
-		form := url.Values{}
-		form.Set("query", `app:="lfc" | stats count_uniq(_stream, level, detected_level, _msg) limit `+limit+" as n")
-		form.Set("start", strconv.FormatInt(metricEnd.Add(-6*time.Minute).UnixNano(), 10))
-		form.Set("end", strconv.FormatInt(metricEnd.UnixNano()+1, 10))
-		form.Set("timeout", "120000ms")
-		req := httptest.NewRequest("POST", "/select/logsql/query", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		w := httptest.NewRecorder()
-		front.ServeHTTP(w, req)
-		if w.Code != 200 {
-			t.Fatalf("suffix probe %s: %d %s", q, w.Code, w.Body.String())
+	// On the sparse three-minute grid the first uncovered step asks for
+	// a fourteen-minute suffix. Either probe can finish first on both grids.
+	for _, window := range []time.Duration{6 * time.Minute, 14 * time.Minute} {
+		for _, limit := range []string{"501", "20001"} {
+			form := url.Values{}
+			form.Set("query", `app:="lfc" | stats count_uniq(_stream, level, detected_level, _msg) limit `+limit+" as n")
+			form.Set("start", strconv.FormatInt(metricEnd.Add(-window).UnixNano(), 10))
+			form.Set("end", strconv.FormatInt(metricEnd.UnixNano()+1, 10))
+			form.Set("timeout", "120000ms")
+			req := httptest.NewRequest("POST", "/select/logsql/query", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			front.ServeHTTP(w, req)
+			if w.Code != 200 {
+				t.Fatalf("suffix probe %s %s: %d %s", q, window, w.Code, w.Body.String())
+			}
 		}
 	}
 }
