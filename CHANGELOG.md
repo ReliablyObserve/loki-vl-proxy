@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Avoid repeated raw reads for oversized JSON first and last groups while checking current values and writer positions on every uncached request.
 - Avoid a second evaluation of eligible grouped first and last samples when all values for each winning series agree at a tied timestamp.
 - Stage an immutable log order proof in explicitly named Kubernetes namespaces and verify each copy before rollout.
 - Compact verified partial sender history without saving message text in the proof. A Helm example restores the archive before each replica starts.
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Check the older part of a grouped JSON first or last query for oversized ties when a later write moves the newest timestamp.
 - Verify grouped first and last JSON samples across large timestamp ties when a trusted writer position is configured.
 
 - Skip the extra first and last verification read when the counted rows exceed both partitions combined.

@@ -897,6 +897,13 @@ timestamp can still give an exact sample when every validated numeric value
 is identical. The proxy does not infer a write order or reuse this observation
 to order log lines.
 
+For grouped JSON queries with writer positions and a two-part read budget,
+the proxy remembers a successful reduction of an oversized partition
+locally for at most one second. A repeat can try the aggregate first. It
+still counts rows and verifies current positions and values in VictoriaLogs.
+If the group now fits, the proxy retries the bounded raw read. This hint
+does not store log lines or answers and is never sent to peers.
+
 For grouped JSON range queries, a later tie with missing positions can
 be ignored for `first_over_time` only if each affected series has an
 earlier verified sample still inside the final window. For `last_over_time`

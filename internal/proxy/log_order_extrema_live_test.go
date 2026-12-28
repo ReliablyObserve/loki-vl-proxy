@@ -47,6 +47,7 @@ func TestLogOrderMetricExtremaLive(t *testing.T) {
 		}
 	}
 	seedExtremaGuards(t, &input, end)
+	seedMovedTie(t, &input)
 	resp, err := http.Post(backend+"/insert/jsonline?_stream_fields=app,job,pod,service_name", "application/json", &input)
 	if err != nil {
 		t.Fatal(err)
@@ -65,43 +66,50 @@ func TestLogOrderMetricExtremaLive(t *testing.T) {
 	}
 	// A flushed block can precede the stream index. Wait for the
 	// selector itself before comparing any answers, never retry a mismatch.
-	ready := false
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		reply, e := http.PostForm(backend+"/select/logsql/query", url.Values{"query": {`{app="over64"} | stats count() as n`}, "start": {"1798412100"}, "end": {"1798412700"}})
-		if e != nil {
-			t.Fatal(e)
-		}
-		var count struct{ N string }
-		e = json.NewDecoder(reply.Body).Decode(&count)
-		reply.Body.Close()
-		if e == nil && count.N == "94" {
-			ready = true
-			break
-		}
-	}
-	if !ready {
-		t.Fatal("the test stream never became visible")
-	}
+	waitExtremaStream(t, backend, "over64", end, "94")
+	waitExtremaStream(t, backend, "shift65", 1798488000, "96")
 	checkExtremaGuards(t, backend, end)
 	raw, err := os.ReadFile("testdata/log_order_extrema_http.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cases []struct {
-		Path   string
-		Status int
-		Data   any
+	type oracleRow struct {
+		Profile string
+		Path    string
+		Status  int
+		Data    any
 	}
+	var cases, moved []oracleRow
 	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) != 56 {
 		t.Fatalf("oracle: %d %v", len(cases), err)
 	}
+	late, err := os.ReadFile("testdata/log_order_moved_http.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(late, &moved); err != nil || len(moved) != 32 {
+		t.Fatalf("moved oracle: %d %v", len(moved), err)
+	}
 	for _, aligned := range []bool{false, true} {
+		profile := "loki"
+		if aligned {
+			profile = "aligned"
+		}
+		selected := append([]oracleRow(nil), cases...)
+		for _, tc := range moved {
+			if tc.Profile == profile {
+				selected = append(selected, tc)
+			}
+		}
+		if len(selected) != 72 {
+			t.Fatal("missing profile", profile)
+		}
 		for _, off := range []bool{false, true} {
 			p := newGuardTestProxy(t, Config{BackendURL: backend, StreamFields: []string{"app"}, EmitStructuredMetadata: true, DisableQueryPlanLowering: off, AlignQueriesWithStep: aligned, LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 129, CompatCache: cache.New(time.Minute, 128)})
 			p.backendHeavyQueryMinRange = 6 * time.Hour
 			mux := http.NewServeMux()
 			p.RegisterProxyRoutes(mux)
-			for _, tc := range cases {
+			for _, tc := range selected {
 				r := httptest.NewRequest(http.MethodGet, tc.Path, nil)
 				r.Header.Set("X-Scope-OrgID", "0")
 				r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
@@ -196,5 +204,48 @@ func checkExtremaGuards(t *testing.T, backend string, end int64) {
 				t.Fatalf("unexpected verification for %s/%s: %s", group, app, data)
 			}
 		}
+	}
+}
+
+// A newer singleton moves the 65-row tie behind the newest partition.
+// Both Loki profiles were queried at the exact grid and one second later.
+func seedMovedTie(t *testing.T, b *bytes.Buffer) {
+	t.Helper()
+	const app = "shift65"
+	const origin = 1798488000
+	for _, part := range []struct{ lag, n int }{{180, 30}, {0, 65}, {-240, 1}} {
+		for j := part.n - 1; j >= 0; j-- {
+			tag := []string{"東京", "Łódź"}[j%2]
+			v := j + 1 + part.lag
+			msg := fmt.Sprintf(`{"ms":%d,"duration_ms":%d,"seq":"%d","tag":"%s"}`, v, v, 9007199254740993+int64(j), tag)
+			if part.lag < 0 {
+				msg = `{"ms":71233,"seq":"1","tag":"東京"}`
+			}
+			row := map[string]string{"app": app, "job": app, "pod": "p", "service_name": app, "key": "fixed", "_msg": msg, "_time": time.Unix(int64(origin-part.lag), 1).UTC().Format(time.RFC3339Nano)}
+			if err := json.NewEncoder(b).Encode(row); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func waitExtremaStream(t *testing.T, backend, app string, origin int, want string) {
+	t.Helper()
+	ready := false
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		reply, e := http.PostForm(backend+"/select/logsql/query", url.Values{"query": {fmt.Sprintf(`{app=%q} | stats count() as n`, app)}, "start": {fmt.Sprint(origin - 300)}, "end": {fmt.Sprint(origin + 300)}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		var count struct{ N string }
+		e = json.NewDecoder(reply.Body).Decode(&count)
+		reply.Body.Close()
+		if e == nil && count.N == want {
+			ready = true
+			break
+		}
+	}
+	if !ready {
+		t.Fatalf("test stream %q never became visible", app)
 	}
 }

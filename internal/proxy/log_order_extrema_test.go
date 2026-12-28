@@ -14,6 +14,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
 
 // conformance: semantics/verified-first-last, log-order-observation
@@ -247,4 +249,75 @@ func TestLogOrderMetricExtremaWaiters(t *testing.T) {
 			t.Fatalf("calls=%d bytes=%d", calls.Load(), 1024-input.Len())
 		}
 	})
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricOverflowHint(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 129, EmitStructuredMetadata: true, CompatCache: cache.New(time.Minute, 128)})
+	p.backendHeavyQueryMinRange = time.Minute
+	const stamp = "2026-12-24T05:30:00.000000001Z"
+	var raw, counts, aggregates atomic.Int32
+	var replacement atomic.Bool
+	p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		q := r.FormValue("query")
+		var b strings.Builder
+		switch {
+		case strings.Contains(q, "count() as rows"):
+			counts.Add(1)
+			fmt.Fprintf(&b, `{"rows":"66","newest":"%s"}`, stamp)
+		case strings.Contains(q, "row_min("):
+			v := aggregates.Add(1)
+			n := "66"
+			if replacement.Load() {
+				n = "64"
+			}
+			row := metricExtremaRow{Time: stamp, Stream: `{app="api"}`, ID: "id", N: n, Positions: n, Invalid: "0", Lo: fmt.Sprintf(`{"_lvp_v":"%d"}`, v), Hi: `{"_lvp_v":"9"}`}
+			if err := json.NewEncoder(&b).Encode(row); err != nil {
+				return nil, err
+			}
+			if replacement.Load() {
+				row.Time = "2026-12-24T05:29:00Z"
+				row.N, row.Positions = "2", "2"
+				if err := json.NewEncoder(&b).Encode(row); err != nil {
+					return nil, err
+				}
+			}
+		default:
+			raw.Add(1)
+			for i := range 66 {
+				line := orderFixture("fixed", fmt.Sprintf(`{"ms":%d,"seq":%d}`, i+11, i+1))
+				if replacement.Load() && i < 2 {
+					line = strings.Replace(line, stamp, "2026-12-24T05:29:00Z", 1)
+				}
+				b.WriteString(line)
+			}
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(b.String()))}, nil
+	})
+	check := func(tenant, control string, want, reads int32) {
+		t.Helper()
+		r := tiedMetricRequest("first")
+		r.Header.Set("X-Scope-OrgID", tenant)
+		r.Header.Set("Cache-Control", control)
+		r = withOrgID(r)
+		w := httptest.NewRecorder()
+		before := raw.Load()
+		if !p.serveOrderMetric(w, r, r.FormValue("query"), true) || w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`[1798090260,"%d"]`, want)) || raw.Load()-before != reads {
+			t.Fatalf("want %d raw=%d, got %s raw=%d count=%d aggregate=%d", want, reads, w.Body.String(), raw.Load()-before, counts.Load(), aggregates.Load())
+		}
+	}
+	check("a", "", 1, 1)
+	check("a", "", 2, 0)
+	check("a", "no-cache", 3, 1)
+	check("b", "", 4, 1)
+	p.answerEpochs.bump("a")
+	check("a", "", 5, 1)
+	restore := cache.AdvanceClockForTesting(2 * time.Second)
+	defer restore()
+	check("a", "", 6, 1)
+	replacement.Store(true)
+	check("a", "", 11, 1)
+	if counts.Load() != 7 || aggregates.Load() != 7 {
+		t.Fatalf("counts=%d aggregates=%d", counts.Load(), aggregates.Load())
+	}
 }

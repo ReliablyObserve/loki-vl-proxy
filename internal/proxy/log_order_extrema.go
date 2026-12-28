@@ -120,6 +120,11 @@ func (m orderMetric) validExtremaStream(stream string) bool {
 }
 
 func (m orderMetric) decodeExtrema(body []byte, expected, limit, keyBytes int) *verifiedMetricSamples {
+	return m.decodeExtremaWindow(body, expected, limit, keyBytes, nil)
+}
+
+func (m orderMetric) decodeExtremaWindow(body []byte, expected, limit, keyBytes int, retry *metricWindowEdge) *verifiedMetricSamples {
+	newestRows := 0
 	out := &verifiedMetricSamples{series: make(map[string]manualSeriesSamples)}
 	scanner := bufio.NewScanner(bytes.NewReader(body))
 	var stream, streamLabels string
@@ -145,6 +150,14 @@ func (m orderMetric) decodeExtrema(body []byte, expected, limit, keyBytes int) *
 		if err != nil || !at.After(m.from.Add(-m.window)) || at.After(m.to) {
 			return nil
 		}
+		if retry != nil {
+			if at.After(retry.newest) {
+				return nil
+			}
+			if at.Equal(retry.newest) {
+				newestRows += n
+			}
+		}
 		m.hint.stamp = at.UnixNano()
 		group := row.G
 		if m.group == m.source {
@@ -165,9 +178,20 @@ func (m orderMetric) decodeExtrema(body []byte, expected, limit, keyBytes int) *
 		}
 		out.series[key] = entry
 	}
+	// Even an equal total can hide a replacement that now fits the raw
+	// window. Recheck the actual overflow across all parsed labels.
+	if retry != nil && !retry.overflows(newestRows, limit) {
+		return nil
+	}
 	if scanner.Err() != nil || total != expected {
 		return nil
 	}
+	return out.orderedExtrema()
+}
+
+// Loki's metric grid uses milliseconds. Two distinct timestamps mapping
+// to one millisecond require the ordinary evaluator.
+func (out *verifiedMetricSamples) orderedExtrema() *verifiedMetricSamples {
 	for _, entry := range out.series {
 		slices.SortFunc(entry.Samples, func(a, b rangeMetricSample) int {
 			return cmp.Compare(a.ts, b.ts)
@@ -179,6 +203,10 @@ func (m orderMetric) decodeExtrema(body []byte, expected, limit, keyBytes int) *
 		}
 	}
 	return out
+}
+
+func (e *metricWindowEdge) overflows(newest, limit int) bool {
+	return newest > 0 && (newest > limit || e.rows-newest > limit)
 }
 
 // A batch belongs to one shared admission result. A new count starts a
@@ -230,5 +258,68 @@ func (m orderMetric) reduceExtrema(p *Proxy, r *http.Request, params url.Values,
 	if status != http.StatusOK {
 		return nil, p.redactedBackendStatusError("backend returned", status, body)
 	}
-	return m.decodeExtrema(body, rows, o.rowsAllowed, o.keyBytes), nil
+	if batch.retryWindow == nil {
+		return m.decodeExtrema(body, rows, o.rowsAllowed, o.keyBytes), nil
+	}
+	return m.decodeExtremaWindow(body, rows, o.rowsAllowed, o.keyBytes, batch.retryWindow), nil
+}
+
+// A previous overflow only chooses which read to try first. A count and
+// timestamp cannot prove that the rows, their positions or their values
+// are unchanged. Never share an answer or a batch ID through this hint.
+func (m orderMetric) readAdmittedWindow(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, edge *metricWindowEdge) (*orderMetricGroup, error) {
+	key := ""
+	if m.allowExtrema && o.metricScope != ([32]byte{}) && p.cache != nil {
+		key = fmt.Sprintf("order-overflow:v1:%x:%d:%d", o.metricScope, edge.rows, edge.newest.UnixNano())
+		if _, ok := p.cache.Peek(key); ok {
+			g := newExtremaBatch(edge.rows)
+			g.retryWindow = edge
+			return g, nil
+		}
+	}
+	g, err := m.fetchAdmittedWindow(p, r, o, params, edge)
+	if err == nil && g != nil && g.overflowRows > 0 {
+		g.overflowHint = key
+	}
+	return g, err
+}
+
+func (m orderMetric) fetchAdmittedWindow(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, edge *metricWindowEdge) (*orderMetricGroup, error) {
+	if !p.breaker.Allow() {
+		return nil, errBreakerOpen
+	}
+	remaining := int64(p.limits().BufferedBackendBodyBytes) + 1
+	return m.readCombinedWindow(p, r, *o, params, edge, &remaining)
+}
+
+func (m orderMetric) tryExtrema(p *Proxy, r *http.Request, params url.Values, o *logOrderObservation, batch *orderMetricGroup, budget, tenantLimit int) (*verifiedMetricSamples, error) {
+	if !m.canReduceExtrema(o, batch.overflowRows, budget, tenantLimit) {
+		return nil, nil
+	}
+	samples, err := m.reduceExtrema(p, r, params, o, batch)
+	if err != nil {
+		return nil, err
+	}
+	if samples != nil {
+		if batch.overflowHint != "" && r.Context().Err() == nil {
+			endpoint := "query"
+			if m.step > 0 {
+				endpoint = "query_range"
+			}
+			if ttl := p.orderResultTTL(endpoint); ttl > 0 {
+				p.setLocalReadCacheWithTTL(batch.overflowHint, []byte{1}, ttl)
+			}
+		}
+		return samples, nil
+	}
+	// A changed layout may now fit both raw partitions. Retry once with
+	// their original bounds, never repeat a rejected reduction.
+	if batch.retryWindow == nil {
+		return nil, nil
+	}
+	raw, err := m.fetchAdmittedWindow(p, r, o, params, batch.retryWindow)
+	if err != nil || raw == nil || len(raw.groups) == 0 {
+		return nil, err
+	}
+	return m.projectWindow(raw.groups, o.keyBytes), nil
 }

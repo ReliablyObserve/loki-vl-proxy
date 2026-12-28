@@ -305,8 +305,8 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	// admission threshold, including the final nanosecond.
 	span := m.to.Add(1).Sub(start)
 	count := p.needsRawMetricCount(q, span)
-	scope := orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, o.allowTimes, m.step > 0, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes})
 	reuse := m.discover && r.Method == http.MethodGet && r.Header.Get("Cache-Control") == "" && r.Header.Get("Pragma") == ""
+	scope := orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, m.allowExtrema, reuse, o.allowTimes, m.step > 0, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes})
 	if reuse {
 		o.metricScope = scope
 	}
@@ -362,16 +362,10 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 		return nil, nil
 	}
 	if g.overflowRows > 0 {
-		if !m.canReduceExtrema(o, g.overflowRows, budget, tenantLimit) {
-			return nil, nil
-		}
-		return m.reduceExtrema(p, r, params, o, g)
+		return m.tryExtrema(p, r, params, o, g, budget, tenantLimit)
 	}
 	if len(g.groups) > 0 {
-		if m.step > 0 {
-			return m.projectRangeTimes(g.groups, o.keyBytes), nil
-		}
-		return m.projectTimes(g.groups, o.keyBytes), nil
+		return m.projectWindow(g.groups, o.keyBytes), nil
 	}
 	if g.absent {
 		return m.projectAbsent(ctx, p, g, o.keyBytes, absenceKey, ttl), nil
@@ -389,6 +383,13 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	return &verifiedMetricSamples{stamp: g.stamp, pair: pair}, nil
 }
 
+func (m orderMetric) projectWindow(groups []*orderMetricGroup, budget int) *verifiedMetricSamples {
+	if m.step > 0 {
+		return m.projectRangeTimes(groups, budget)
+	}
+	return m.projectTimes(groups, budget)
+}
+
 func (m orderMetric) projectAbsent(ctx context.Context, p *Proxy, g *orderMetricGroup, budget int, absenceKey string, ttl time.Duration) *verifiedMetricSamples {
 	if m.group != "" && len(g.rows) > 0 {
 		return m.projectTimes([]*orderMetricGroup{g}, budget)
@@ -402,6 +403,8 @@ func (m orderMetric) projectAbsent(ctx context.Context, p *Proxy, g *orderMetric
 type orderMetricGroup struct {
 	overflowRows  int
 	overflowBatch uint64
+	overflowHint  string
+	retryWindow   *metricWindowEdge
 	groups        []*orderMetricGroup
 	absent        bool
 	stamp         int64
@@ -435,8 +438,9 @@ func (o *logOrderObservation) metricReadBudget(budget, tenantLimit int) int {
 }
 
 type metricReadPartition struct {
-	cut    string
-	newest int
+	cut      string
+	newest   int
+	overflow bool
 }
 
 func (o *logOrderObservation) acceptMetricRow(stamp string) bool {
@@ -449,9 +453,11 @@ func (o *logOrderObservation) acceptMetricRow(stamp string) bool {
 	}
 	if stamp == part.cut {
 		part.newest++
-		return part.newest <= o.rowsAllowed
+		part.overflow = part.newest > o.rowsAllowed
+	} else {
+		part.overflow = o.count-part.newest >= o.rowsAllowed
 	}
-	return o.count-part.newest < o.rowsAllowed
+	return !part.overflow
 }
 
 type metricWindowEdge struct {
@@ -489,10 +495,7 @@ func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservatio
 		return m.readGroup(p, r, o, params, &remaining, false)
 	}
 	if edge.rows < edge.maxRead {
-		if !p.breaker.Allow() {
-			return nil, errBreakerOpen
-		}
-		return m.readCombinedWindow(p, r, *o, params, edge, &remaining)
+		return m.readAdmittedWindow(p, r, o, params, edge)
 	}
 	cut := edge.newest.UTC().Format(time.RFC3339Nano)
 	left, right := maps.Clone(params), maps.Clone(params)
@@ -530,7 +533,9 @@ func (m orderMetric) readCombinedWindow(p *Proxy, r *http.Request, o logOrderObs
 	q := maps.Clone(params)
 	q.Set("limit", strconv.Itoa(o.limit))
 	g, err := m.readGroup(p, r, &o, q, remaining, false)
-	if err == nil && o.partition.newest > o.rowsAllowed {
+	// A late arrival can move a large tie into the older partition.
+	// Either side still needs the same bounded reduction.
+	if err == nil && o.partition.overflow {
 		return newExtremaBatch(edge.rows), nil
 	}
 	if err != nil || g == nil || len(g.groups) < 2 || o.count != edge.rows {
