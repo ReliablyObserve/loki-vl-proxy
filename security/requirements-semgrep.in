@@ -10,7 +10,7 @@
 #     --override requirements-semgrep.overrides \
 #     requirements-semgrep.in -o requirements-semgrep.txt
 #
-# A Dependabot pull request that bumps semgrep recompiles with pip-compile,
-# which has no overrides and brings the old pins back; recompile it with the
-# command above (test_tool_pins fails until the overrides are back).
+# Dependabot recompiles without --override; uv then takes the same overrides
+# from pyproject.toml in this directory. Should a bot's lock still bring the old
+# pins back, test_tool_pins fails: recompile it with the command above.
 semgrep==1.190.0

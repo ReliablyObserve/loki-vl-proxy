@@ -1523,7 +1523,7 @@ func applyMatrixSortTopkAgg(body []byte, postAgg instantMetricPostAgg) []byte {
 }
 
 // keepMatrixSeriesOrder writes a matrix answer's series in the order they come, each with its labels in key order, as
-// the answer of every other range query is written.
+// the answer of every other range query is written. The samples are passed on as they are written.
 func keepMatrixSeriesOrder(body []byte) []byte {
 	var resp struct {
 		Status string `json:"status"`
@@ -1531,7 +1531,7 @@ func keepMatrixSeriesOrder(body []byte) []byte {
 			ResultType string `json:"resultType"`
 			Result     []struct {
 				Metric map[string]interface{} `json:"metric"`
-				Values [][]interface{}        `json:"values"`
+				Values json.RawMessage        `json:"values"`
 			} `json:"result"`
 		} `json:"data"`
 	}

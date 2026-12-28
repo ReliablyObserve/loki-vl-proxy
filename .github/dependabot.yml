@@ -119,8 +119,9 @@ updates:
       - dependencies
       - testing
 
-  # Keep the hash-pinned Semgrep install for the security scan up to date.
-  - package-ecosystem: pip
+  # Keep the hash-pinned Semgrep install for the security scan up to date. The uv ecosystem, because the lock is
+  # compiled with uv: uv takes the overrides from security/pyproject.toml, which pip-compile does not read.
+  - package-ecosystem: uv
     directory: /security
     schedule:
       interval: weekly

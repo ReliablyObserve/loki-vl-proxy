@@ -1,4 +1,5 @@
 # uv --override file for requirements-semgrep.txt (see requirements-semgrep.in).
+# pyproject.toml repeats the list for Dependabot; change both.
 # semgrep pins mcp to a release with open advisories; no semgrep release up to
 # 1.190.0 allows the fixed one. The OpenTelemetry packages were pinned to such
 # releases up to 1.187.0. These requirements replace semgrep's own. The same

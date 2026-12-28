@@ -1,0 +1,720 @@
+{
+ "pulls/1": {
+  "json": {
+   "number": 1,
+   "state": "open",
+   "base": {
+    "sha": "7aa6eb3e398c2a052d0b69d11fac469d4a378150"
+   },
+   "head": {
+    "sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+    "repo": {
+     "full_name": "ReliablyObserve/loki-vl-proxy"
+    }
+   },
+   "merge_commit_sha": "55bb985f5ab31ce480b559a65c8ccb7bf00bee7d"
+  }
+ },
+ "actions/workflows/pr-quality-report.yaml/runs?event=pull_request&head_sha=54b02560131c6a3511d735a11a0841a8de54aed7&per_page=100&page=1": {
+  "json": {
+   "workflow_runs": [
+    {
+     "id": 52268126473,
+     "head_sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "run_started_at": "2026-12-28T09:39:50Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126473/attempts/1/jobs?per_page=100&page=1": {
+  "json": {
+   "jobs": [
+    {
+     "id": 161638085194,
+     "name": "scope / scope",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638235526,
+     "name": "perf",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638235577,
+     "name": "plan",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638236528,
+     "name": "snapshot-compat (${{ matrix.tree }})",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638236589,
+     "name": "snapshot-tests (${{ matrix.tree }} ${{ matrix.shard }})",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638237093,
+     "name": "base",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638237675,
+     "name": "report",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638237726,
+     "name": "head",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126473/artifacts?per_page=100&page=1": {
+  "json": {
+   "artifacts": []
+  }
+ },
+ "actions/workflows/perf-ab.yaml/runs?event=pull_request&head_sha=54b02560131c6a3511d735a11a0841a8de54aed7&per_page=100&page=1": {
+  "json": {
+   "workflow_runs": [
+    {
+     "id": 52268126717,
+     "head_sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "run_started_at": "2026-12-28T09:39:50Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126717/attempts/1/jobs?per_page=100&page=1": {
+  "json": {
+   "jobs": [
+    {
+     "id": 161638085851,
+     "name": "scope / scope",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:06Z"
+    },
+    {
+     "id": 161638231339,
+     "name": "perf-smoke-shard (${{ matrix.shard }})",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638231542,
+     "name": "perf-plan",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638232032,
+     "name": "perf-smoke",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:07Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126717/artifacts?per_page=100&page=1": {
+  "json": {
+   "artifacts": []
+  }
+ },
+ "actions/workflows/visual-smoke.yaml/runs?event=pull_request&head_sha=54b02560131c6a3511d735a11a0841a8de54aed7&per_page=100&page=1": {
+  "json": {
+   "workflow_runs": [
+    {
+     "id": 52268126563,
+     "head_sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "run_started_at": "2026-12-28T09:39:50Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126563/attempts/1/jobs?per_page=100&page=1": {
+  "json": {
+   "jobs": [
+    {
+     "id": 161638085221,
+     "name": "scope / scope",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638241015,
+     "name": "visual-plan",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:08Z"
+    },
+    {
+     "id": 161638241271,
+     "name": "visual-smoke-shard (${{ matrix.shard }})",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:08Z"
+    },
+    {
+     "id": 161638242244,
+     "name": "visual-smoke",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:08Z"
+    },
+    {
+     "id": 161638242820,
+     "name": "visual-publish",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:08Z"
+    },
+    {
+     "id": 161638244397,
+     "name": "visual-comment",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:08Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126563/artifacts?per_page=100&page=1": {
+  "json": {
+   "artifacts": []
+  }
+ },
+ "actions/workflows/ci.yaml/runs?event=pull_request&head_sha=54b02560131c6a3511d735a11a0841a8de54aed7&per_page=100&page=1": {
+  "json": {
+   "workflow_runs": [
+    {
+     "id": 52268126537,
+     "head_sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "run_started_at": "2026-12-28T09:39:50Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126537/attempts/1/jobs?per_page=100&page=1": {
+  "json": {
+   "jobs": [
+    {
+     "id": 161638085657,
+     "name": "helm",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:23Z"
+    },
+    {
+     "id": 161638085974,
+     "name": "lint",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:47:06Z"
+    },
+    {
+     "id": 161638086334,
+     "name": "scope / scope",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:08Z"
+    },
+    {
+     "id": 161638245572,
+     "name": "image",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:42:09Z"
+    },
+    {
+     "id": 161638245645,
+     "name": "stress-tests",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:41:50Z"
+    },
+    {
+     "id": 161638245680,
+     "name": "metric-replay-shard (6)",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:24Z"
+    },
+    {
+     "id": 161638245705,
+     "name": "docker",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:41:13Z"
+    },
+    {
+     "id": 161638245719,
+     "name": "generators-stable",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:42Z"
+    },
+    {
+     "id": 161638245723,
+     "name": "tuple-contract",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:41:03Z"
+    },
+    {
+     "id": 161638245846,
+     "name": "bench",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:42:30Z"
+    },
+    {
+     "id": 161639347845,
+     "name": "e2e-fleet (rf2)",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:54:27Z"
+    },
+    {
+     "id": 161639347931,
+     "name": "e2e-ui (comprehensive-drilldown-mt)",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:45:48Z"
+    },
+    {
+     "id": 161639348028,
+     "name": "e2e-compat (drilldown)",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:47:31Z"
+    },
+    {
+     "id": 161645049131,
+     "name": "e2e-compat",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:53:01Z"
+    },
+    {
+     "id": 161645907402,
+     "name": "e2e-fleet",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:54:39Z"
+    },
+    {
+     "id": 161650535947,
+     "name": "test",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T10:03:42Z"
+    },
+    {
+     "id": 161650819587,
+     "name": "conformance",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T10:04:29Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126537/artifacts?per_page=100&page=1": {
+  "json": {
+   "artifacts": [
+    {
+     "id": 18041490078,
+     "name": "coverage",
+     "expired": false,
+     "created_at": "2026-12-28T10:03:35Z",
+     "size_in_bytes": 759149
+    },
+    {
+     "id": 18041315056,
+     "name": "unit-results",
+     "expired": false,
+     "created_at": "2026-12-28T10:03:36Z",
+     "size_in_bytes": 491816
+    },
+    {
+     "id": 18040101096,
+     "name": "fleet-peer-cache-proof-rf2",
+     "expired": false,
+     "created_at": "2026-12-28T09:54:23Z",
+     "size_in_bytes": 24856
+    },
+    {
+     "id": 18040077415,
+     "name": "conformance-evidence",
+     "expired": false,
+     "created_at": "2026-12-28T10:04:21Z",
+     "size_in_bytes": 623540
+    },
+    {
+     "id": 18039890127,
+     "name": "benchmarks",
+     "expired": false,
+     "created_at": "2026-12-28T09:42:27Z",
+     "size_in_bytes": 6203
+    },
+    {
+     "id": 18038208772,
+     "name": "fleet-peer-cache-proof-rf1",
+     "expired": false,
+     "created_at": "2026-12-28T09:52:46Z",
+     "size_in_bytes": 27194
+    }
+   ]
+  }
+ },
+ "actions/artifacts/18041315056/zip": {
+  "zip": {
+   "unit-results.json": "{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/memlimit\",\"Test\":\"TestApply_ExplicitLimitSetsRuntime\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzBuild/seed#113\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzBuild/seed#1613\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzBuild/seed#3113\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzKeyDecode/seed#1431\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzKeyDecode/seed#2927\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzKeyDistinctMutations/seed#1280\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzKeyDistinctMutations/seed#2780\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzResolve/seed#1132\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzResolve/seed#2632\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzSeriesLabels/seed#985\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzSeriesLabels/seed#2485\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzValidate/seed#834\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan\",\"Test\":\"FuzzValidate/seed#2334\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql\",\"Test\":\"TestFilterNodeString/and_no_match\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate\",\"Test\":\"TestSelectorFilterMatchers/errors\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator\",\"Test\":\"FuzzSelectorRegexpFilter/seed#59\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql\",\"Test\":\"TestEdge_BoolModifier\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql\",\"Test\":\"FuzzLowercaseKeywords/seed#390\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower\",\"Test\":\"FuzzUnwrapLowering/seed#2\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestQueryRangeRefusesWindowsOutsideTheTimeRange/sum/instant/offset_-7456146435854775806ns,_zero\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestLogLineBody_MatchesLoki/loki_push_json_without__msg/stream-response/passthrough/native/emit=false/categorize=true\",\"Elapsed\":0.03}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestNestedVectorAggregationDifferential/version=v1.52.0/max_by_(pod,_zone)_(avg_by_(pod,_zone,_svc)_(rate({app=\\\"uw\\\"}_[1m])))/sliding\",\"Elapsed\":0.08}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestAbsentOverTimeLabelsEdgeTable/regexp_matcher_gives_none\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestTopKOverVectorAggregationInstantDifferential/seed8/avg(sum_by_(app)_(bottomk))\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestQueryPlanLowering_ReadsTheValidationsParse\",\"Elapsed\":0.01}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus\",\"Test\":\"FuzzPhysicalCodec/seed#700\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestHandlersAnswerWindowsOutsideTheTimeRange/unwrap,_offset_-7456146435854775806ns,_end_2026-01-01T00:00:01Z/query\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestLabelsAliasSharesCanonicalHandlerAndMetadataCache//loki/api/v1/labels\",\"Elapsed\":0.01}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestQueryPlanLowering_RouteParity/metric_and_log_stage_flips/native_metadata/detected_level_and_service_name_filters\",\"Elapsed\":0.32}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestInstantQueryAlwaysHasLokiResultType/data/drilldown/vector()\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestTopKRangeDifferential/seed1/by_app,env/bottomk_by_(app,_env)_(2,_sum_by_(app,_env)_(rate({app=~\\\".+\\\"}[5m])))\",\"Elapsed\":0.04}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestMetadataQueryValidation_AcceptsLikeLoki/series?match%5B%5D=%7B%7D&match%5B%5D=%7B%7D\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestAbsentOverTimeSeriesFoldEdgeTable/label_replace_that_does_not_match\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestProxyPolicyHelpers_ValidateTenantHeader/wildcard_single_tenant_header_requires_explicit_opt_in\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"FuzzNestedValueGuard/seed#198\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"FuzzTwiceGateIsASupersetOfTheKeyPatterns/seed#324\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"FuzzMetricPointMatchesLegacy/seed#100\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestAnswerCacheSettledAnswersCounterThroughHandlers\",\"Elapsed\":0.44}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestDetectedLevelGoldenTable/plain/eror/title/middle\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestLearnedAliasesPerTenantEdges/one_tenant_stores_both_spellings\",\"Elapsed\":0.01}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"FuzzDetectedLevelMatchesReference/seed#925\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"FuzzPipelineAddsLabelsMatchesMain/seed#705\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestStatsBodyDefects_RoutesFailAsLokiFails/range_scalar_op/null\",\"Elapsed\":0.01}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestSubSecondStepDifferential/version=v1.49.0/instant=false/align=false/sum-rate-unwrap\",\"Elapsed\":2.28}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestFirstLastOverTimeRangeTimestampsLikeLoki/v1.56.0/align=true/inside_a_step:_stamped_at_the_step_that_closes_it/parser=logfmt/first_over_time/count/by=pod\",\"Elapsed\":0.02}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\",\"Test\":\"TestAlignToStepMiddleware_OnGridRequestsPassThrough/start_off_the_grid\",\"Elapsed\":0}\n{\"Action\":\"pass\",\"Package\":\"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus\",\"Test\":\"FuzzSplitPostMatchesLegacy/seed#1148\",\"Elapsed\":0}\n",
+   "quality-meta.json": "{\"base\": \"7aa6eb3e398c2a052d0b69d11fac469d4a378150\", \"head\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\"}"
+  }
+ },
+ "actions/artifacts/18041490078/zip": {
+  "zip": {
+   "coverage.out": "mode: atomic\ngithub.com/ReliablyObserve/Loki-VL-proxy/cmd/configdoc/main.go:22.2,25.1 3 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/cmd/proxy/main.go:3558.2,3558.38 1 15\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/disk_handover.go:146.3,147.1 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/handover.go:445.2,445.26 1 29\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/peer.go:2230.2,2232.1 2 7\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/peer_push_buffer.go:209.4,210.1 1 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/warmer.go:86.3,86.34 1 6\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/config/defaults.go:126.3,126.50 1 323\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/logql/dotted_names.go:517.3,517.10 1 24\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/logql/parser.go:562.2,562.33 1 3203\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/logql/parser.go:2723.2,2723.57 1 14026\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/logql/stage_screen.go:104.3,105.26 2 282\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/logsql/ast.go:1856.2,1856.27 1 30419\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/logsql/parser.go:1039.2,1039.53 1 3\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/logsql/pipe_sequence.go:157.4,158.17 2 3\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/logsql/regexp_exact.go:1467.4,1467.18 1 332\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/metrics/cache_layer_metrics.go:216.4,216.25 1 684\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/metrics/metrics.go:1634.3,1634.46 1 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/metrics/otlp.go:1310.2,1310.186 1 71\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/middleware/compress.go:213.3,214.1 1 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/answer_cache_settled.go:214.2,215.40 2 274\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/backend_heavy.go:136.3,136.17 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/bare_root_alike_keys.go:634.3,635.1 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/bare_root_chunks.go:470.3,471.1 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/binary_operand_filter.go:64.2,64.14 1 6124\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/cold_dispatch.go:502.2,503.39 2 17\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/detected_level.go:256.3,256.37 1 2909672\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/drilldown.go:422.2,423.1 1 63\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/drilldown.go:2589.5,2590.1 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/error_flights.go:252.3,252.53 1 2662\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/field_mapping_labels.go:389.3,389.25 1 162\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/http_utils.go:788.3,789.1 1 668\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/json_parser_error_check.go:843.3,844.1 1 5424\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/label_handlers.go:356.5,359.1 3 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/label_metadata.go:656.7,657.1 1 3\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/limit_errors.go:91.2,92.1 1 3\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/line_format_funcs.go:1013.2,1013.23 1 202167\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/log_parse_error_labels.go:160.2,161.1 1 29780\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/logfmt_identity_lines.go:432.3,433.1 1 2770\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/logfmt_identity_without.go:103.4,103.85 1 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/lowering_shadow_evaluated.go:35.2,35.40 1 15748\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/metadata_inventory.go:501.3,501.21 1 6240\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/metadata_inventory_warm.go:290.4,292.18 3 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/metadata_series.go:471.3,472.1 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/metric_binary.go:338.3,338.56 1 400\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/metric_binary.go:2629.4,2630.1 1 12\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/multitenant.go:808.3,809.27 2 54\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/ordered_json_metric.go:319.3,320.1 1 1438\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/ordered_json_metric.go:2767.2,2767.29 1 13\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/ordered_json_metric.go:5147.12,5147.23 1 11337577\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/ordered_json_step_order.go:95.2,96.45 2 889566\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/patterns.go:189.2,191.32 3 645\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/patterns_exact.go:160.3,161.1 1 4\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/patterns_rows_parallel.go:256.3,257.11 2 1058296\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/postprocess.go:574.3,575.1 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/proxy.go:2611.3,2616.1 2 5\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/quantile_histogram.go:710.3,711.1 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/query_range_steps.go:607.3,608.28 2 35\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/query_range_windowing.go:1609.3,1610.51 2 8706\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/query_stats_loki.go:444.3,444.26 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/query_translation.go:1560.3,1561.39 2 41\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/range_metric_compat.go:420.2,421.6 2 24017\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/range_metric_compat.go:2908.4,2908.12 1 2\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/regexp_capture_fields.go:25.4,25.12 1 3013592\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/response_key_fences.go:383.3,383.40 1 29887\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/series_union.go:314.4,315.44 2 4\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/stats_extent_cache.go:854.4,854.11 1 217835\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/step_adapt.go:764.3,764.31 1 70\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/stream_processing.go:1130.4,1130.12 1 476748\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/tail.go:744.4,745.1 1 3\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/template_pipeline.go:1181.3,1182.1 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/time_bounds.go:188.3,189.1 1 2911\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/unpack_parser_error.go:123.4,124.1 1 116\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/unwrap_conversion_error.go:1719.2,1719.48 1 2\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/unwrap_samples.go:509.5,510.1 1 133580\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/proxy/vl_refusal.go:279.3,282.1 3 2\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/build.go:315.3,315.54 1 2\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower/keyword_text.go:23.3,24.10 2 121138082\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower/log_screen.go:191.3,193.13 3 17\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower/outbound_guard.go:101.44,101.44 0 1453\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower/route.go:331.6,332.1 1 11\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower/unwrap.go:631.4,631.16 1 113\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/resolve.go:135.2,136.20 2 29838\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu/vlemu.go:261.2,263.28 3 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/translate/detected_level_tables.go:18.2,18.12 1 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/translate/linefilter_pattern.go:193.2,195.31 3 4714\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/translator/parsed_key_variants.go:269.2,269.31 1 570\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/translator/translator.go:1440.5,1441.93 2 1104\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/translator/translator.go:3743.2,3744.17 2 29\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/caseverify/list.go:41.2,41.10 1 4\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/caseverify/runner.go:763.2,763.15 1 75\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/dailyreport/executive.go:617.2,617.21 1 59\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/dailyreport/weekly.go:494.3,495.50 2 5\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/fuzzsmoke/verify.go:198.5,199.1 1 12\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/registry/cmd/vlsurface/main.go:27.3,29.1 2 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/registry/matrixlink/matrixlink.go:131.3,131.13 1 111\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/registry/settlepatterns/settle.go:216.2,216.20 1 9249\ngithub.com/ReliablyObserve/Loki-VL-proxy/test/scenarios/main.go:1012.4,1012.150 1 64\n",
+   "coverage-cache.out": "mode: set\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/cache.go:153.2,153.28 1 0\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/disk_lru.go:56.2,57.14 2 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/layer_stats.go:172.3,177.1 5 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/peer.go:2617.2,2618.28 2 1\ngithub.com/ReliablyObserve/Loki-VL-proxy/internal/cache/peer_push_buffer.go:569.2,572.1 3 1\n"
+  }
+ },
+ "actions/artifacts/18040077415/zip": {
+  "zip": {
+   "conformance-evidence.json": "{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"items\": {\"ab-reference-slow-read\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"not-run\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/refvalid\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.0, \"test\": \"TestMatchesTheScriptsRecordedAnswers\"}], \"drilldown/patterns-rows-fields\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.46, \"test\": \"TestPatternRowFieldsMineAsWholeRows\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.01, \"test\": \"TestPatternRowsQueryKeepsTheFilter\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.41, \"subtests\": [{\"outcome\": \"pass\", \"seconds\": 0.03, \"test\": \"TestPatternRowsMemoryRefusalReadsFewerRows/another_failure_is_not_retried\"}, {\"outcome\": \"pass\", \"seconds\": 0.09, \"test\": \"TestPatternRowsMemoryRefusalReadsFewerRows/refused_400\"}, {\"outcome\": \"pass\", \"seconds\": 0.09, \"test\": \"TestPatternRowsMemoryRefusalReadsFewerRows/refused_400_by_the_shared_budget_(v1.55.0)\"}, {\"outcome\": \"pass\", \"seconds\": 0.1, \"test\": \"TestPatternRowsMemoryRefusalReadsFewerRows/refused_502\"}], \"test\": \"TestPatternRowsMemoryRefusalReadsFewerRows\"}], \"limits/raw-metric-row-precheck\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.02, \"test\": \"TestRawMetricRowPrecheck_RejectsBeforeFetchingRows\"}], \"operator-pow\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 6.5, \"test\": \"TestBinaryOperationsMatchLoki\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestPlanLowersRoutedBinaries\"}], \"profiles/structured-metadata-keys-per-profile\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 4.03, \"subtests\": [{\"outcome\": \"pass\", \"seconds\": 0.02, \"test\": \"TestCompatOptionMatrix/style=passthrough/mode=hybrid/emit=false/dotted=accept/browse=auto/indexed=false\"}, {\"outcome\": \"pass\", \"seconds\": 0.02, \"test\": \"TestCompatOptionMatrix/style=passthrough/mode=hybrid/emit=false/dotted=accept/browse=auto/indexed=true\"}, {\"outcome\": \"pass\", \"seconds\": 0.02, \"test\": \"TestCompatOptionMatrix/style=passthrough/mode=hybrid/emit=false/dotted=accept/browse=off/indexed=false\"}, {\"outcome\": \"pass\", \"seconds\": 0.02, \"test\": \"TestCompatOptionMatrix/style=passthrough/mode=hybrid/emit=false/dotted=accept/browse=off/indexed=true\"}], \"test\": \"TestCompatOptionMatrix\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"not-run\", \"package\": \"\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.0, \"test\": \"structured metadata keys are Loki\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"not-run\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/test/e2e-compat\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.0, \"test\": \"TestCompat_OptionMatrixAgainstStack\"}], \"quality/query-range-extent-cache-large-answer\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 10.06, \"subtests\": [{\"outcome\": \"pass\", \"seconds\": 2.66, \"test\": \"TestStatsExtentCacheKeepsAnswersLargerThanOneEntry/a_split_over_one_entry\"}, {\"outcome\": \"pass\", \"seconds\": 2.35, \"test\": \"TestStatsExtentCacheKeepsAnswersLargerThanOneEntry/answer_and_splits_under_one_entry\"}, {\"outcome\": \"pass\", \"seconds\": 2.6, \"test\": \"TestStatsExtentCacheKeepsAnswersLargerThanOneEntry/answer_over_one_entry,_splits_under_it\"}, {\"outcome\": \"pass\", \"seconds\": 2.44, \"test\": \"TestStatsExtentCacheKeepsAnswersLargerThanOneEntry/answer_over_the_read_bound\"}], \"test\": \"TestStatsExtentCacheKeepsAnswersLargerThanOneEntry\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestStatsExtentReadLimit\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"not-run\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/test/e2e-fleet\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.0, \"test\": \"TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry\"}], \"semantics/delegated-metric-series-set-differs\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.04, \"test\": \"TestDelegatedKnownRowsNameARegistryCase\"}], \"semantics/error-request-validation-parity\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.05, \"test\": \"TestConstructorsRenderLokiRecordedAnswers\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 1.63, \"test\": \"TestRequestParamAnswers\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.02, \"test\": \"TestQueryRangeSinceSetsTheWindow\"}], \"semantics/keep-derived-label-matcher-metric-series\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"not-run\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/test/e2e-compat\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.0, \"test\": \"TestCompat_KeepNamesAndMatchersLikeLoki\"}], \"semantics/line-format-template-error-keeps-entry\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.89, \"subtests\": [{\"outcome\": \"pass\", \"seconds\": 0.07, \"test\": \"TestLabelFilterReadersMatchTextReaders/real\"}, {\"outcome\": \"pass\", \"seconds\": 0.77, \"test\": \"TestLabelFilterReadersMatchTextReaders/shapes\"}], \"test\": \"TestLabelFilterReadersMatchTextReaders\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestLineFormatTemplateErrorKeepsEntry\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestLineFormatTemplateErrorLaterStages\"}], \"semantics/numeric-label-filter-not-equal-missing-label\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 21.6, \"test\": \"TestPlanMatchesLokiOnLogQueries\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestParsedKeyMatchesEmptyAndFirst\"}], \"semantics/query-stats-shards-empty-pieces\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestLokiLogHitShards_Table\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.43, \"test\": \"TestLokiLogHitShards_AnswerWrittenInChunks\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestEntryPieces_Table\"}], \"semantics/stream-grouped-sum-skips-parsers\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 12.45, \"test\": \"TestStreamGroupedParsersMatchLoki\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 9.45, \"test\": \"TestParsedKeyParsersMatchLoki\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestStreamGroupedParsersAt\"}], \"semantics/underscore-label-filter-on-stored-dotted-field\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 1.32, \"subtests\": [{\"outcome\": \"pass\", \"seconds\": 1.22, \"test\": \"TestStoredSpellingFilterMatchesLoki/fake\"}], \"test\": \"TestStoredSpellingFilterMatchesLoki\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.02, \"test\": \"TestStoredSpellingCopiesOnlyWhereStored\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.01, \"test\": \"TestStoredSpellingVerdictRemembersAFoundRow\"}], \"semantics/unwrap-identity-key-order\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestSeriesHashKeyOrder\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.59, \"test\": \"TestUnwrapIdentityKeyOrderMatchLoki\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.5, \"test\": \"TestDynamicIdentityLeavesNoStreamReader\"}], \"severity/recorded-level-table\": [{\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.4, \"subtests\": [{\"outcome\": \"pass\", \"seconds\": 0, \"test\": \"TestDetectedLevelGoldenTable/edge/dotted-i-upper\"}, {\"outcome\": \"pass\", \"seconds\": 0, \"test\": \"TestDetectedLevelGoldenTable/edge/empty-line\"}, {\"outcome\": \"pass\", \"seconds\": 0, \"test\": \"TestDetectedLevelGoldenTable/edge/json-array-skip\"}, {\"outcome\": \"pass\", \"seconds\": 0, \"test\": \"TestDetectedLevelGoldenTable/edge/json-empty-string\"}], \"test\": \"TestDetectedLevelGoldenTable\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0, \"test\": \"TestDetectedLevelCacheKeyVersion\"}, {\"commit\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\", \"outcome\": \"pass\", \"package\": \"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\", \"recorded\": \"2026-12-28T10:04:07+00:00\", \"seconds\": 0.17, \"test\": \"TestDetectedLevelReferenceMatchesRecordedLoki\"}]}, \"recorded\": \"2026-12-28T10:04:07+00:00\"}",
+   "conformance-meta.json": "{\"base\": \"7aa6eb3e398c2a052d0b69d11fac469d4a378150\", \"head\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\"}"
+  }
+ },
+ "actions/artifacts/18039890127/zip": {
+  "zip": {
+   "bench-results.txt": "goos: linux\npkg: github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_10-4                 \t   20601\t     10865 ns/op\t    5047 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_10-4                 \t   22102\t     10774 ns/op\t    5046 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_10-4                 \t   21262\t     10792 ns/op\t    5045 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_100-4                \t   21778\t     11089 ns/op\t    5051 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_100-4                \t   21427\t     10714 ns/op\t    5051 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_100-4                \t   20749\t     11446 ns/op\t    5049 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_1000-4               \t   20894\t     10807 ns/op\t    5106 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_1000-4               \t   21380\t     10866 ns/op\t    5108 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_1000-4               \t   21930\t     10886 ns/op\t    5108 B/op\t      53 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_10000-4              \t   19226\t     11490 ns/op\t    5733 B/op\t      54 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_10000-4              \t   19789\t     11344 ns/op\t    5714 B/op\t      54 allocs/op\nBenchmarkProxy_LabelKeys_Scale_CacheBypass/keys_10000-4              \t   19651\t     11493 ns/op\t    5719 B/op\t      54 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_10-4             \t   19737\t     11225 ns/op\t    5235 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_10-4             \t   19814\t     11409 ns/op\t    5236 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_10-4             \t   20925\t     11292 ns/op\t    5242 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_100-4            \t   19720\t     11463 ns/op\t    5237 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_100-4            \t   20642\t     11148 ns/op\t    5239 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_100-4            \t   19510\t     11658 ns/op\t    5241 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_1000-4           \t   20546\t     11405 ns/op\t    5253 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_1000-4           \t   19455\t     11535 ns/op\t    5252 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_1000-4           \t   20578\t     11397 ns/op\t    5253 B/op\t      56 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_10000-4          \t   18691\t     12109 ns/op\t    5480 B/op\t      57 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_10000-4          \t   19039\t     11984 ns/op\t    5466 B/op\t      57 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheBypass/values_10000-4          \t   18090\t     12060 ns/op\t    5486 B/op\t      57 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_10-4                \t   24980\t      9167 ns/op\t    5462 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_10-4                \t   25723\t      9127 ns/op\t    5459 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_10-4                \t   24927\t      9311 ns/op\t    5466 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_100-4               \t   24331\t      9298 ns/op\t    5703 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_100-4               \t   24588\t      9348 ns/op\t    5715 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_100-4               \t   24843\t      9298 ns/op\t    5705 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_1000-4              \t   23694\t      9616 ns/op\t    7826 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_1000-4              \t   23452\t      9590 ns/op\t    7809 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_1000-4              \t   24016\t      9667 ns/op\t    7791 B/op\t      58 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_10000-4             \t   18091\t     12189 ns/op\t   23654 B/op\t      57 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_10000-4             \t   18026\t     12434 ns/op\t   24062 B/op\t      57 allocs/op\nBenchmarkProxy_LabelValues_Scale_CacheHit/values_10000-4             \t   17984\t     12570 ns/op\t   24330 B/op\t      57 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_100-4                \t      26\t   8493640 ns/op\t 7742744 B/op\t   32932 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_100-4                \t      27\t   8435541 ns/op\t 7740434 B/op\t   32931 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_100-4                \t      27\t   8461829 ns/op\t 7740018 B/op\t   32930 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_1000-4               \t       4\t  50377066 ns/op\t25849126 B/op\t  178296 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_1000-4               \t       5\t  53796795 ns/op\t25814046 B/op\t  178229 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_1000-4               \t       5\t  55799744 ns/op\t25788611 B/op\t  178234 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_10000-4              \t       1\t 703780706 ns/op\t295303712 B/op\t 1490236 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_10000-4              \t       1\t 718640632 ns/op\t295519296 B/op\t 1490228 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheBypass/lines_10000-4              \t       1\t 698097481 ns/op\t295425280 B/op\t 1490261 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_100-4                   \t   16707\t     14584 ns/op\t    6928 B/op\t      85 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_100-4                   \t   16014\t     14606 ns/op\t    6922 B/op\t      84 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_100-4                   \t   16016\t     14759 ns/op\t    6924 B/op\t      84 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_1000-4                  \t    9188\t     25470 ns/op\t    8420 B/op\t     141 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_1000-4                  \t    9012\t     25764 ns/op\t    8469 B/op\t     143 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_1000-4                  \t    8684\t     25402 ns/op\t    8417 B/op\t     141 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_10000-4                 \t    5828\t     40350 ns/op\t   10759 B/op\t     260 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_10000-4                 \t    5895\t     39565 ns/op\t   10764 B/op\t     260 allocs/op\nBenchmarkProxy_Patterns_Scale_CacheHit/lines_10000-4                 \t    6099\t     39259 ns/op\t   10759 B/op\t     260 allocs/op\nBenchmarkProxy_QueryRange_CacheHit-4                                 \t   51087\t      5211 ns/op\t    1584 B/op\t      16 allocs/op\nBenchmarkProxy_QueryRange_CacheHit-4                                 \t   50840\t      5377 ns/op\t    1584 B/op\t      16 allocs/op\nBenchmarkProxy_QueryRange_CacheHit-4                                 \t   50554\t      5292 ns/op\t    1584 B/op\t      16 allocs/op\nBenchmarkProxy_Labels_CacheHit-4                                     \t  183205\t      1477 ns/op\t      48 B/op\t       3 allocs/op\n"
+  }
+ },
+ "actions/jobs/161638245846/logs": {
+  "text": "2026-12-28T09:40:21.8712962Z [command]/usr/bin/git log -1 --format=%H\n2026-12-28T09:40:21.8744926Z 55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\n2026-12-28T09:42:24.7767062Z --- PASS: TestLoad_HighConcurrency_MemoryStability (0.27s)\n"
+ },
+ "actions/artifacts/18038208772/zip": {
+  "zip": {
+   "fleet-peer-cache-proof-rf1.json": "{\"replication_factor\": 1, \"summary\": [{\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-a\", \"first\": {\"count\": 1, \"p50_ms\": 6.783, \"p95_ms\": 6.783, \"max_ms\": 6.783}, \"repeat\": {\"count\": 2, \"p50_ms\": 0.64, \"p95_ms\": 0.668, \"max_ms\": 0.668}, \"vl_calls\": 1, \"vl_upstream_ms\": 2.3555430000000017, \"peer_hits\": 0, \"peer_errors\": 0, \"peer_fetch_ms\": 1.2863320000000003}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"first\": {\"count\": 2, \"p50_ms\": 2.276, \"p95_ms\": 6.347, \"max_ms\": 6.347}, \"repeat\": {\"count\": 2, \"p50_ms\": 0.546, \"p95_ms\": 0.601, \"max_ms\": 0.601}, \"vl_calls\": 0, \"vl_upstream_ms\": 0, \"peer_hits\": 3, \"peer_errors\": 0, \"peer_fetch_ms\": 3.2918550000000004}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"first\": {\"count\": 2, \"p50_ms\": 1.139, \"p95_ms\": 8.339, \"max_ms\": 8.339}, \"repeat\": {\"count\": 2, \"p50_ms\": 0.564, \"p95_ms\": 0.85, \"max_ms\": 0.85}, \"vl_calls\": 0, \"vl_upstream_ms\": 0, \"peer_hits\": 3, \"peer_errors\": 0, \"peer_fetch_ms\": 5.89355}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-a\", \"first\": {\"count\": 2, \"p50_ms\": 10.595, \"p95_ms\": 22.253, \"max_ms\": 22.253}, \"repeat\": {\"count\": 4, \"p50_ms\": 0.682, \"p95_ms\": 0.766, \"max_ms\": 0.766}, \"vl_calls\": 3, \"vl_upstream_ms\": 21.443521, \"peer_hits\": 0, \"peer_errors\": 0, \"peer_fetch_ms\": 4.060029999999999}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"first\": {\"count\": 4, \"p50_ms\": 1.591, \"p95_ms\": 5.462, \"max_ms\": 5.462}, \"repeat\": {\"count\": 4, \"p50_ms\": 0.615, \"p95_ms\": 1.035, \"max_ms\": 1.035}, \"vl_calls\": 1, \"vl_upstream_ms\": 0.5937769999999998, \"peer_hits\": 14, \"peer_errors\": 0, \"peer_fetch_ms\": 8.258317}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-c\", \"first\": {\"count\": 4, \"p50_ms\": 0.981, \"p95_ms\": 3.568, \"max_ms\": 3.568}, \"repeat\": {\"count\": 4, \"p50_ms\": 0.633, \"p95_ms\": 0.719, \"max_ms\": 0.719}, \"vl_calls\": 1, \"vl_upstream_ms\": 1.2044289999999997, \"peer_hits\": 6, \"peer_errors\": 0, \"peer_fetch_ms\": 2.746455999999999}], \"phases\": [{\"phase\": \"cross_peer_read\", \"seconds\": 26.409508403, \"replicas\": {\"proxy-a\": {\"cpu_seconds\": 2.2779179999999997, \"rss_peak_bytes\": 172888064, \"rss_median_bytes\": 145620992, \"rss_last_bytes\": 168583168, \"memory_cache_bytes_end\": 428729, \"disk_cache_bytes_end\": 151552, \"memory_cache_objects_end\": 164, \"disk_cache_objects_end\": 53, \"samples\": 53}, \"proxy-b\": {\"cpu_seconds\": 2.0494250000000003, \"rss_peak_bytes\": 149745664, \"rss_median_bytes\": 140283904, \"rss_last_bytes\": 149745664, \"memory_cache_bytes_end\": 316887, \"disk_cache_bytes_end\": 110592, \"memory_cache_objects_end\": 98, \"disk_cache_objects_end\": 52, \"samples\": 53}, \"proxy-c\": {\"cpu_seconds\": 2.064875, \"rss_peak_bytes\": 154697728, \"rss_median_bytes\": 140423168, \"rss_last_bytes\": 154697728, \"memory_cache_bytes_end\": 334254, \"disk_cache_bytes_end\": 122880, \"memory_cache_objects_end\": 140, \"disk_cache_objects_end\": 64, \"samples\": 53}}, \"containers\": {\"fleet-loki\": {\"cpu_percent_max\": 0.53, \"cpu_percent_avg\": 0.45428571428571424, \"mem_peak_bytes\": 80320921.6, \"mem_last_bytes\": 80320921.6, \"samples\": 7}, \"fleet-vl\": {\"cpu_percent_max\": 6.15, \"cpu_percent_avg\": 2.75, \"mem_peak_bytes\": 35242639.36, \"mem_last_bytes\": 32453427.2, \"samples\": 7}}}, {\"phase\": \"memory_lost_disk_kept\", \"seconds\": 8.993468082, \"replicas\": {\"proxy-a\": {\"cpu_seconds\": 0.7286070000000002, \"rss_peak_bytes\": 169586688, \"rss_median_bytes\": 169398272, \"rss_last_bytes\": 169586688, \"memory_cache_bytes_end\": 516551, \"disk_cache_bytes_end\": 180224, \"memory_cache_objects_end\": 167, \"disk_cache_objects_end\": 55, \"samples\": 18}, \"proxy-b\": {\"cpu_seconds\": 0.773437, \"rss_peak_bytes\": 149753856, \"rss_median_bytes\": 127852544, \"rss_last_bytes\": 140881920, \"memory_cache_bytes_end\": 381266, \"disk_cache_bytes_end\": 110592, \"memory_cache_objects_end\": 58, \"disk_cache_objects_end\": 52, \"samples\": 18}, \"proxy-c\": {\"cpu_seconds\": 0.6875939999999998, \"rss_peak_bytes\": 161632256, \"rss_median_bytes\": 157679616, \"rss_last_bytes\": 151142400, \"memory_cache_bytes_end\": 350585, \"disk_cache_bytes_end\": 122880, \"memory_cache_objects_end\": 142, \"disk_cache_objects_end\": 65, \"samples\": 18}}, \"containers\": {\"fleet-loki\": {\"cpu_percent_max\": 0.46, \"cpu_percent_avg\": 0.46, \"mem_peak_bytes\": 80593551.36, \"mem_last_bytes\": 80593551.36, \"samples\": 2}, \"fleet-vl\": {\"cpu_percent_max\": 3.11, \"cpu_percent_avg\": 1.63, \"mem_peak_bytes\": 32673628.16, \"mem_last_bytes\": 32673628.16, \"samples\": 2}}}], \"requests\": [{\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 1, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/stats_query_range\": 1}, \"peer_misses\": 4, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 2, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/query\": 1, \"/select/logsql/stats_query_range\": 1}, \"peer_misses\": 7, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 1, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/stats_query_range\": 1}, \"peer_misses\": 6, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 1, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/stream_field_names\": 1}, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 1, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/stream_field_names\": 1}, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}]}",
+   "fleet-meta.json": "{\"base\": \"7aa6eb3e398c2a052d0b69d11fac469d4a378150\", \"head\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\"}"
+  }
+ },
+ "actions/artifacts/18040101096/zip": {
+  "zip": {
+   "fleet-peer-cache-proof-rf2.json": "{\"replication_factor\": 2, \"summary\": [{\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-a\", \"first\": {\"count\": 1, \"p50_ms\": 7.061, \"p95_ms\": 7.061, \"max_ms\": 7.061}, \"repeat\": {\"count\": 2, \"p50_ms\": 0.436, \"p95_ms\": 0.692, \"max_ms\": 0.692}, \"vl_calls\": 1, \"vl_upstream_ms\": 1.9575490000000029, \"peer_hits\": 0, \"peer_errors\": 0, \"peer_fetch_ms\": 2.768884}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"first\": {\"count\": 2, \"p50_ms\": 1.025, \"p95_ms\": 3.65, \"max_ms\": 3.65}, \"repeat\": {\"count\": 2, \"p50_ms\": 0.427, \"p95_ms\": 0.591, \"max_ms\": 0.591}, \"vl_calls\": 0, \"vl_upstream_ms\": 0, \"peer_hits\": 0, \"peer_errors\": 0, \"peer_fetch_ms\": 1.10332}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"first\": {\"count\": 2, \"p50_ms\": 0.87, \"p95_ms\": 3.569, \"max_ms\": 3.569}, \"repeat\": {\"count\": 2, \"p50_ms\": 0.441, \"p95_ms\": 0.533, \"max_ms\": 0.533}, \"vl_calls\": 0, \"vl_upstream_ms\": 0, \"peer_hits\": 2, \"peer_errors\": 0, \"peer_fetch_ms\": 1.6759039999999998}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-a\", \"first\": {\"count\": 2, \"p50_ms\": 7.402, \"p95_ms\": 19.277, \"max_ms\": 19.277}, \"repeat\": {\"count\": 4, \"p50_ms\": 0.431, \"p95_ms\": 0.704, \"max_ms\": 0.704}, \"vl_calls\": 3, \"vl_upstream_ms\": 15.470525, \"peer_hits\": 0, \"peer_errors\": 0, \"peer_fetch_ms\": 5.977401}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"first\": {\"count\": 4, \"p50_ms\": 0.803, \"p95_ms\": 4.403, \"max_ms\": 4.403}, \"repeat\": {\"count\": 4, \"p50_ms\": 0.48, \"p95_ms\": 0.688, \"max_ms\": 0.688}, \"vl_calls\": 1, \"vl_upstream_ms\": 0.5097880000000001, \"peer_hits\": 4, \"peer_errors\": 0, \"peer_fetch_ms\": 4.821184}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-c\", \"first\": {\"count\": 4, \"p50_ms\": 2.113, \"p95_ms\": 2.456, \"max_ms\": 2.456}, \"repeat\": {\"count\": 4, \"p50_ms\": 0.446, \"p95_ms\": 0.543, \"max_ms\": 0.543}, \"vl_calls\": 1, \"vl_upstream_ms\": 0.7669729999999999, \"peer_hits\": 8, \"peer_errors\": 0, \"peer_fetch_ms\": 4.654789}], \"phases\": [{\"phase\": \"cross_peer_read\", \"seconds\": 25.424615461, \"replicas\": {\"proxy-a\": {\"cpu_seconds\": 1.914302, \"rss_peak_bytes\": 166215680, \"rss_median_bytes\": 148680704, \"rss_last_bytes\": 166215680, \"memory_cache_bytes_end\": 419205, \"disk_cache_bytes_end\": 200704, \"memory_cache_objects_end\": 188, \"disk_cache_objects_end\": 122, \"samples\": 51}, \"proxy-b\": {\"cpu_seconds\": 1.755789, \"rss_peak_bytes\": 156467200, \"rss_median_bytes\": 141058048, \"rss_last_bytes\": 156467200, \"memory_cache_bytes_end\": 397002, \"disk_cache_bytes_end\": 200704, \"memory_cache_objects_end\": 135, \"disk_cache_objects_end\": 103, \"samples\": 51}, \"proxy-c\": {\"cpu_seconds\": 1.7524350000000002, \"rss_peak_bytes\": 156655616, \"rss_median_bytes\": 148353024, \"rss_last_bytes\": 156655616, \"memory_cache_bytes_end\": 413613, \"disk_cache_bytes_end\": 221184, \"memory_cache_objects_end\": 147, \"disk_cache_objects_end\": 113, \"samples\": 51}}, \"containers\": {\"fleet-loki\": {\"cpu_percent_max\": 0.5, \"cpu_percent_avg\": 0.455, \"mem_peak_bytes\": 85469429.76, \"mem_last_bytes\": 85280686.08, \"samples\": 6}, \"fleet-vl\": {\"cpu_percent_max\": 3.54, \"cpu_percent_avg\": 2.19, \"mem_peak_bytes\": 63134760.96, \"mem_last_bytes\": 55857643.52, \"samples\": 6}}}, {\"phase\": \"memory_lost_disk_kept\", \"seconds\": 8.741542674, \"replicas\": {\"proxy-a\": {\"cpu_seconds\": 0.6089620000000004, \"rss_peak_bytes\": 168079360, \"rss_median_bytes\": 168054784, \"rss_last_bytes\": 168079360, \"memory_cache_bytes_end\": 497569, \"disk_cache_bytes_end\": 225280, \"memory_cache_objects_end\": 192, \"disk_cache_objects_end\": 124, \"samples\": 18}, \"proxy-b\": {\"cpu_seconds\": 0.67308, \"rss_peak_bytes\": 156561408, \"rss_median_bytes\": 128659456, \"rss_last_bytes\": 142483456, \"memory_cache_bytes_end\": 396528, \"disk_cache_bytes_end\": 237568, \"memory_cache_objects_end\": 66, \"disk_cache_objects_end\": 104, \"samples\": 18}, \"proxy-c\": {\"cpu_seconds\": 0.5775989999999998, \"rss_peak_bytes\": 164519936, \"rss_median_bytes\": 158535680, \"rss_last_bytes\": 158535680, \"memory_cache_bytes_end\": 517747, \"disk_cache_bytes_end\": 270336, \"memory_cache_objects_end\": 152, \"disk_cache_objects_end\": 116, \"samples\": 18}}, \"containers\": {\"fleet-loki\": {\"cpu_percent_max\": 0.54, \"cpu_percent_avg\": 0.5, \"mem_peak_bytes\": 86109061.12, \"mem_last_bytes\": 86109061.12, \"samples\": 2}, \"fleet-vl\": {\"cpu_percent_max\": 3.03, \"cpu_percent_avg\": 1.64, \"mem_peak_bytes\": 56266588.16, \"mem_last_bytes\": 56098816, \"samples\": 2}}}], \"requests\": [{\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 1, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/stats_query_range\": 1}, \"peer_misses\": 5, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"stats_extent\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 2, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/query\": 1, \"/select/logsql/stats_query_range\": 1}, \"peer_misses\": 10, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-a\", \"fleet_vl_calls\": 1, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/stats_query_range\": 1}, \"peer_misses\": 10, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 1, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/stream_field_names\": 1}, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 1, \"backup_hits\": 0, \"fleet_vl_routes\": {\"/select/logsql/stream_field_names\": 1}, \"peer_misses\": 0, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-b\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}, {\"phase\": \"cross_peer_read\", \"layer\": \"query_steps\", \"replica\": \"proxy-c\", \"fleet_vl_calls\": 0, \"backup_hits\": 0, \"peer_misses\": 1, \"disk_hits\": 0, \"window_hits\": 0}]}",
+   "fleet-meta.json": "{\"base\": \"7aa6eb3e398c2a052d0b69d11fac469d4a378150\", \"head\": \"55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\"}"
+  }
+ },
+ "actions/jobs/161639347845/logs": {
+  "text": "2026-12-28T09:42:19.4413897Z   PROXY_IMAGE: loki-vl-proxy:fleet-ci\n2026-12-28T09:42:23.0508712Z [command]/usr/bin/git log -1 --format=%H\n2026-12-28T09:42:23.0532562Z 55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\n2026-12-28T09:42:23.2729341Z   PROXY_IMAGE: loki-vl-proxy:fleet-ci\n2026-12-28T09:42:26.8761662Z   PROXY_IMAGE: loki-vl-proxy:fleet-ci\n2026-12-28T09:42:29.2599401Z   PROXY_IMAGE: loki-vl-proxy:fleet-ci\n2026-12-28T09:42:29.9297328Z   PROXY_IMAGE: loki-vl-proxy:fleet-ci\n2026-12-28T09:43:18.5517477Z --- PASS: TestFleet_AlikeKeysRootAnswerReachesPeers (22.61s)\n2026-12-28T09:51:58.1409717Z --- PASS: TestFleet_LogfmtLineBoundEdgeHourReachesPeers (9.18s)\n2026-12-28T09:54:22.4439562Z   PROXY_IMAGE: loki-vl-proxy:fleet-ci\n2026-12-28T09:54:22.5354586Z   PROXY_IMAGE: loki-vl-proxy:fleet-ci\n2026-12-28T09:54:24.0120389Z   PROXY_IMAGE: loki-vl-proxy:fleet-ci\n"
+ },
+ "actions/jobs/161639347931/logs": {
+  "text": "2026-12-28T09:42:20.9002116Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:42:26.0174472Z [command]/usr/bin/git log -1 --format=%H\n2026-12-28T09:42:26.0201546Z 55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\n2026-12-28T09:42:26.1733273Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:42:30.5827750Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:42:31.5892333Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:42:32.0081901Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:42:34.3885195Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:42:34.8814042Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:43:40.1025886Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:43:40.1263244Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:43:41.1040960Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:43:41.3594704Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:43:43.5574151Z Running 22 tests using 1 worker\n2026-12-28T09:45:40.3286765Z   22 passed (2.0m)\n2026-12-28T09:45:40.3643436Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:45:40.6654853Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n2026-12-28T09:45:42.3902009Z   PROXY_IMAGE: loki-vl-proxy:e2e-ui\n"
+ },
+ "actions/jobs/161639348028/logs": {
+  "text": "2026-12-28T09:42:17.5847241Z   PROXY_IMAGE: loki-vl-proxy:e2e-ci\n2026-12-28T09:42:24.4133635Z [command]/usr/bin/git log -1 --format=%H\n2026-12-28T09:42:24.4159976Z 55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\n2026-12-28T09:42:24.5508324Z   PROXY_IMAGE: loki-vl-proxy:e2e-ci\n2026-12-28T09:42:27.0994954Z   PROXY_IMAGE: loki-vl-proxy:e2e-ci\n2026-12-28T09:42:27.7883982Z   PROXY_IMAGE: loki-vl-proxy:e2e-ci\n2026-12-28T09:42:28.5112496Z   PROXY_IMAGE: loki-vl-proxy:e2e-ci\n2026-12-28T09:43:43.4915049Z   PROXY_IMAGE: loki-vl-proxy:e2e-ci\n2026-12-28T09:47:26.7600099Z --- PASS: TestSetup_IngestLogs (5.04s)\n2026-12-28T09:47:26.7678464Z     --- PASS: TestE2ELock_DrilldownChunkedMerge_PiecesMatchLoki/api/short-start-1m59s (0.00s)\n2026-12-28T09:47:26.7757993Z --- PASS: TestDrilldown_FieldBoundsByteOverflowLokiMode (0.06s)\n2026-12-28T09:47:26.7996592Z     --- PASS: TestDrilldown_OrderedJSONSettledWindows/24h/DLV2 (0.16s)\n2026-12-28T09:47:26.8404962Z   PROXY_IMAGE: loki-vl-proxy:e2e-ci\n"
+ },
+ "actions/workflows/compat-loki.yaml/runs?event=pull_request&head_sha=54b02560131c6a3511d735a11a0841a8de54aed7&per_page=100&page=1": {
+  "json": {
+   "workflow_runs": [
+    {
+     "id": 52268126557,
+     "head_sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "run_started_at": "2026-12-28T09:39:50Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126557/attempts/1/jobs?per_page=100&page=1": {
+  "json": {
+   "jobs": [
+    {
+     "id": 161638085246,
+     "name": "loki-matrix-source",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:12Z"
+    },
+    {
+     "id": 161638085879,
+     "name": "scope / scope",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638282247,
+     "name": "loki-pinned",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:44:01Z"
+    },
+    {
+     "id": 161638285026,
+     "name": "loki-matrix",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:12Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126557/artifacts?per_page=100&page=1": {
+  "json": {
+   "artifacts": []
+  }
+ },
+ "actions/jobs/161638282247/logs": {
+  "text": "2026-12-28T09:40:22.5252894Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:22.5254258Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:22.5255680Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:22.5257012Z   PROXY_IMAGE: loki-vl-proxy:compat-loki\n2026-12-28T09:40:25.2456755Z [command]/usr/bin/git log -1 --format=%H\n2026-12-28T09:40:25.2485218Z 55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\n2026-12-28T09:40:25.4139600Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:25.4139933Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:25.4140292Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:25.4140593Z   PROXY_IMAGE: loki-vl-proxy:compat-loki\n2026-12-28T09:40:27.8748721Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:27.8749058Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:27.8749418Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:27.8749713Z   PROXY_IMAGE: loki-vl-proxy:compat-loki\n2026-12-28T09:40:35.3930013Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:35.3930349Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:35.3930705Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:35.3930999Z   PROXY_IMAGE: loki-vl-proxy:compat-loki\n2026-12-28T09:41:50.9526607Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:41:50.9526952Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:41:50.9527321Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:41:50.9527622Z   PROXY_IMAGE: loki-vl-proxy:compat-loki\n2026-12-28T09:42:51.1390942Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:42:51.1391296Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:42:51.1391668Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:42:51.1391979Z   PROXY_IMAGE: loki-vl-proxy:compat-loki\n2026-12-28T09:43:30.4536640Z --- PASS: TestLokiTrackScore (32.16s)\n2026-12-28T09:43:30.5133456Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:43:30.5133801Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:43:30.5134177Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:43:30.5134482Z   PROXY_IMAGE: loki-vl-proxy:compat-loki\n2026-12-28T09:43:37.7687493Z     --- PASS: TestQuerySemanticsMatrixUnwrapSingleInvalidLine/unwrap_single_invalid_line_range_shorter_step (0.01s)\n2026-12-28T09:43:48.9058168Z     --- PASS: TestQuerySemanticsMatrix/line_format_sprig_functions (0.01s)\n2026-12-28T09:43:48.9120479Z     --- PASS: TestQuerySemanticsMatrix/parser_bytes_rate_metric_range_filter (0.01s)\n2026-12-28T09:43:48.9175488Z     --- PASS: TestQuerySemanticsMatrix/perf_line_format (0.01s)\n2026-12-28T09:43:48.9257067Z     --- PASS: TestQuerySemanticsMatrix/mixed_raw_replacement_rune_object__rate__group_away__15s (0.01s)\n2026-12-28T09:43:48.9315982Z     --- PASS: TestQuerySemanticsMatrix/root_sum_logfmt_wider_step (0.01s)\n2026-12-28T09:43:51.2650840Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:43:51.2651190Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:43:51.2651569Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n"
+ },
+ "actions/workflows/compat-drilldown.yaml/runs?event=pull_request&head_sha=54b02560131c6a3511d735a11a0841a8de54aed7&per_page=100&page=1": {
+  "json": {
+   "workflow_runs": [
+    {
+     "id": 52268126552,
+     "head_sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "run_started_at": "2026-12-28T09:39:50Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126552/attempts/1/jobs?per_page=100&page=1": {
+  "json": {
+   "jobs": [
+    {
+     "id": 161638085101,
+     "name": "drilldown-matrix-source",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:15Z"
+    },
+    {
+     "id": 161638085956,
+     "name": "scope / scope",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:07Z"
+    },
+    {
+     "id": 161638309688,
+     "name": "drilldown-grafana-pr-matrix (12.4.14, previous_smoke, true, 2.6.0, ^(TestGrafanaDatasourceCatalog...",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:44:13Z"
+    },
+    {
+     "id": 161638309704,
+     "name": "drilldown-pinned-runtime",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:43:13Z"
+    },
+    {
+     "id": 161638312317,
+     "name": "drilldown-contract-matrix",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:15Z"
+    },
+    {
+     "id": 161638312560,
+     "name": "drilldown-grafana-runtime-matrix",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:15Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126552/artifacts?per_page=100&page=1": {
+  "json": {
+   "artifacts": []
+  }
+ },
+ "actions/jobs/161638309688/logs": {
+  "text": "2026-12-28T09:40:26.3279228Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:26.3281199Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:26.3282706Z   GRAFANA_IMAGE: grafana/grafana:12.4.14\n2026-12-28T09:40:26.3286671Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:40:30.3536361Z [command]/usr/bin/git log -1 --format=%H\n2026-12-28T09:40:30.3562060Z 55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\n2026-12-28T09:40:30.4984516Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:30.4984880Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:30.4985249Z   GRAFANA_IMAGE: grafana/grafana:12.4.14\n2026-12-28T09:40:30.4986251Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:40:33.4401767Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:33.4402117Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:33.4402649Z   GRAFANA_IMAGE: grafana/grafana:12.4.14\n2026-12-28T09:40:33.4403649Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:40:46.5035206Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:46.5035653Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:46.5036101Z   GRAFANA_IMAGE: grafana/grafana:12.4.14\n2026-12-28T09:40:46.5037547Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:42:04.3421339Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:42:04.3421865Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:42:04.3422350Z   GRAFANA_IMAGE: grafana/grafana:12.4.14\n2026-12-28T09:42:04.3423635Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:43:11.5282943Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:43:11.5283666Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:43:11.5284455Z   GRAFANA_IMAGE: grafana/grafana:12.4.14\n2026-12-28T09:43:11.5286695Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:44:00.9495359Z --- PASS: TestDrilldown_GrafanaResourceContracts (37.60s)\n2026-12-28T09:44:01.0462784Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:44:01.0463142Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:44:01.0463786Z   GRAFANA_IMAGE: grafana/grafana:12.4.14\n2026-12-28T09:44:01.0465838Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n"
+ },
+ "actions/jobs/161638309704/logs": {
+  "text": "2026-12-28T09:40:23.0836171Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:23.0837852Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:23.0839303Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:23.0843206Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:40:25.4761146Z [command]/usr/bin/git log -1 --format=%H\n2026-12-28T09:40:25.4783757Z 55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\n2026-12-28T09:40:26.0030691Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:26.0030893Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:26.0031119Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:26.0031703Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:40:27.5269047Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:27.5269251Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:27.5269467Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:27.5270152Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:40:39.7349901Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:39.7350095Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:39.7350303Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:39.7350906Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:41:39.1047310Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:41:39.1047742Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:41:39.1048059Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:41:39.1048999Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:42:50.7213049Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:42:50.7213449Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:42:50.7213785Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:42:50.7214695Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n2026-12-28T09:43:02.5371875Z --- PASS: TestDrilldownTrackScore (6.17s)\n2026-12-28T09:43:02.5718813Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:43:02.5719131Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:43:02.5719352Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:43:02.5720160Z   PROXY_IMAGE: loki-vl-proxy:compat-drilldown\n"
+ },
+ "actions/workflows/compat-vl.yaml/runs?event=pull_request&head_sha=54b02560131c6a3511d735a11a0841a8de54aed7&per_page=100&page=1": {
+  "json": {
+   "workflow_runs": [
+    {
+     "id": 52268126556,
+     "head_sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "run_started_at": "2026-12-28T09:39:50Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126556/attempts/1/jobs?per_page=100&page=1": {
+  "json": {
+   "jobs": [
+    {
+     "id": 161638085552,
+     "name": "vl-matrix-source",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:06Z"
+    },
+    {
+     "id": 161638086246,
+     "name": "scope / scope",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:08Z"
+    },
+    {
+     "id": 161638239088,
+     "name": "vl-pinned",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:43:30Z"
+    },
+    {
+     "id": 161638242934,
+     "name": "vl-matrix",
+     "status": "completed",
+     "conclusion": "skipped",
+     "completed_at": "2026-12-28T09:40:08Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126556/artifacts?per_page=100&page=1": {
+  "json": {
+   "artifacts": []
+  }
+ },
+ "actions/jobs/161638239088/logs": {
+  "text": "2026-12-28T09:40:17.9917896Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:17.9918758Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:17.9919639Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:17.9920543Z   PROXY_IMAGE: loki-vl-proxy:compat-vl\n2026-12-28T09:40:20.8405639Z [command]/usr/bin/git log -1 --format=%H\n2026-12-28T09:40:20.8433957Z 55bb985f5ab31ce480b559a65c8ccb7bf00bee7d\n2026-12-28T09:40:20.9998135Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:20.9998465Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:20.9998821Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:20.9999121Z   PROXY_IMAGE: loki-vl-proxy:compat-vl\n2026-12-28T09:40:23.8743940Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:23.8744276Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:23.8744632Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:23.8744930Z   PROXY_IMAGE: loki-vl-proxy:compat-vl\n2026-12-28T09:40:30.7338472Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:40:30.7338807Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:40:30.7339161Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:40:30.7339454Z   PROXY_IMAGE: loki-vl-proxy:compat-vl\n2026-12-28T09:41:43.2212928Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:41:43.2213280Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:41:43.2213649Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:41:43.2213958Z   PROXY_IMAGE: loki-vl-proxy:compat-vl\n2026-12-28T09:42:49.5527943Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:42:49.5528296Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:42:49.5528679Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:42:49.5528971Z   PROXY_IMAGE: loki-vl-proxy:compat-vl\n2026-12-28T09:43:01.5384999Z --- PASS: TestVLCapability_DeclaredNonStreamFieldLabelValuesLikeLoki (0.03s)\n2026-12-28T09:43:21.3863294Z   LOKI_IMAGE: grafana/loki:3.7.10\n2026-12-28T09:43:21.3863637Z   VICTORIALOGS_IMAGE: victoriametrics/victoria-logs:v1.56.0\n2026-12-28T09:43:21.3864016Z   GRAFANA_IMAGE: grafana/grafana:13.3.1\n2026-12-28T09:43:21.3864337Z   PROXY_IMAGE: loki-vl-proxy:compat-vl\n"
+ },
+ "actions/workflows/security-pr.yaml/runs?event=pull_request&head_sha=54b02560131c6a3511d735a11a0841a8de54aed7&per_page=100&page=1": {
+  "json": {
+   "workflow_runs": [
+    {
+     "id": 52268126540,
+     "head_sha": "54b02560131c6a3511d735a11a0841a8de54aed7",
+     "run_attempt": 1,
+     "status": "completed",
+     "conclusion": "success",
+     "run_started_at": "2026-12-28T09:39:50Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126540/attempts/1/jobs?per_page=100&page=1": {
+  "json": {
+   "jobs": [
+    {
+     "id": 161638087257,
+     "name": "Security / static",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:43:55Z"
+    },
+    {
+     "id": 161638087929,
+     "name": "scope / scope",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:40:06Z"
+    },
+    {
+     "id": 161640293199,
+     "name": "Security / runtime",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-28T09:52:29Z"
+    }
+   ]
+  }
+ },
+ "actions/runs/52268126540/artifacts?per_page=100&page=1": {
+  "json": {
+   "artifacts": []
+  }
+ },
+ "contents/test/e2e-compat/query-semantics-matrix.json?ref=7aa6eb3e398c2a052d0b69d11fac469d4a378150": {
+  "json": {
+   "type": "file",
+   "encoding": "base64",
+   "content": "eyJjYXNlcyI6IFt7ImlkIjogImVtcHR5X2xhYmVsX25hbWVzIiwgImV4cGVjdGF0aW9uIjogInN1Y2Nlc3MiLCAiY29tcGFyZSI6ICJlbXB0eV9sYWJlbF9saXN0In0sIHsiaWQiOiAiZW1wdHlfbGFiZWxfdmFsdWVzIiwgImV4cGVjdGF0aW9uIjogInN1Y2Nlc3MiLCAiY29tcGFyZSI6ICJlbXB0eV9sYWJlbF9saXN0In0sIHsiaWQiOiAicGF0dGVybnNfbGV2ZWxfaW5mb19ob3VyIiwgImV4cGVjdGF0aW9uIjogInN1Y2Nlc3MiLCAiY29tcGFyZSI6ICJwYXR0ZXJuX3NhbXBsZXMifSwgeyJpZCI6ICJkZXRlY3RlZF9maWVsZHNfcmVjZW50X3NhbXBsZSIsICJleHBlY3RhdGlvbiI6ICJzdWNjZXNzIiwgImNvbXBhcmUiOiAiZGV0ZWN0ZWRfZmllbGRfc2FtcGxlIn0sIHsiaWQiOiAiZGV0ZWN0ZWRfZmllbGRzX2pzb25fYm9keV9maWx0ZXIiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogImRldGVjdGVkX2ZpZWxkX3NhbXBsZSJ9LCB7ImlkIjogInNlbGVjdG9yX2V4YWN0X2luc3RhbnQiLCAiZXhwZWN0YXRpb24iOiAiY2xpZW50X2Vycm9yIn0sIHsiaWQiOiAic2VsZWN0b3JfZXhhY3RfcmFuZ2UiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogImxvZ19lbnRyaWVzIn0sIHsiaWQiOiAibXVsdGlfbGFiZWxfcmVnZXhfcmFuZ2UiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogImxvZ19lbnRyaWVzIn0sIHsiaWQiOiAibXVsdGlfbGFiZWxfbmVnYXRpdmVfcmVnZXgiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogImxvZ19lbnRyaWVzIn0sIHsiaWQiOiAibWl4ZWRfcGFyc2VyX2xpbmVfb3IiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogIm1ldHJpY19wb2ludHMifSwgeyJpZCI6ICJtaXhlZF9wYXJzZXJfbGluZV9ub3Rfb3IiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogIm1ldHJpY19wb2ludHMifV0sICJwZXJmb3JtYW5jZV9jYXNlcyI6IFtdfQ==",
+   "size": 1012,
+   "sha": "e4ab639694e09009a419c503269f3e6abbf10726"
+  }
+ },
+ "contents/test/e2e-compat/query-semantics-operations.json?ref=7aa6eb3e398c2a052d0b69d11fac469d4a378150": {
+  "json": {
+   "type": "file",
+   "encoding": "base64",
+   "content": "eyJkZXB0aF9wYXRocyI6IFt7ImRlcHRoIjogMSwgIm1hdHJpeF9jYXNlcyI6IFtdfSwgeyJkZXB0aCI6IDEsICJtYXRyaXhfY2FzZXMiOiBbXX0sIHsiZGVwdGgiOiAxLCAibWF0cml4X2Nhc2VzIjogW119LCB7ImRlcHRoIjogMSwgIm1hdHJpeF9jYXNlcyI6IFtdfSwgeyJkZXB0aCI6IDEsICJtYXRyaXhfY2FzZXMiOiBbXX0sIHsiZGVwdGgiOiAyLCAibWF0cml4X2Nhc2VzIjogW119LCB7ImRlcHRoIjogMiwgIm1hdHJpeF9jYXNlcyI6IFtdfSwgeyJkZXB0aCI6IDIsICJtYXRyaXhfY2FzZXMiOiBbXX0sIHsiZGVwdGgiOiAyLCAibWF0cml4X2Nhc2VzIjogW119LCB7ImRlcHRoIjogMywgIm1hdHJpeF9jYXNlcyI6IFsibWl4ZWRfcGFyc2VyX2xpbmVfb3IiLCAibWl4ZWRfcGFyc2VyX2xpbmVfbm90X29yIl19LCB7ImRlcHRoIjogMywgIm1hdHJpeF9jYXNlcyI6IFtdfSwgeyJkZXB0aCI6IDMsICJtYXRyaXhfY2FzZXMiOiBbXX0sIHsiZGVwdGgiOiAzLCAibWF0cml4X2Nhc2VzIjogW119XSwgIm9wZXJhdGlvbnMiOiBbeyJjYXNlcyI6IFsiZW1wdHlfbGFiZWxfbmFtZXMiLCAiZW1wdHlfbGFiZWxfdmFsdWVzIl19LCB7ImNhc2VzIjogWyJwYXR0ZXJuc19sZXZlbF9pbmZvX2hvdXIiXX0sIHsiY2FzZXMiOiBbImRldGVjdGVkX2ZpZWxkc19yZWNlbnRfc2FtcGxlIiwgImRldGVjdGVkX2ZpZWxkc19qc29uX2JvZHlfZmlsdGVyIl19LCB7ImNhc2VzIjogWyJzZWxlY3Rvcl9leGFjdF9pbnN0YW50IiwgInNlbGVjdG9yX2V4YWN0X3JhbmdlIl19LCB7ImNhc2VzIjogWyJtdWx0aV9sYWJlbF9yZWdleF9yYW5nZSIsICJtdWx0aV9sYWJlbF9uZWdhdGl2ZV9yZWdleCJdfSwgeyJjYXNlcyI6IFsibWl4ZWRfcGFyc2VyX2xpbmVfb3IiLCAibWl4ZWRfcGFyc2VyX2xpbmVfbm90X29yIl19XX0=",
+   "size": 902,
+   "sha": "41d4b3c6cfb9513522374b61cfd7f99303b883c2"
+  }
+ },
+ "contents/test/e2e-compat/query-semantics-matrix.json?ref=54b02560131c6a3511d735a11a0841a8de54aed7": {
+  "json": {
+   "type": "file",
+   "encoding": "base64",
+   "content": "eyJjYXNlcyI6IFt7ImlkIjogImVtcHR5X2xhYmVsX25hbWVzIiwgImV4cGVjdGF0aW9uIjogInN1Y2Nlc3MiLCAiY29tcGFyZSI6ICJlbXB0eV9sYWJlbF9saXN0In0sIHsiaWQiOiAiZW1wdHlfbGFiZWxfdmFsdWVzIiwgImV4cGVjdGF0aW9uIjogInN1Y2Nlc3MiLCAiY29tcGFyZSI6ICJlbXB0eV9sYWJlbF9saXN0In0sIHsiaWQiOiAicGF0dGVybnNfbGV2ZWxfaW5mb19ob3VyIiwgImV4cGVjdGF0aW9uIjogInN1Y2Nlc3MiLCAiY29tcGFyZSI6ICJwYXR0ZXJuX3NhbXBsZXMifSwgeyJpZCI6ICJkZXRlY3RlZF9maWVsZHNfcmVjZW50X3NhbXBsZSIsICJleHBlY3RhdGlvbiI6ICJzdWNjZXNzIiwgImNvbXBhcmUiOiAiZGV0ZWN0ZWRfZmllbGRfc2FtcGxlIn0sIHsiaWQiOiAiZGV0ZWN0ZWRfZmllbGRzX2pzb25fYm9keV9maWx0ZXIiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogImRldGVjdGVkX2ZpZWxkX3NhbXBsZSJ9LCB7ImlkIjogInNlbGVjdG9yX2V4YWN0X2luc3RhbnQiLCAiZXhwZWN0YXRpb24iOiAiY2xpZW50X2Vycm9yIn0sIHsiaWQiOiAic2VsZWN0b3JfZXhhY3RfcmFuZ2UiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogImxvZ19lbnRyaWVzIn0sIHsiaWQiOiAibXVsdGlfbGFiZWxfcmVnZXhfcmFuZ2UiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogImxvZ19lbnRyaWVzIn0sIHsiaWQiOiAibXVsdGlfbGFiZWxfbmVnYXRpdmVfcmVnZXgiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogImxvZ19lbnRyaWVzIn0sIHsiaWQiOiAibWl4ZWRfcGFyc2VyX2xpbmVfb3IiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogIm1ldHJpY19wb2ludHMifSwgeyJpZCI6ICJtaXhlZF9wYXJzZXJfbGluZV9ub3Rfb3IiLCAiZXhwZWN0YXRpb24iOiAic3VjY2VzcyIsICJjb21wYXJlIjogIm1ldHJpY19wb2ludHMifV0sICJwZXJmb3JtYW5jZV9jYXNlcyI6IFtdfQ==",
+   "size": 1012,
+   "sha": "e4ab639694e09009a419c503269f3e6abbf10726"
+  }
+ },
+ "contents/test/e2e-compat/query-semantics-operations.json?ref=54b02560131c6a3511d735a11a0841a8de54aed7": {
+  "json": {
+   "type": "file",
+   "encoding": "base64",
+   "content": "eyJkZXB0aF9wYXRocyI6IFt7ImRlcHRoIjogMSwgIm1hdHJpeF9jYXNlcyI6IFtdfSwgeyJkZXB0aCI6IDEsICJtYXRyaXhfY2FzZXMiOiBbXX0sIHsiZGVwdGgiOiAxLCAibWF0cml4X2Nhc2VzIjogW119LCB7ImRlcHRoIjogMSwgIm1hdHJpeF9jYXNlcyI6IFtdfSwgeyJkZXB0aCI6IDEsICJtYXRyaXhfY2FzZXMiOiBbXX0sIHsiZGVwdGgiOiAyLCAibWF0cml4X2Nhc2VzIjogW119LCB7ImRlcHRoIjogMiwgIm1hdHJpeF9jYXNlcyI6IFtdfSwgeyJkZXB0aCI6IDIsICJtYXRyaXhfY2FzZXMiOiBbXX0sIHsiZGVwdGgiOiAyLCAibWF0cml4X2Nhc2VzIjogW119LCB7ImRlcHRoIjogMywgIm1hdHJpeF9jYXNlcyI6IFsibWl4ZWRfcGFyc2VyX2xpbmVfb3IiLCAibWl4ZWRfcGFyc2VyX2xpbmVfbm90X29yIl19LCB7ImRlcHRoIjogMywgIm1hdHJpeF9jYXNlcyI6IFtdfSwgeyJkZXB0aCI6IDMsICJtYXRyaXhfY2FzZXMiOiBbXX0sIHsiZGVwdGgiOiAzLCAibWF0cml4X2Nhc2VzIjogW119XSwgIm9wZXJhdGlvbnMiOiBbeyJjYXNlcyI6IFsiZW1wdHlfbGFiZWxfbmFtZXMiLCAiZW1wdHlfbGFiZWxfdmFsdWVzIl19LCB7ImNhc2VzIjogWyJwYXR0ZXJuc19sZXZlbF9pbmZvX2hvdXIiXX0sIHsiY2FzZXMiOiBbImRldGVjdGVkX2ZpZWxkc19yZWNlbnRfc2FtcGxlIiwgImRldGVjdGVkX2ZpZWxkc19qc29uX2JvZHlfZmlsdGVyIl19LCB7ImNhc2VzIjogWyJzZWxlY3Rvcl9leGFjdF9pbnN0YW50IiwgInNlbGVjdG9yX2V4YWN0X3JhbmdlIl19LCB7ImNhc2VzIjogWyJtdWx0aV9sYWJlbF9yZWdleF9yYW5nZSIsICJtdWx0aV9sYWJlbF9uZWdhdGl2ZV9yZWdleCJdfSwgeyJjYXNlcyI6IFsibWl4ZWRfcGFyc2VyX2xpbmVfb3IiLCAibWl4ZWRfcGFyc2VyX2xpbmVfbm90X29yIl19XX0=",
+   "size": 902,
+   "sha": "41d4b3c6cfb9513522374b61cfd7f99303b883c2"
+  }
+ }
+}

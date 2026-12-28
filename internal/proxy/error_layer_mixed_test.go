@@ -127,6 +127,25 @@ func (b *errLayerBackend) recordCall(r *http.Request, raw []byte) bool {
 	return true
 }
 
+// errLayerFailureWait is how long a working call waits for the failing one: calls the route sends beside each other
+// arrive within it, and a call the failing one is only sent after goes on when it is over.
+const errLayerFailureWait = 200 * time.Millisecond
+
+// awaitFailure holds a working call back until the failing one was answered. A route that sends several checks at once
+// is done with the first that finds a line and drops the others, so without it the failing check may never arrive.
+func (b *errLayerBackend) awaitFailure(r *http.Request) {
+	if b.failed == nil {
+		return
+	}
+	wait := time.NewTimer(errLayerFailureWait)
+	defer wait.Stop()
+	select {
+	case <-b.failed:
+	case <-r.Context().Done():
+	case <-wait.C:
+	}
+}
+
 // serveOK answers a call with the endpoint's valid body, with entries or without.
 func (b *errLayerBackend) serveOK(w http.ResponseWriter, r *http.Request) {
 	n := 3
@@ -197,12 +216,20 @@ func TestErrorLayer_NoVictoriaLogsLeakMixed(t *testing.T) {
 				perPath[path]++
 				t.Logf("%s = %.150q", name, sig)
 				for _, body := range []string{"rows", "empty"} {
+					// Whether the call is made does not depend on how it fails: one held-back request settles it.
+					neverMade := false
 					for _, mode := range errLayerMixedModes {
 						sig, name, body, mode := sig, name, body, mode
 						cell := "mixed:" + name + ":" + body + ":" + mode
 						t.Run(cell, func(t *testing.T) {
 							backend := &errLayerBackend{mode: mode, failSig: sig, okBody: body, seen: map[string]struct{}{}}
 							outcome, host := runErrLayerBackendCell(t, rt, backend)
+							if backend.failHits.Load() == 0 && !neverMade {
+								// Another check may have answered first: ask again with the others held back.
+								backend = &errLayerBackend{mode: mode, failSig: sig, okBody: body, seen: map[string]struct{}{}, failed: make(chan struct{})}
+								outcome, host = runErrLayerBackendCell(t, rt, backend)
+								neverMade = backend.failHits.Load() == 0
+							}
 							if backend.failHits.Load() == 0 {
 								t.Skip("this combination never makes the call")
 							}
