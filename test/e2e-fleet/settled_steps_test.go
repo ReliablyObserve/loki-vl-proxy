@@ -86,11 +86,12 @@ func TestFleet_QueryRangeSettledStepsReachPeers(t *testing.T) {
 
 	from, to := s0.Add(10*time.Minute), s0.Add(40*time.Minute)
 	pushes := metricValueOrZero(t, proxyAddrs[0], "loki_vl_proxy_peer_cache_write_through_pushes_total")
+	stored := steps(proxyAddrs[0], "stored") // an earlier test's windows count too
 	get(proxyAddrs[0], from, to, "100")
 	// The steps are stored off the request path, then pushed to their owner
 	// (none when replica a owns them).
 	deadline = time.Now().Add(30 * time.Second)
-	for steps(proxyAddrs[0], "stored") < 1 {
+	for steps(proxyAddrs[0], "stored") <= stored {
 		if time.Now().After(deadline) {
 			t.Fatalf("replica a kept no settled steps")
 		}
@@ -197,9 +198,10 @@ func TestFleet_LogfmtWithoutFoldedStepsReachPeers(t *testing.T) {
 
 	from, to := s0.Add(10*time.Minute), s0.Add(40*time.Minute)
 	pushes := metricValueOrZero(t, proxyAddrs[0], "loki_vl_proxy_peer_cache_write_through_pushes_total")
+	stored := steps(proxyAddrs[0], "stored") // an earlier test's windows count too
 	get(proxyAddrs[0], from, to, "100")
 	deadline = time.Now().Add(30 * time.Second)
-	for steps(proxyAddrs[0], "stored") < 1 {
+	for steps(proxyAddrs[0], "stored") <= stored {
 		if time.Now().After(deadline) {
 			t.Fatalf("replica a kept no settled steps")
 		}

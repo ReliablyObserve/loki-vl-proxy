@@ -1,5 +1,5 @@
 id: semantics/logfmt-identity-without-busy-service
-title: "A `without` aggregation over a bare `| logfmt` range function on a window of more than 2,000 distinct lines keeps the stream labels alone where Loki keeps the parsed keys (open)"
+title: "A `without` aggregation over a bare `| logfmt` count, rate or byte count on a window of more than 2,000 distinct lines keeps the parsed keys as Loki does"
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
@@ -8,55 +8,58 @@ why: |
   Loki groups `sum without (pod) (count_over_time({app="<busy>"} | logfmt [5m]))` by every label of the operand's
   series but the excluded ones, the keys the parser extracts included. The proxy answers it exactly through the logfmt
   identity route (semantics/logfmt-without-parsed-labels-dropped) on a window of at most 2,000 distinct lines
-  (identityWithoutLineCeiling). Past that count the handlers' answer is the query's: the stream labels alone, as on main.
+  (identityWithoutLineCeiling). Past that count the handlers answered the stream labels alone (payment-service: 3 series
+  where Loki answers 23,372 at 1h, 131,586 at 6h and 520,266 at 24h).
 
-  Why the ceiling is 2,000. The identity route reads one row per stream, level and line for every bucket and folds each
-  line's labels in the proxy. Measured on the stack (api-gateway, 24h, step 60 s, `rate(... | logfmt [5m])` under
-  `sum without (pod)`), a moved or refreshed window reads a five-minute front of about 3.6 MB of per-line series: 660 ms
-  of proxy time (series sort, label maps, allocation) against 14 ms for the handlers' answer and 131 ms for Loki; a cold
-  window 1,432 ms against 1,086 ms (the line count, 595 ms, runs beside the read and slows it). The same on
-  auth-service (moved 217 ms against 17) and payment-service (moved 357 ms against 19). A selection of about 400 distinct
-  lines (the kf fixture) stays inside the ceiling and answers as Loki does at every range.
+  What runs now past the ceiling, for one `sum`, `count`, `min`, `max` or `avg` without over `count_over_time`, `rate`,
+  `bytes_over_time` or `bytes_rate` of a bare `| logfmt` (a range request outside Logs Drilldown, not a missing range the
+  settled steps evaluate):
+  - A witness count on VictoriaLogs: the window's lines holding `=` (`_msg:~"="`), stopped at the first. Loki's logfmt
+    reader extracts no key from a line without `=`, so a window without one has the stream labels as its only labels
+    and the handlers' answer is exact there (the controls api-gateway and auth-service). The verdict is kept per settled
+    hour as the flag screens' verdicts are (verdict store), so a moved window counts only its new part.
+  - A window with a witness reads its leaf's distinct lines (the identity route's line read) named as the answer arrives
+    (logfmtIdentityLineSeriesRead): a `sum`'s lines are added into the sum's groups at once, bucket by bucket, so what
+    is held grows with the answer, not with the lines read; any other aggregation keeps its series apart and folds them
+    as the answer is built. The request's series limit is held on the aggregation's groups, where Loki holds it, so
+    Loki's 400 text comes before any byte of the answer; the answer itself streams past the buffered bound.
+  - A `sum`'s prefolded groups are kept per bucket with the stats extent cache (one entry per split, under the query's
+    answer key without its range, the tenant's credential scope in the key; only buckets older than the freshness
+    horizon). A repeated window reads nothing from VictoriaLogs; a moved or wider one reads one line read from the
+    first bucket no entry holds to the last, straight from VictoriaLogs (the stats extent cache neither buffers nor
+    keeps it). A window whose read names `__error__` keeps nothing. A group is keyed by its label-order key (names in
+    byte order with their values), not a label map, so what is held per group is one string and its points. The
+    entries are keyed without the stream label names the query was translated with (the line read's own key names
+    its translation), so a selection's first answer is found by the next.
+  - Memory is bounded by construction: past 32 MB of groups the collector writes them as one s2-compressed run sorted
+    by key and starts again; the answer, its series count (the series limit) and the kept buckets merge the runs in
+    key order, a group several runs hold added into one (counts and byte sums are integers: exact in any order). Kept
+    entries are held encoded and decoded one split at a time; each split's entry is built, encoded and stored alone.
+  - A window ending now reads only the minutes past its kept buckets on every refresh (the freshness horizon, 10
+    minutes by default), with the same few requests at 1h, 6h and 24h. An answer within the buffered bound whose
+    buckets are kept keeps its steps under a route of its own: the missing steps of a moved or refreshed window are not evaluated apart (a few
+    steps take the stats route under the ceiling, whose steps never merge with these), the window reads past its kept
+    buckets instead. A grid with gaps (a step past the range) keeps no buckets, and its steps are reused as before.
+  - The verdict that a window length of a query is past the ceiling, or within it, is one byte kept 10 minutes and
+    pushed to the key's peer owners, so a replica that never saw the query does not count the window again. It chooses
+    the route alone. The key holds the ceiling and the scope; a verdict no count gave (a failed leaf) stays local.
+  - Every other shape past the ceiling (a nested aggregation, an instant query, a Logs Drilldown request) is the
+    handlers' answer as before: semantics/logfmt-identity-without-busy-nested.
 
-  Rows still different from Loki, diffed series by series on the stack (24h, step 60 s):
-  - payment-service answers 3 series where Loki answers 23,372 (1h), 131,586 (6h) and 520,266 (24h): the parsed keys
-    are missing;
-  - api-gateway `sum without (pod) (rate({app="api-gateway"} | logfmt [5m]))` answers the same 6 series, the same
-    1,441 timestamps and the same order as Loki, and 773 to 1,023 of each series' 1,441 values differ in the last one
-    or two digits (0.41999999999999993 where Loki writes 0.42, 9.726666666666665 where it writes 9.726666666666667).
-    The handlers divide each stream's count by the range and add the quotients; Loki's values are the single division
-    of the summed counts, and the identity route does the same (the kf rows equal Loki to the last digit). The same
-    difference exists on any `sum` over a rate, parser or not: semantics/sum-of-rate-divides-the-summed-count-once. The
-    count_over_time row of auth-service (integers) equals Loki. The 10% larger body is the longer digits.
-
-  Performance review of the exact answer, for the owner to decide as a follow-up:
-  1. What runs now: a bounded distinct-line count (stops at 2,001 lines) of the window's newest ten minutes, alone: past
-     it the handlers answer as without this route (settled steps read and kept); otherwise the whole window is counted.
-     After a slice with lines the identity route's own read is asked beside that count and dropped when the count is
-     past the ceiling; the handlers' answer is asked beside the count when the slice holds no line or at least a
-     quarter of the ceiling's lines. After an empty slice no identity read starts before the verdict. Within the
-     ceiling the identity route's per-line read and the proxy-side fold, kept per settled step; past it the handlers'
-     answer at the handlers' time (the verdict is kept on the replica for ten minutes, memory only: one one-byte entry
-     per range function and window length in the replica's size-bounded cache). The stored-fields proof the identity
-     read needs (the two field listings of the selection) is kept in the replica's memory for two minutes per selection and
-     tenant, over the window with its end widened to a five-minute cell, and covers a window moved on within it that
-     ended more than the freshness before the proof: a refresh reads the bound count and the line read of the steps it
-     does not hold (two reads where the base's handlers made three), not the listings again.
-  2. What else could answer it: (a) fold from per-hour summaries of a window's distinct lines kept by the proxy index
-     layer (each settled hour read once, in the background and under the bulk-work priority rule; a moved or refreshed
-     window sums cached hours and reads the newest one); (b) a witness screen on VictoriaLogs: one count of the lines
-     whose `unpack_logfmt` would extract a key (or error) with the stream labels as the only series; where it is zero the
-     handlers' answer is exact at its time, and only a window with witnesses takes the per-line fold; (c) the streamed,
-     byte-budgeted fold of the open past-buffer-bound case.
-  3. How to measure: ABBA on the busy selections (api-gateway, auth-service, payment-service) at 6h and 24h, cold, repeat,
-     moved and refreshed windows, main against the change against Loki, with VictoriaLogs calls and bytes, the proxy
-     CPU profile of the moved window, the direct-VictoriaLogs time of the witness screen and of one hour's summary, and
-     the load of the background reads next to the foreground ones.
+  Measured on the A/B stack (payment-service `sum without (pod) (bytes_rate(... | logfmt [5m]))`, every answer equal to
+  Loki's series, labels, values and order, cold, repeated and moved): 1h cold 0.34-0.36 s against Loki's 1.8-2.5 s, a
+  repeat 0.16-0.18 s with no VictoriaLogs call, a window moved 300 s 0.21 s with three; 6h cold 1.30-1.37 s against
+  3.1-3.8 s, a repeat 0.50-0.53 s with none, a moved window 0.53-0.65 s with one; 24h cold 3.9-4.8 s against 4.3-5.5 s,
+  a repeat 1.1-1.4 s with none, a moved window 1.07-1.28 s against 4.0-5.0 s with one (the line read of the missing
+  minutes). A refresh of a window ending now one step later: 3-5 requests at 1h, 6h and 24h, its line read the last
+  10-15 minutes. Peak RSS of a fresh replica over one cold request and the 30 s after it, while the kept splits are
+  stored (two runs): 1h 406-471 MB, 6h 348-379 MB, 24h 495-567 MB against 2,099 MB before; three 24h requests at once
+  903-947 MB against 2,574 MB.
 request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: 'sum without (pod) (count_over_time({app="payment-service"} | logfmt [5m]))'
+    query: 'sum without (pod) (bytes_rate({app="payment-service"} | logfmt [5m]))'
     start: 'now-6h'
     end: 'now'
     step: '60'
@@ -66,13 +69,23 @@ compare:
   mode: observed
   fields: [data.result]
   expect: |
-    Loki's series (the stream labels and every parsed key, without pod); the proxy's stream labels alone past 2,000 distinct lines.
+    Loki's series (the stream labels and every parsed key, without pod), its values and order; Loki's series-limit 400 past the request's limit.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2496"
   impact: explore-visible
   effort: L
-  area: 'internal/proxy logfmt_identity_without.go (identityWithoutLineCeiling)'
+  area: 'internal/proxy/logfmt_identity_without.go (identityWithoutWitnessed), internal/proxy/logfmt_identity_line_stream.go, internal/proxy/logfmt_identity_lines.go, internal/proxy/logfmt_identity_leaf_fold.go, internal/proxy/logfmt_identity_fold_hours.go, internal/proxy/label_order_key.go; internal/queryplan/lower/logfmt_identity_screen.go (LogfmtKeyWitness)'
   loki: 'groups by every operand label but the excluded ones, the parsed keys included (payment-service 6h: 131,586 series)'
-  proxy: 'the stream labels alone (3 series) past 2,000 distinct lines in the window'
-  planned_test: 'TestLogfmtIdentityWithoutCountsBeforeTheLineRead (internal/proxy) holds the ceiling and the handlers'' answer past it; flip it to compare with the recorded Loki answers once the exact answer is cheap'
+  proxy: 'the same past 2,000 distinct lines for one without aggregation over a count, a rate or a byte count; the series limit held on its groups'
+  planned_test: 'TestLogfmtWithoutBusyMatchesLoki (internal/querycorpus, recorded Loki engine answers, its streamed sums moved onto the buckets their prior kept); TestLogfmtIdentityWithoutKeepsSettledBuckets, TestLogfmtIdentityWithoutKeepsNoBucketsOfAnError, TestLogfmtIdentityWithoutRunsAnswerAsHeldGroups, TestIdentityFoldRunsMergeGroups, TestLogfmtIdentityWithoutLiveRefreshReadsTheFreshPart, TestLogfmtIdentityWithoutVerdictReachesPeers, TestLabelOrderKeyOrdersAndWritesAsTheLabelMap, FuzzLabelOrderKey, TestLogfmtIdentityWithoutPastTheCeilingWitnessed, TestLogfmtIdentityWithoutPastTheCeilingStreams, TestLogfmtIdentityLineSeriesReadMatchesTheWholeRead and FuzzLineReadScanner (internal/proxy); TestFleet_IdentityFoldHoursReachPeers (test/e2e-fleet, -peer-replication-factor 1 and 2: the kept splits read from a peer, the owners down, a replica that lost its disk)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception:
+    reason: 'At 24h the answer is 440,000-520,000 series (240-274 MB): the VictoriaLogs line read alone takes 2.2-2.6 s for 225 MB and the proxy names and folds the lines, then merges and writes the groups, 3.9-4.8 s cold against Loki''s 4.3-5.5 s; 1h and 6h, and every repeat and moved window, are below Loki.'
+    follow_up: 'keep the stored-fields proof of a moved window''s uncovered span per settled hour (16-34 ms at 6h, 59-133 ms at 24h; optimization-reuse candidate under identity-stored-fields-proof); share the stored-fields proof with the peers (each replica proves a window''s span for itself, two listings); with -align-queries-with-step=false an off-grid refresh reads its window whole (its buckets are of another phase; reusing them needs buckets at the two phases'' common divisor); coalesce identical requests in flight; fold count, min, max and avg past the ceiling into per-bucket accumulators and keep their buckets as a sum''s'
