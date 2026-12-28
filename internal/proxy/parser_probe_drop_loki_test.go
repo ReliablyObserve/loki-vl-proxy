@@ -1,16 +1,24 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
@@ -92,45 +100,23 @@ func parserProbeDropQueries() []string {
 // text as a phrase, a bare range function answered 500. Its probe query was read from the text too, and took a
 // quantile_over_time's parameter into the log query. Both are read from the parsed tree now.
 //
-// Every request here, instant and range, over four data sets, is held to two things. No answer shows the cut: no
-// VictoriaLogs read carries LogQL text, the probe is well formed and bounded, a metric query answers a vector or a
-// matrix and never a 500. And the answer is compared with what Loki answers for the same data and request
-// (recorded engine answers): the rows that differ are listed in testdata/parser_probe_drop_known_differences.txt,
-// a ratchet that may only shrink (LVP_PARSER_PROBE_DROP_UPDATE=1 rewrites it). The listed rows differ for reasons
-// this test does not change: the probe keeps one parser where Loki runs both, and the one-parser forms of the same
-// shapes differ on this fake backend too.
+// Every request here, instant and range, over four data sets, shows no cut: no VictoriaLogs read carries LogQL text, the
+// probe is well formed and bounded, a metric query answers a vector or a matrix and never a 500. The backend is a fake
+// that keeps the reads; what the requests answer is held to Loki by TestParserProbeDropMatchesRecordedLoki.
 //
-// conformance: semantics/parser-probe-drop-keeps-range, semantics/two-parsers-keep-one, loki_api_v1_query, loki_api_v1_query_range
-func TestParserProbeDropMatchesRecordedLoki(t *testing.T) {
+// conformance: semantics/parser-probe-drop-keeps-range
+func TestParserProbeDropKeepsTheRange(t *testing.T) {
 	at := time.Unix(1700000400, 0).UTC()
 	rows := parserProbeDropRows(at)
-	names := []string{"json", "logfmt", "mixed", "plain"}
-	queries := parserProbeDropQueries()
-	sets := make([]oraclerun.EngineDataSet, 0, len(names))
-	for _, name := range names {
-		set := oraclerun.EngineDataSet{Streams: pushdownEngineStreams(rows[name])}
-		for _, step := range []time.Duration{0, time.Minute} {
-			for _, q := range queries {
-				set.Requests = append(set.Requests, lokiMetricRequest(fmt.Sprintf("%s/%v/%s", name, step, q), q, at.Add(-5*time.Minute).UnixNano(), at.UnixNano(), step))
-			}
-		}
-		sets = append(sets, set)
-	}
-	answers := lokiEngineAnswers(t, "parser_probe_drop", sets)
-	var differs []string
-	for i, name := range names {
-		backend, fake := newPushdownFakeVL(t, rows[name], func(s string) string { return s })
+	for _, set := range parserProbeDropSets(at) {
+		backend, fake := newPushdownFakeVL(t, rows[set.name], func(s string) string { return s })
 		fake.projectRaw = true
-		for _, req := range sets[i].Requests {
-			route := "query_range"
-			if req.Instant {
-				route = "query"
-			}
+		for _, req := range set.requests {
 			p := newTestProxy(t, backend.URL)
 			fake.mu.Lock()
 			raw := len(fake.rawQueries)
 			fake.mu.Unlock()
-			got := doCompatProxyRequest(p, "/loki/api/v1/"+route+"?"+req.Form, nil)
+			got := doCompatProxyRequest(p, parserProbePath(req), nil)
 			fake.mu.Lock()
 			reads := append([]fakeRawQuery(nil), fake.rawQueries[raw:]...)
 			fake.mu.Unlock()
@@ -147,14 +133,217 @@ func TestParserProbeDropMatchesRecordedLoki(t *testing.T) {
 			if got.Code >= 500 || strings.Contains(body, "log queries are not supported") || strings.Contains(body, `"streams"`) {
 				t.Errorf("%s: the query was cut: %d %s", req.ID, got.Code, body)
 			}
-			if err := parserProbeLokiDifference(answers[req.ID], got.Code, got.Body.Bytes()); err != nil {
-				differs = append(differs, req.ID)
-				t.Logf("%s: %v", req.ID, err)
+		}
+	}
+}
+
+type parserProbeDropSet struct {
+	name     string
+	requests []oraclerun.EngineRequest
+}
+
+// parserProbeDropSets are the requests over each data set, instant and at a step of a minute.
+func parserProbeDropSets(at time.Time) []parserProbeDropSet {
+	queries := parserProbeDropQueries()
+	var out []parserProbeDropSet
+	for _, name := range []string{"json", "logfmt", "mixed", "plain"} {
+		set := parserProbeDropSet{name: name}
+		for _, step := range []time.Duration{0, time.Minute} {
+			for _, q := range queries {
+				set.requests = append(set.requests, lokiMetricRequest(fmt.Sprintf("%s/%v/%s", name, step, q), q, at.Add(-5*time.Minute).UnixNano(), at.UnixNano(), step))
+			}
+		}
+		out = append(out, set)
+	}
+	return out
+}
+
+func parserProbePath(req oraclerun.EngineRequest) string {
+	if req.Instant {
+		return "/loki/api/v1/query?" + req.Form
+	}
+	return "/loki/api/v1/query_range?" + req.Form
+}
+
+const (
+	parserProbeDropVLAnswers = "testdata/parser_probe_drop_vl_answers.json.gz"
+	// parserProbeDropKnown names the registry case of each request that answers otherwise than Loki: case -> ids.
+	parserProbeDropKnown = "testdata/parser_probe_drop_known_differences.json"
+)
+
+// The same requests answer what Loki answers (its recorded engine answers) on the shipped settings, against
+// VictoriaLogs v1.49.0 and v1.56.0 (recorded, replayed; LVP_RUN_ORACLES=1 records them again). A request that differs
+// is listed under the registry case it belongs to (parserProbeDropKnown); the list only shrinks: a listed request that
+// answers as Loki fails until it is dropped. LVP_PARSER_PROBE_DROP_DIFF=<file> writes the differences.
+//
+// conformance: semantics/parser-probe-drop-keeps-range, semantics/two-parsers-keep-one, loki_api_v1_query, loki_api_v1_query_range
+func TestParserProbeDropMatchesRecordedLoki(t *testing.T) {
+	t.Cleanup(querycorpus.PauseRecording())
+	at := time.Unix(1700000400, 0).UTC()
+	rows := parserProbeDropRows(at)
+	sets := parserProbeDropSets(at)
+	engine := make([]oraclerun.EngineDataSet, 0, len(sets))
+	for _, set := range sets {
+		engine = append(engine, oraclerun.EngineDataSet{Streams: pushdownEngineStreams(rows[set.name]), Requests: set.requests})
+	}
+	loki := lokiEngineAnswers(t, "parser_probe_drop", engine)
+	recording := os.Getenv("LVP_RUN_ORACLES") == "1"
+	recorded := map[string]map[string]vlAnswer{}
+	if !recording {
+		recorded = readVLAnswers(t, parserProbeDropVLAnswers)
+	}
+	versions := []struct{ version, modfile string }{{"v1.56.0", ""}, {"v1.49.0", "go.v1.49.0.mod"}}
+	if testing.Short() && !recording {
+		versions = versions[:1]
+	}
+	shipped := lokiComparisonConfig(t, "")
+	differs := map[string]string{}
+	var mu sync.Mutex
+	for _, v := range versions {
+		for _, set := range sets {
+			key, upstream := v.version+" "+set.name, ""
+			if recording {
+				srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{planSpellingServeSet(rows[set.name])})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(srv.Stop)
+				upstream, recorded[key] = srv.URL, map[string]vlAnswer{}
+			}
+			front := httptest.NewServer(vlReplayFront(t, v.version, upstream, recorded[key], &mu))
+			t.Cleanup(front.Close)
+			for _, req := range set.requests {
+				rec := askShippedProxy(t, shipped, front.URL, parserProbePath(req))
+				err := parserProbeLokiDifference(loki[req.ID], rec.Code, rec.Body.Bytes())
+				if err != nil && !parserProbeKeepsATiedSeries(t, req.ID, loki, rec) {
+					differs[req.ID] = fmt.Sprintf("%s: %v\nproxy: %.700s\nLoki: %.700s", v.version, err, parserProbeSeriesText(rec.Body.String()), loki[req.ID].Body)
+				}
 			}
 		}
 	}
-	holdKnownDifferences(t, filepath.Join("testdata", "parser_probe_drop_known_differences.txt"), "LVP_PARSER_PROBE_DROP_UPDATE", differs)
+	if recording {
+		writeVLAnswers(t, parserProbeDropVLAnswers, recorded)
+	}
+	if path := os.Getenv("LVP_PARSER_PROBE_DROP_DIFF"); path != "" {
+		b, err := json.MarshalIndent(differs, "", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	holdParserProbeKnown(t, differs)
 }
+
+// parserProbeSeriesText is an answer without its statistics, whose times differ in every run.
+func parserProbeSeriesText(body string) string {
+	series, _, _ := strings.Cut(body, `"stats":`)
+	return series
+}
+
+// askShippedProxy asks one request of a new proxy (no answer of an earlier request is reused) on cfg. The probes of
+// the request all run out before a verdict is read, so the same requests reach VictoriaLogs in every run.
+func askShippedProxy(t *testing.T, cfg Config, backendURL, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	cfg.BackendURL, cfg.Cache = backendURL, cache.New(time.Minute, 1000)
+	defer cfg.Cache.Close()
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Shutdown(context.Background()) }()
+	p.stopStreamLabelNames() // its background read asks by the wall clock: a recording cannot hold it (compareRowsWithLoki)
+	if err := p.ValidateBackendVersionCompatibility(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("X-Scope-OrgID", "0")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req.WithContext(WithDeterministicProbes(req.Context())))
+	return rec
+}
+
+// parserProbeKeepsATiedSeries is whether a topk or bottomk answer differs from Loki's only in which of several series
+// with one value it keeps: at every step the same values as Loki's, each the value Loki's answer without the ranking
+// has for that series.
+func parserProbeKeepsATiedSeries(t *testing.T, id string, loki map[string]lokiEngineAnswer, got *httptest.ResponseRecorder) bool {
+	t.Helper()
+	ranked := parserProbeRanking.FindStringSubmatch(id)
+	if ranked == nil || got.Code != http.StatusOK || loki[id].Status != http.StatusOK {
+		return false
+	}
+	whole, ok := loki[ranked[1]+ranked[2]]
+	if !ok {
+		t.Fatalf("%s: no request without the ranking", id)
+	}
+	ours, _ := lokiMetricPoints(t, id, lokiEngineAnswer{Status: got.Code, Body: got.Body.Bytes()})
+	theirs, _ := lokiMetricPoints(t, id, loki[id])
+	all, _ := lokiMetricPoints(t, id, whole)
+	valuesAt := func(series map[string]map[int64]float64) map[int64][]float64 {
+		out := map[int64][]float64{}
+		for _, points := range series {
+			for at, v := range points {
+				out[at] = append(out[at], v)
+			}
+		}
+		for _, vs := range out {
+			sort.Float64s(vs)
+		}
+		return out
+	}
+	for series, points := range ours {
+		for at, v := range points {
+			if want, ok := all[series][at]; !ok || want != v {
+				return false
+			}
+		}
+	}
+	return reflect.DeepEqual(valuesAt(ours), valuesAt(theirs))
+}
+
+var parserProbeRanking = regexp.MustCompile(`^([a-z]+/[^/]+/)(?:topk|bottomk)\(2, (.*)\)$`)
+
+// holdParserProbeKnown holds the requests that differ from Loki to parserProbeDropKnown: each is listed once, under a
+// case that is not fixed, and each listed request still differs.
+func holdParserProbeKnown(t *testing.T, differs map[string]string) {
+	t.Helper()
+	data, err := os.ReadFile(parserProbeDropKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var known map[string][]string
+	if err := json.Unmarshal(data, &known); err != nil {
+		t.Fatal(err)
+	}
+	caseOf := map[string]string{}
+	for name, ids := range known {
+		body, err := os.ReadFile(filepath.Join("..", "..", "conformance", "registry", "cases", filepath.FromSlash(name)+".yaml"))
+		if err != nil {
+			t.Errorf("%s: %v", parserProbeDropKnown, err)
+		} else if !parserProbeOpenCase.Match(body) {
+			t.Errorf("%s names %s, which is not an open or owner-kept case", parserProbeDropKnown, name)
+		}
+		for _, id := range ids {
+			if other, twice := caseOf[id]; twice {
+				t.Errorf("%s is listed under %s and %s", id, other, name)
+			}
+			caseOf[id] = name
+			if _, ok := differs[id]; !ok {
+				t.Errorf("%s: answers as Loki: drop it from %s (%s)", id, name, parserProbeDropKnown)
+			}
+		}
+	}
+	for id, diff := range differs {
+		if caseOf[id] == "" {
+			t.Errorf("%s: differs from Loki: %s", id, diff)
+		}
+	}
+}
+
+var parserProbeOpenCase = regexp.MustCompile(`(?m)^  status: (open|owner-kept)$`)
 
 // parserProbeLokiDifference is how the proxy's answer differs from Loki's recorded one, or nil: the status, a
 // pipeline error's diagnostic (the failing series' text apart), or the series and values.
@@ -172,44 +361,6 @@ func parserProbeLokiDifference(want lokiEngineAnswer, code int, body []byte) err
 		return nil // absent_over_time over present lines: neither answers a series
 	}
 	return recordedParserDifference(recordedParserCase{Status: 200, Response: want.Body}, code, body)
-}
-
-// holdKnownDifferences holds the ids that differ from Loki to the list in path: a row not listed that differs
-// fails, and so does a listed row that no longer differs (the list only shrinks). With env set to 1 it writes the
-// list instead.
-func holdKnownDifferences(t *testing.T, path, env string, differs []string) {
-	t.Helper()
-	sort.Strings(differs)
-	if os.Getenv(env) == "1" {
-		text := "# Rows of " + t.Name() + " whose answer differs from Loki's recorded one, one request id per line.\n" +
-			"# Regenerate with " + env + "=1; the list may only shrink.\n" + strings.Join(differs, "\n") + "\n"
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	known := map[string]bool{}
-	for _, line := range strings.Split(string(data), "\n") {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-			known[line] = true
-		}
-	}
-	seen := map[string]bool{}
-	for _, id := range differs {
-		seen[id] = true
-		if !known[id] {
-			t.Errorf("%s: differs from Loki and is not a known difference", id)
-		}
-	}
-	for id := range known {
-		if !seen[id] {
-			t.Errorf("%s: now answers as Loki does: remove it from %s (%s=1)", id, path, env)
-		}
-	}
 }
 
 // parserProbeEmptyAnswer reports a success answer with no series.

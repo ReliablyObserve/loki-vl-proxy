@@ -1,0 +1,29 @@
+id: quality/ab-loki-process-deaths-recorded
+title: 'A Loki killed for memory during an A/B run is reported as exit 137, killed for memory, also after Docker restarted it'
+pending: true
+proves:
+  - ab-loki-process-deaths
+consumer: operator
+why: |
+  The harness read the container's state after Docker had restarted Loki, so a memory kill was reported as exit code 0 and
+  "not killed for memory", and the cause was searched for in the wrong place.
+request:
+  scope: build
+  entry: 'go test ./test/registry/containerdeaths; cd bench && go test ./ab'
+compare:
+  mode: exact
+  expect: |
+    The recorded events of a real Loki answer: exit 137, killed for memory, for each kill at the container's limit; exit 2
+    without the memory flag for a process that aborted; nothing for a requested stop or a recreated container. The harness
+    writes them to loki-deaths.json and into the evidence of the pass.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: S
+  area: 'A/B harness, Loki restarts'
+  loki: 'n/a (the project A/B tooling)'
+  proxy: 'the evidence of a killed Loki said exit 0, not killed for memory'
+  planned_test: 'TestReadsARealLokiStream (test/registry/containerdeaths, unit shard rest), TestHarnessRecordsLokiDeaths (bench/ab)'
+  note: 'Part of issue #2173, which stays open. Harness only; no proxy answer changes.'
+  clusters: []

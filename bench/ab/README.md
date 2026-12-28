@@ -505,6 +505,16 @@ and `-probes.json`.
   ends the run at once. Every profile pass
   leaves `profile-<profile>-backends.json` and the log tails, also when it
   went well, so an empty or slow Loki answer can be read against Loki's log.
+- `loki-deaths.json` (every run, the weekly ones included) lists each Loki
+  process that ended without being asked to: when, its exit code and whether it
+  was killed for memory. It comes from Docker's events, recorded from the
+  stack's start (`stack.Stack.watch_loki`, read by
+  `test/registry/cmd/containerdeaths`). The `state` in a `*-backends.json` is
+  the container's state now: after a restart its `exit_code` 0 and
+  `oom_killed` false describe the new process, so read `process_deaths` beside
+  it. `"recorded": false` means the recording ended early or never started, and
+  an empty list then proves nothing. A memory kill by the whole machine, not by
+  the container's limit, shows as exit 137 without the memory flag.
 - The A/B Loki runs with `stack.LOKI_AB_FLAGS` on top of the stack's command
   (in the project's generated overlay; the shared e2e config is unchanged):
   gRPC messages between its querier and frontend may reach 128 MiB (a sharded
@@ -689,11 +699,15 @@ and `-probes.json`.
    cache-served cold is never printed as a plain number or put in a ratio.
 6. `comment.py` updates one sticky comment and sets the check.
 
-Reproduce it locally (it never touches the e2e stack; smaller memory limits
-keep it friendly to a laptop that also runs that stack):
+Reproduce it locally (it never touches the e2e stack). Loki's limit is 12 GiB
+by default. A lower one saves memory on a laptop that also runs that stack, but
+Loki may then be killed, which stops the run and is named in `loki-deaths.json`.
+Measured on 2026-12-28: one set at 1h peaked at 2.8 GiB; 14 shapes at 1h and 3h
+in one profile peaked at 5.8 GiB; two shapes at 1h and 3h were killed at a limit
+of 3 GiB. 7 GiB is enough for one set at 1h, not for every selection:
 
 ```bash
-python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --loki-mem 3g --vl-mem 4g
+python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --loki-mem 7g --vl-mem 4g
 python3 bench/ab/pr_smoke.py --same-build --out /tmp/ab-aa ...   # A/A: the noise floor
 python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --refresh-s 60 --refresh-runs 5
                                   # + the refresh pass (60 s is a multiple of every range's step); adds requests,

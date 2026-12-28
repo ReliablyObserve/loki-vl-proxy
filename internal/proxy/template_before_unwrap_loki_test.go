@@ -94,7 +94,5 @@ func templateBeforeUnwrapRequests() []templatePipelineRequest {
 //
 // conformance: semantics/line-format-template-functions-on-victorialogs, semantics/unwrap-bare-root-sum-series, semantics/template-unwrap-sum-sample-order, semantics/unwrap-after-unread-line-format, loki_api_v1_query_range, loki_api_v1_query
 func TestTemplateBeforeUnwrapMatchesLoki(t *testing.T) {
-	compareRowsWithLoki(t, "template_before_unwrap", "testdata/template_before_unwrap_vl_answers.json.gz", templateBeforeUnwrapRows, templateBeforeUnwrapRequests(), func(c *Config) {
-		c.LabelStyle, c.MetadataFieldMode = LabelStyleUnderscores, MetadataFieldModeTranslated // the flags' defaults
-	})
+	compareRowsWithLoki(t, "template_before_unwrap", "testdata/template_before_unwrap_vl_answers.json.gz", templateBeforeUnwrapRows, templateBeforeUnwrapRequests())
 }
