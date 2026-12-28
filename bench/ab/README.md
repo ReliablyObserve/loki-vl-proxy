@@ -505,6 +505,16 @@ and `-probes.json`.
   ends the run at once. Every profile pass
   leaves `profile-<profile>-backends.json` and the log tails, also when it
   went well, so an empty or slow Loki answer can be read against Loki's log.
+- `loki-deaths.json` (every run, the weekly ones included) lists each Loki
+  process that ended without being asked to: when, its exit code and whether it
+  was killed for memory. It comes from Docker's events, recorded from the
+  stack's start (`stack.Stack.watch_loki`, read by
+  `test/registry/cmd/containerdeaths`). The `state` in a `*-backends.json` is
+  the container's state now: after a restart its `exit_code` 0 and
+  `oom_killed` false describe the new process, so read `process_deaths` beside
+  it. `"recorded": false` means the recording ended early or never started, and
+  an empty list then proves nothing. A memory kill by the whole machine, not by
+  the container's limit, shows as exit 137 without the memory flag.
 - The A/B Loki runs with `stack.LOKI_AB_FLAGS` on top of the stack's command
   (in the project's generated overlay; the shared e2e config is unchanged):
   gRPC messages between its querier and frontend may reach 128 MiB (a sharded
