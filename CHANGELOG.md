@@ -7,14 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.500.1] - 2026-12-28
-
 ### Fixed
 
-- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
-  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
-  beside the window's line count could start before that count was registered and sent a narrower count of its own.
-  Answers are unchanged.
 - A `sum`, `count`, `min`, `max` or `avg` `without (...)` over `count_over_time`, `rate`, `bytes_over_time` or
   `bytes_rate` of a bare `| logfmt` now keeps every parsed key, as Loki does, on a window of more than 2,000 distinct
   lines (a busy service whose lines carry their own ids). Such a window answered the stream labels alone. For
@@ -33,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (2.6 GB before); the series limit counts the groups of every run as they are named. A window ending at now reads only the minutes past its kept
   buckets on each refresh. An aggregation over such a `without`,
   an instant query and a Logs Drilldown request keep the previous answer; the registry tracks them as an open case.
+
+## [2.500.1] - 2026-12-28
+
+### Fixed
+
+- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
+  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
+  beside the window's line count could start before that count was registered and sent a narrower count of its own.
+  Answers are unchanged.
 
 ## [2.500.0] - 2026-12-28
 
