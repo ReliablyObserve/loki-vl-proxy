@@ -218,6 +218,17 @@ func TestMalformedMeasurementsAreDropped(t *testing.T) {
 	}
 }
 
+// Two artifacts of one source, one stale and one unreadable: the report says both.
+func TestStaleAndUnreadAreBothSaid(t *testing.T) {
+	api := load(t, "failures") // its second fleet proof is of another base
+	_, a := api.member(t, "conformance-evidence.json")
+	a.Zip["conformance-evidence.json"] = "{"
+	body, _ := reportOf(t, api, 1)
+	if !strings.Contains(body, staleNote) || !strings.Contains(body, unreadNote) {
+		t.Errorf("%.2500s", body)
+	}
+}
+
 func TestMovedOrClosedPullRequestIsLeftAlone(t *testing.T) {
 	api := load(t, "tests-only")
 	pr := &pullRequest{}

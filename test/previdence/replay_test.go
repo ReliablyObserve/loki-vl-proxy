@@ -162,7 +162,8 @@ func TestMatchesTheScriptOnWholePullRequests(t *testing.T) {
 		got, e := reportOf(t, &recorded{dir: filepath.Join(root, "cas", id)}, int(number))
 		if slices.ContainsFunc(e.Unread, func(u unread) bool { return u.Kind == expired }) {
 			t.Logf("%s: recorded after GitHub had deleted evidence, which the script does not say", id)
-			e.Unread, e.source("ci").Note = nil, "" // compare the rest
+			ci := e.source("ci") // compare the rest
+			e.Unread, ci.Note = nil, strings.TrimSpace(strings.Replace(ci.Note, unreadNote, "", 1))
 			got = render(e)
 		}
 		t.Logf("%s: %d characters in %v, unread %v", id, commentLength(got), time.Since(start).Round(time.Millisecond), e.Unread)

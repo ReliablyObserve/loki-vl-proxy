@@ -137,7 +137,7 @@ func collect(ctx context.Context, api github, pr *pullRequest) *evidence {
 
 func (c *collector) unread(s *source, artifact, numbers string, err error) {
 	c.out.Unread = append(c.out.Unread, newUnread(s.Name, artifact, numbers, err))
-	s.Note = "Some evidence could not be read; the missing numbers are listed at the top"
+	s.note(unreadNote)
 }
 
 func (c *collector) url(format string, args ...any) string {
@@ -259,7 +259,17 @@ func absent(maker workflowJob) error {
 	return fail("missing", "its job succeeded, but the run has no such artifact")
 }
 
-const staleNote = "Some artifacts have missing or stale source identity; measurements omitted."
+const (
+	staleNote  = "Some artifacts have missing or stale source identity; measurements omitted."
+	unreadNote = "Some evidence could not be read; the missing numbers are listed at the top."
+)
+
+// note adds a sentence to what the report says of the source, once.
+func (s *source) note(text string) {
+	if !strings.Contains(s.Note, text) {
+		s.Note = strings.TrimSpace(s.Note + " " + text)
+	}
+}
 
 func (c *collector) artifact(ctx context.Context, w *workflowSpec, s *source, spec *artifactSpec, a runArtifact, run int64, jobs []workflowJob) error {
 	if a.Size > maxArchive {
@@ -280,7 +290,7 @@ func (c *collector) artifact(ctx context.Context, w *workflowSpec, s *source, sp
 	if spec.meta != "" {
 		var current bool
 		if tested, current = c.current(files.objects[spec.meta], w.name); !current {
-			s.Note = cmp.Or(s.Note, staleNote)
+			s.note(staleNote)
 			return nil
 		}
 	}
