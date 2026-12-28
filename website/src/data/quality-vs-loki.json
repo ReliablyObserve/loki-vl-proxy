@@ -264,7 +264,7 @@
       "compared_with_loki": 10,
       "endpoints": 10,
       "name": "Grafana Explore",
-      "open_differences": 147,
+      "open_differences": 146,
       "proven": 8,
       "routed": 10
     },
@@ -301,15 +301,15 @@
   ],
   "date": "2026-12-28",
   "differences": {
-    "open": 269,
+    "open": 268,
     "open_by_impact": {
       "api-only": 38,
       "drilldown-visible": 18,
       "edge": 63,
-      "explore-visible": 147,
+      "explore-visible": 146,
       "grafana-datasource": 3
     },
-    "ranked": 308
+    "ranked": 307
   },
   "distribution": [
     {
