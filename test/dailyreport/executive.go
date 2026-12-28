@@ -1099,6 +1099,7 @@ func caseChanges(c *changeSet, s Summary, prev *Previous) {
 	c.add("Cases whose verdict changed", verdictMoves(s.detail, prev.Cases))
 	for _, f := range []struct{ flag, now, gone string }{
 		{"regression", "New regressions", "Regressions resolved"},
+		{lastDigitsFlag, "New last-digit differences", "Last-digit differences gone"},
 		{"proposed_close", "New proposed closes", "No longer proposed for close"},
 		{"behaviour_changed", "Accepted behaviour newly changed", "Accepted behaviour back as accepted"},
 	} {
@@ -1391,12 +1392,15 @@ var wrongRules = []struct {
 	{"error answers: the stack's Loki answers", "Error answers drifted from the recording", "run go run ./test/errorrecord -check, review the changed rows, re-record those Loki changed", true},
 	{"the live re-verification of the sweep", "Sweep live check red", "open the query-corpus run, fix what it reports", false},
 	{"no run on main recorded", "Sweep live check missing", "run query-corpus.yaml on main", false},
+	{"every recorded run on main was cancelled", "Sweep live check missing", "run query-corpus.yaml on main", false},
+	{"no finished run on main newer than two days", "Sweep live check too old", "run query-corpus.yaml on main", false},
 	{"claimed by no registry case", "Parity cluster claimed by no case", "add a registry case with a gap block that claims each cluster", true},
 	{"the differential run could not speak", "Parity run unusable", "open the parity job's artifact, fix the run", false},
 	{"above 2x Loki", "Perf smoke rows above 2x Loki", "bring each row under 2x Loki (closest to Loki first)", true},
 	{"of the weekly ratchet lost", "Perf ratchet rows lost", "restore each row's speed or ratchet, never relax the ratchet", true},
 	{"reuse the proxy's cache less", "Perf rows lost cache reuse", "restore the reuse of each row", true},
 	{"differs from Loki on VictoriaLogs", "Fixed case differs from Loki", "fix the regression, or reopen the case with the owner's decision", false},
+	{"in the last digits, and did not the day before", "Fixed case newly differs in the last digits", "fix it, or record what Loki does under the open case it names", false},
 	{"proxy built from", "Stale proxy build measured", "re-run with the proxy built from the measured commit", false},
 	{"the run produced no result", "Input missing today", "open the job that should have produced it, fix and re-run", false},
 }

@@ -1,0 +1,46 @@
+id: quality/loki-comparison-on-other-settings
+title: A Go comparison with Loki runs on the settings a replica starts with, or names the settings it uses and why (fixed)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  The helper that compares template queries with recorded Loki answers (compareRowsWithLoki, internal/proxy) built its
+  proxy with the label style and the metadata field mode left out. The binary starts with
+  -label-style=underscores -metadata-field-mode=translated, and these two decide the labels of a series: a comparison
+  on other settings can pass where a replica answers otherwise, and fail where a replica answers as Loki.
+
+  The helper now takes its settings from testdata/drilldown_gate_defaults.json, which
+  TestDrilldownGateDefaultsMatchFlags (cmd/proxy) holds equal to the flags of the binary. Its own settings are the
+  address of the test's VictoriaLogs, a memory cache, the version check, and no feature probes and no request rate
+  limit.
+
+  TestLokiComparisonsNameTheirProfile reads every test file of internal/proxy that compares with Loki and fails when a
+  function builds a proxy without naming both settings. The functions that did so before are listed with a reason each
+  in testdata/loki_comparison_profiles.json; the list only shrinks. No answer of the proxy changes.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: '0'
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: the comparison runs on the shipped settings.
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: edge
+  visual: none
+  visual_reason: 'test code only; no answer of the proxy changes'
+  effort: S
+  area: internal/proxy/loki_comparison_profile_test.go (lokiComparisonConfig)
+  loki: not applicable
+  proxy: not applicable
+  planned_test: TestLokiComparisonsNameTheirProfile, TestLokiComparisonProfileSites, TestLokiComparisonConfigIsTheShippedProfile (internal/proxy)
+  clusters: []

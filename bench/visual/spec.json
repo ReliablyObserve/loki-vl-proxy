@@ -1290,8 +1290,8 @@
    "kind": "explore",
    "query": "sum by (level) (count_over_time({service_name=\"cache-redis-shadow\"} | logfmt [1m]))",
    "ranges": ["1h"],
-   "covers": ["semantics/logfmt-level-group-membership-residual", "parser-logfmt", "loki_api_v1_query_range"],
-   "fixes": ["semantics/logfmt-level-group-membership-residual"]
+   "covers": ["semantics/logfmt-count-by-level-windows", "parser-logfmt", "loki_api_v1_query_range"],
+   "fixes": ["semantics/logfmt-count-by-level-windows"]
   },
   {
    "id": "explore-logfmt-level-count",
@@ -1299,8 +1299,8 @@
    "case_id": "logfmt_level_count_range",
    "ranges": ["1h", "6h"],
    "ci_ranges": ["1h"],
-   "covers": ["semantics/logfmt-level-group-membership-residual", "parser-logfmt", "loki_api_v1_query_range"],
-   "fixes": ["semantics/logfmt-level-group-membership-residual"]
+   "covers": ["semantics/logfmt-count-by-level-windows", "parser-logfmt", "loki_api_v1_query_range"],
+   "fixes": ["semantics/logfmt-count-by-level-windows"]
   },
   {
    "id": "explore-logfmt-presence-ungrouped",

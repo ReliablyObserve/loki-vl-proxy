@@ -185,8 +185,13 @@ func TestSampleValuesCompareAsNumbers(t *testing.T) {
 		{"+Inf", "+Inf", false}, {"+Inf", "-Inf", true}, {"NaN", "1", true}, {"+Inf", "1", true}, {"100", "100.0000002", true},
 	}
 	for _, c := range cases {
-		if d := CompareWith([]string{facetValues}, sample(c.a), sample(c.b), Options{}); (len(d) > 0) != c.differ {
+		d := CompareWith([]string{facetValues}, sample(c.a), sample(c.b), Options{})
+		if (len(beyondLastDigits(d)) > 0) != c.differ {
 			t.Errorf("%s vs %s: %+v", c.a, c.b, d)
+		}
+		// The last digits are no difference of the values, and no match either.
+		if c.a != c.b && len(d) == 0 {
+			t.Errorf("%s vs %s: reported as equal", c.a, c.b)
 		}
 	}
 	d := CompareWith([]string{facetValues}, sample("100"), sample("101"), Options{})
