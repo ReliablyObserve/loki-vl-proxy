@@ -1,9 +1,18 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -78,4 +87,164 @@ func TestLogOrderMetricExtremaAggregation(t *testing.T) {
 			t.Fatalf("must check across projected labels: %s", q)
 		}
 	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricSharedExtrema(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 129, EmitStructuredMetadata: true})
+	p.backendHeavyQueryMinRange = time.Minute
+	synctest.Test(t, func(t *testing.T) {
+		var counts, reads atomic.Int32
+		var first atomic.Int32
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			text := r.FormValue("query")
+			body := `{"rows":"130","newest":"2026-12-24T08:10:00Z"}`
+			if strings.Contains(text, "count() as rows") {
+				counts.Add(1)
+			} else {
+				reads.Add(1)
+				at := time.Unix(1798090259, 0).UTC().Format(time.RFC3339Nano)
+				row := metricExtremaRow{Time: at, Stream: `{app="api"}`, ID: "id", N: "130", Positions: "130", Invalid: "0", Lo: fmt.Sprintf(`{"_lvp_v":"%d"}`, first.Load()), Hi: `{"_lvp_v":"9"}`}
+				if strings.Contains(text, "p_tag") {
+					row.G = "x"
+					row.Dup = "1"
+					row.Positions = ""
+				}
+				b, _ := json.Marshal(row)
+				body = string(b)
+			}
+			time.Sleep(time.Second)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})
+		run := func(value int32, split string, wantCounts, wantReads int32) {
+			first.Store(value)
+			counts.Store(0)
+			reads.Store(0)
+			done := make(chan string, 2)
+			for _, fn := range []string{"first", "last"} {
+				go func() {
+					r := tiedMetricRequest(fn)
+					query := r.FormValue("query")
+					if split == "tenant" {
+						r.Header.Set("X-Scope-OrgID", fn)
+						r = withOrgID(r)
+					}
+					if split == "tag" || split == "groups" && fn == "last" {
+						query = strings.Replace(query, "by (app)", "by (tag)", 1)
+					}
+					w := httptest.NewRecorder()
+					want := value
+					if fn == "last" {
+						want = 9
+					}
+					if !p.serveOrderMetric(w, r, query, true) || w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`[1798090260,"%d"]`, want)) {
+						done <- fn + " " + w.Body.String()
+						return
+					}
+					done <- ""
+				}()
+			}
+			a, b := <-done, <-done
+			if a != "" || b != "" || counts.Load() != wantCounts || reads.Load() != wantReads {
+				t.Fatalf("%s replies %q %q counts %d reads %d", split, a, b, counts.Load(), reads.Load())
+			}
+		}
+		run(1, "app", 1, 1)
+		run(4, "app", 1, 1)
+		run(2, "tag", 1, 1)
+		run(3, "groups", 1, 2)
+		run(5, "tenant", 2, 2)
+	})
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricExtremaReplacement(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 129, EmitStructuredMetadata: true})
+	p.backendHeavyQueryMinRange = time.Minute
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		var reads atomic.Int32
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			body := `{"rows":"130"}`
+			if !strings.Contains(r.FormValue("query"), "count() as rows") {
+				n := reads.Add(1)
+				if n == 1 {
+					<-gate
+				}
+				row := metricExtremaRow{Time: time.Unix(1798090259, 0).UTC().Format(time.RFC3339Nano), Stream: `{app="api"}`, ID: "id", N: "130", Positions: "130", Invalid: "0", Lo: fmt.Sprintf(`{"_lvp_v":"%d"}`, n), Hi: `{"_lvp_v":"9"}`}
+				b, _ := json.Marshal(row)
+				body = string(b)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})
+		run := func() <-chan string {
+			done := make(chan string, 1)
+			go func() {
+				r := tiedMetricRequest("first")
+				w := httptest.NewRecorder()
+				p.serveOrderMetric(w, r, r.FormValue("query"), true)
+				done <- w.Body.String()
+			}()
+			synctest.Wait()
+			return done
+		}
+		old := run()
+		fresh := run()
+		close(gate)
+		a, b := <-old, <-fresh
+		if reads.Load() != 2 || !strings.Contains(a, `[1798090260,"1"]`) || !strings.Contains(b, `[1798090260,"2"]`) {
+			t.Fatalf("reused an earlier admission: %d reads, %q %q", reads.Load(), a, b)
+		}
+	})
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricExtremaWaiters(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 129, EmitStructuredMetadata: true})
+	p.execLimits.BufferedBackendBodyBytes = 64
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		var calls atomic.Int32
+		input := strings.NewReader(strings.Repeat("x", 1024))
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls.Add(1)
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(input), Header: make(http.Header)}, nil
+		})
+		batch := newExtremaBatch(130)
+		run := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				r := tiedMetricRequest("first").WithContext(ctx)
+				m, ok := p.eligibleOrderMetric(r, r.FormValue("query"), true)
+				if !ok {
+					done <- errors.New("not eligible")
+					return
+				}
+				_, err := m.reduceExtrema(p, r, url.Values{"query": {`{app="api"}`}}, p.orderObservation(m.selector, 65), batch)
+				done <- err
+			}()
+			synctest.Wait()
+			return done
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		leader := run(ctx)
+		waiter := run(t.Context())
+		cancel()
+		if err := <-leader; !errors.Is(err, context.Canceled) {
+			t.Fatalf("leader %v", err)
+		}
+		close(gate)
+		if err := <-waiter; !errors.Is(err, errBodyTooLarge) {
+			t.Fatalf("waiter %v", err)
+		}
+		if calls.Load() != 1 || input.Len() != 1024-65 {
+			t.Fatalf("calls=%d bytes=%d", calls.Load(), 1024-input.Len())
+		}
+	})
 }

@@ -880,8 +880,11 @@ grouped `first_over_time` and `last_over_time` can verify larger ties in
 counted windows. For a stream label, VictoriaLogs checks the exact distinct
 position count while selecting the first and last samples. For a parsed
 label it groups by writer position first, so a duplicate split between
-output labels still invalidates the result. This
-costs an additional aggregation when the raw page cannot prove the result.
+output labels still invalidates the result. This costs an additional
+aggregation when the raw page cannot prove the result. Concurrent first
+and last requests sharing the same admission count and grouping can use
+one in-flight aggregation. A later count starts a new read, even when
+the number of entries has stayed the same.
 The reduction accepts one stream, compact flat JSON with literal keys,
 unsigned decimal positions and values of up to 19 digits, at most 4096
 input rows and 64 output groups. It requires space for a sentinel under

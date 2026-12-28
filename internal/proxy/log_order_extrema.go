@@ -4,13 +4,20 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 )
 
 // This is an aggregate, not a larger history page. Bound the number of
@@ -174,26 +181,54 @@ func (m orderMetric) decodeExtrema(body []byte, expected, limit, keyBytes int) *
 	return out
 }
 
-func (m orderMetric) reduceExtrema(p *Proxy, r *http.Request, params url.Values, o *logOrderObservation, rows int) (*verifiedMetricSamples, error) {
+// A batch belongs to one shared admission result. A new count starts a
+// new batch even if a previous read is still in flight with the same count.
+// Direct writes to VL can replace a winner without changing that count.
+var extremaBatchID atomic.Uint64
+
+func newExtremaBatch(rows int) *orderMetricGroup {
+	return &orderMetricGroup{overflowRows: rows, overflowBatch: extremaBatchID.Add(1)}
+}
+
+// Keep the caller's byte cap and one overflow byte when the pooled
+// coalescer reader has a different default limit.
+type extremaBody struct {
+	io.Reader
+	io.Closer
+	bound int64
+}
+
+func (b *extremaBody) BodyLimit() int64 { return b.bound }
+
+func (m orderMetric) reduceExtrema(p *Proxy, r *http.Request, params url.Values, o *logOrderObservation, batch *orderMetricGroup) (*verifiedMetricSamples, error) {
+	rows := batch.overflowRows
 	query := m.extremaQuery(params.Get("query"), o.index.evidence.field, rows, o.rowsAllowed)
 	if query == "" {
 		return nil, nil
 	}
-	if !p.breaker.Allow() {
+	// The admission key already scopes tenant, limits, time, selector, epoch
+	// and unwrap field. Grouping changes the proof, first vs last does not.
+	key := fmt.Sprintf("order-extrema:v1:%d:%s", batch.overflowBatch, m.group)
+	bound := int64(p.limits().BufferedBackendBodyBytes)
+	status, _, body, err := p.coalescer.DoWithGuardCtx(r.Context(), key, p.breaker.Allow, func(ctx context.Context) (*http.Response, error) {
+		q := url.Values{"query": {query}, "start": {params.Get("start")}, "end": {params.Get("end")}, "limit": {strconv.Itoa(o.rowsAllowed + 1)}}
+		resp, err := p.vlPostInner(ctx, "/select/logsql/query", q)
+		if err == nil && bound > 0 {
+			resp.Body = &extremaBody{Reader: io.LimitReader(resp.Body, bound+1), Closer: resp.Body, bound: bound + 1}
+		}
+		return resp, err
+	})
+	if errors.Is(err, mw.ErrGuardRejected) {
 		return nil, errBreakerOpen
 	}
-	q := url.Values{"query": {query}, "start": {params.Get("start")}, "end": {params.Get("end")}, "limit": {strconv.Itoa(o.rowsAllowed + 1)}}
-	resp, err := p.vlPostInner(r.Context(), "/select/logsql/query", q)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	body, err := readBodyLimited(resp.Body, int64(p.limits().BufferedBackendBodyBytes))
-	if err != nil {
+	if _, err := limitedMemoryBody(body, bound); err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
+	if status != http.StatusOK {
+		return nil, p.redactedBackendStatusError("backend returned", status, body)
 	}
 	return m.decodeExtrema(body, rows, o.rowsAllowed, o.keyBytes), nil
 }

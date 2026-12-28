@@ -365,7 +365,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 		if !m.canReduceExtrema(o, g.overflowRows, budget, tenantLimit) {
 			return nil, nil
 		}
-		return m.reduceExtrema(p, r, params, o, g.overflowRows)
+		return m.reduceExtrema(p, r, params, o, g)
 	}
 	if len(g.groups) > 0 {
 		if m.step > 0 {
@@ -393,14 +393,15 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 }
 
 type orderMetricGroup struct {
-	overflowRows int
-	groups       []*orderMetricGroup
-	absent       bool
-	stamp        int64
-	labels       map[string]string
-	rows         []any
-	pos          []byte
-	numbers      []uint64
+	overflowRows  int
+	overflowBatch uint64
+	groups        []*orderMetricGroup
+	absent        bool
+	stamp         int64
+	labels        map[string]string
+	rows          []any
+	pos           []byte
+	numbers       []uint64
 }
 
 func (g *orderMetricGroup) SharedValue() any         { return g }
@@ -472,7 +473,7 @@ func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservatio
 	// complete partitions cannot fit, decline verification before fetching
 	// any rows. The caller may still verify a bounded aggregate.
 	if edge != nil && edge.rows > 2*o.rowsAllowed {
-		return &orderMetricGroup{overflowRows: edge.rows}, nil
+		return newExtremaBatch(edge.rows), nil
 	}
 	if edge == nil || edge.rows <= o.rowsAllowed || !edge.newest.After(m.from.Add(-m.window+1)) || edge.newest.After(m.to) {
 		if counted && !p.breaker.Allow() {
@@ -523,7 +524,7 @@ func (m orderMetric) readCombinedWindow(p *Proxy, r *http.Request, o logOrderObs
 	q.Set("limit", strconv.Itoa(o.limit))
 	g, err := m.readGroup(p, r, &o, q, remaining, false)
 	if err == nil && o.partition.newest > o.rowsAllowed {
-		return &orderMetricGroup{overflowRows: edge.rows}, nil
+		return newExtremaBatch(edge.rows), nil
 	}
 	if err != nil || g == nil || len(g.groups) < 2 || o.count != edge.rows {
 		return nil, err
