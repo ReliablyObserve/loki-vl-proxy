@@ -787,6 +787,33 @@
     "reviews": []
   },
   {
+    "mechanism": "bounded-extrema-recount",
+    "package": "internal/proxy",
+    "helper": "recountExtrema",
+    "uses": [
+      {
+        "family": "first and last by stream or parsed label on historical windows",
+        "callers": ["log_order_metric.go#readPair"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricBoundedRecount"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "raw pages and small split windows",
+        "status": "excluded",
+        "reason": "The aggregate omits raw identities and cannot prove that the two bounded raw partitions still fit.",
+        "case": "semantics/verified-first-last"
+      },
+      {
+        "family": "sender archives",
+        "status": "excluded",
+        "reason": "An aggregate count cannot verify message membership against an archive.",
+        "case": "semantics/verified-first-last"
+      }
+    ]
+  },
+  {
     "mechanism": "verified-json-extrema-fields",
     "package": "internal/proxy",
     "helper": "extremaFields",

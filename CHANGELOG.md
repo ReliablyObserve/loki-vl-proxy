@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Recheck large first and last groups in one bounded VictoriaLogs request during a burst of overlapping queries.
 - Validate compact JSON and extract the fields for first and last samples in one pass on large groups with writer positions.
 - Reuse a complete tied page without writer positions when each projected JSON series has a single numeric value.
 

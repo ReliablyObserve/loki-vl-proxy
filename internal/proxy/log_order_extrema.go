@@ -104,10 +104,10 @@ func extremaFields(names []string) string {
 }
 
 type metricExtremaRow struct {
-	Time                                  string `json:"_time"`
-	Stream                                string `json:"_stream"`
-	ID                                    string `json:"_stream_id"`
-	G, N, Dup, Positions, Invalid, Lo, Hi string
+	Time                                        string `json:"_time"`
+	Stream                                      string `json:"_stream"`
+	ID                                          string `json:"_stream_id"`
+	G, N, Dup, Positions, Invalid, Lo, Hi, Seen string
 }
 
 func (row metricExtremaRow) value(fn string, n int) (uint64, bool) {
@@ -150,10 +150,10 @@ func (m orderMetric) validExtremaStream(stream string) bool {
 }
 
 func (m orderMetric) decodeExtrema(body []byte, expected, limit, keyBytes int) *verifiedMetricSamples {
-	return m.decodeExtremaWindow(body, expected, limit, keyBytes, nil)
+	return m.decodeExtremaWindow(body, expected, limit, keyBytes, nil, "")
 }
 
-func (m orderMetric) decodeExtremaWindow(body []byte, expected, limit, keyBytes int, retry *metricWindowEdge) *verifiedMetricSamples {
+func (m orderMetric) decodeExtremaWindow(body []byte, expected, limit, keyBytes int, retry *metricWindowEdge, seen string) *verifiedMetricSamples {
 	newestRows := 0
 	out := &verifiedMetricSamples{series: make(map[string]manualSeriesSamples)}
 	scanner := bufio.NewScanner(bytes.NewReader(body))
@@ -163,6 +163,9 @@ func (m orderMetric) decodeExtremaWindow(body []byte, expected, limit, keyBytes 
 		groups++
 		var row metricExtremaRow
 		if groups > limit || json.Unmarshal(scanner.Bytes(), &row) != nil || row.ID == "" || row.Invalid != "0" || !m.validPositions(row) {
+			return nil
+		}
+		if seen != "" && row.Seen != seen {
 			return nil
 		}
 		if stream == "" {
@@ -258,6 +261,28 @@ type extremaBody struct {
 
 func (b *extremaBody) BodyLimit() int64 { return b.bound }
 
+// A hint can bound the work of a new request. Only the fresh aggregate
+// can prove the result. Drop a missed hint before regular admission so
+// small windows and refusals do not keep paying for failed speculation.
+func (m orderMetric) recountExtrema(p *Proxy, r *http.Request, params url.Values, o *logOrderObservation, hintKey, readKey string, budget, tenantLimit int) (*verifiedMetricSamples, error) {
+	b, ok := p.cache.Peek(hintKey)
+	if !ok {
+		return nil, nil
+	}
+	rows, err := strconv.Atoi(string(b))
+	if err != nil || rows <= 2*o.rowsAllowed || !m.canReduceExtrema(o, rows, budget, tenantLimit) {
+		return nil, nil
+	}
+	batch := &orderMetricGroup{overflowRows: rows, readKey: readKey}
+	result, err := m.reduceExtrema(p, r, params, o, batch)
+	if result == nil && err == nil {
+		p.cache.Invalidate(hintKey)
+	}
+	return result, err
+}
+
+const extremaTotal = " | total_stats sum(n) as seen"
+
 func (m orderMetric) reduceExtrema(p *Proxy, r *http.Request, params url.Values, o *logOrderObservation, batch *orderMetricGroup) (*verifiedMetricSamples, error) {
 	rows := batch.overflowRows
 	query := m.extremaQuery(params.Get("query"), o.index.evidence.field, rows, o.rowsAllowed)
@@ -267,6 +292,15 @@ func (m orderMetric) reduceExtrema(p *Proxy, r *http.Request, params url.Values,
 	// The admission key already scopes tenant, limits, time, selector, epoch
 	// and unwrap field. Grouping changes the proof, first vs last does not.
 	key := fmt.Sprintf("order-extrema:v1:%d:%s", batch.overflowBatch, m.group)
+	seen := ""
+	if batch.readKey != "" {
+		// The input limit includes one extra row. Sum all group sizes at
+		// VL, then require both the VL total and the independently decoded
+		// total to equal the proposed size. The output also has a sentinel.
+		seen = strconv.Itoa(rows)
+		query += extremaTotal
+		key = fmt.Sprintf("order-extrema-recount:v1:%s:%s:%s", batch.readKey, m.group, seen)
+	}
 	bound := int64(p.limits().BufferedBackendBodyBytes)
 	status, _, body, err := p.coalescer.DoWithGuardCtx(r.Context(), key, p.breaker.Allow, func(ctx context.Context) (*http.Response, error) {
 		q := url.Values{"query": {query}, "start": {params.Get("start")}, "end": {params.Get("end")}, "limit": {strconv.Itoa(o.rowsAllowed + 1)}}
@@ -288,10 +322,10 @@ func (m orderMetric) reduceExtrema(p *Proxy, r *http.Request, params url.Values,
 	if status != http.StatusOK {
 		return nil, p.redactedBackendStatusError("backend returned", status, body)
 	}
-	if batch.retryWindow == nil {
+	if batch.retryWindow == nil && seen == "" {
 		return m.decodeExtrema(body, rows, o.rowsAllowed, o.keyBytes), nil
 	}
-	return m.decodeExtremaWindow(body, rows, o.rowsAllowed, o.keyBytes, batch.retryWindow), nil
+	return m.decodeExtremaWindow(body, rows, o.rowsAllowed, o.keyBytes, batch.retryWindow, seen), nil
 }
 
 // A previous overflow only chooses which read to try first. A count and

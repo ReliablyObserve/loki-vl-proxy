@@ -11,6 +11,11 @@ why: |
   and compares log_order_metric_lane_http.json with lowering on and off.
   Four insertion orders agree when each lane has one numeric value.
   TestLogOrderMetricLaneConflict rejects a conflict in just one lane.
+  TestLogOrderMetricBoundedRecount checks one fresh read for a second
+  large grouped request. Missing or changed totals, mismatched sums,
+  expiry, bypass and epoch changes require normal admission. Compare the
+  full HTTP 400 body with a cold refusal after a late burst. The live
+  replay rejects missing groups and both sides of the size threshold.
   TestLogOrderMetricOverflowHint requires a fresh count and fresh extrema
   across same-size replacements. A changed partition must still take the
   original bounded read. It checks tenant, epoch, cache bypass and expiry.

@@ -5,14 +5,15 @@ since: v1.40.0
 generated:
   used_by_proxy: true
   used_in:
-    - internal/logsql/ast.go
+    - internal/proxy/log_order_extrema.go
 
 what_it_does: |
-  TODO: what the construct computes in VictoriaLogs.
-serves_logql: []   # LogQL construct ids this can serve natively
+  Attaches an aggregate over the input to each output row.
+serves_logql: [range_function-first-over-time, range_function-last-over-time]
 proxy_usage: |
-  TODO: native use, the transformation used instead, or why it is
-  not applicable to Loki semantics.
+  Return the sum of all bounded group sizes with every group. Require
+  that total and the independently decoded sum to match the proposed size.
 fallback: |
-  TODO: what the proxy does on a backend older than `since`.
-cases: []
+  All supported releases have this pipe. An incomplete proof returns
+  to the ordinary admission count and verification reads.
+cases: [semantics/verified-first-last]

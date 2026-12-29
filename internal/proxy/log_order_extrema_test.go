@@ -332,3 +332,80 @@ func TestLogOrderMetricOverflowHint(t *testing.T) {
 		t.Fatalf("counts=%d aggregates=%d", counts.Load(), aggregates.Load())
 	}
 }
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricBoundedRecount(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 129, EmitStructuredMetadata: true, CompatCache: cache.New(time.Minute, 128)})
+	p.backendHeavyQueryMinRange = time.Minute
+	const stamp = "2026-12-24T05:30:00.000000001Z"
+	p.rangeMetricRowLimit = 135
+	var calls int
+	var seen, n string
+	p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		text := r.FormValue("query")
+		var b strings.Builder
+		switch {
+		case strings.Contains(text, "count() as rows"):
+			fmt.Fprintf(&b, `{"rows":"%s","newest":"%s"}`, n, stamp)
+		case strings.Contains(text, "row_min("):
+			v := calls
+			total := ""
+			if strings.Contains(text, "total_stats") {
+				if !strings.Contains(text, " | limit 131 |") {
+					return nil, fmt.Errorf("unbounded query %s", text)
+				}
+				total = seen
+				if total != "130" {
+					v = 999
+				}
+			}
+			fmt.Fprintf(&b, `{"_time":"%s","_stream":"{app=\"api\"}","_stream_id":"id","n":"%s","positions":"%s","invalid":"0","lo":"{\"_lvp_v\":\"%d\"}","hi":"{\"_lvp_v\":\"9\"}","seen":"%s"}`, stamp, n, n, v, total)
+		default:
+			return nil, fmt.Errorf("unexpected raw read %s", text)
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(b.String()))}, nil
+	})
+	check := func(total, rows, control string, want int) {
+		t.Helper()
+		n, seen, calls = rows, total, 0
+		r := tiedMetricRequest("first")
+		r.Header.Set("Cache-Control", control)
+		w := httptest.NewRecorder()
+		if !p.serveOrderMetric(w, r, r.FormValue("query"), true) || w.Code != 200 || calls != want || !strings.Contains(w.Body.String(), fmt.Sprintf(`[1798090260,"%d"]`, want)) {
+			t.Fatalf("rows %s reported %s calls %d want %d response %s", rows, total, calls, want, w.Body)
+		}
+	}
+	check("", "130", "", 2)
+	check("130", "130", "", 1)
+	check("", "130", "no-cache", 2)
+	check("", "130", "", 3)
+	check("131", "130", "", 3)
+	// Even if VL reports the previous total, the decoded sum must
+	// independently agree. Including the sentinel forces normal admission.
+	check("130", "131", "", 3)
+	p.answerEpochs.bump("")
+	check("", "130", "", 2)
+	check("131", "131", "", 3)
+	p.answerEpochs.bump("")
+	check("", "130", "", 2)
+	restore := cache.AdvanceClockForTesting(2 * time.Second)
+	defer restore()
+	check("", "130", "", 2)
+	// A late burst exceeds admission. The bounded aggregate cannot
+	// supply the exact refusal count, so compare with a cold read.
+	n, seen = "160", "131"
+	var body string
+	for _, want := range []int{2, 1, 1} {
+		calls = 0
+		r := tiedMetricRequest("first")
+		w := httptest.NewRecorder()
+		if !p.serveOrderMetric(w, r, r.FormValue("query"), true) || w.Code != 400 || calls != want || w.Body.Len() == 0 || body != "" && body != w.Body.String() {
+			t.Fatalf("refusal %d calls %d want %d: %s vs %s", w.Code, calls, want, w.Body, body)
+		}
+		if body != "" {
+			p.answerEpochs.bump("")
+		}
+		body = w.Body.String()
+	}
+}

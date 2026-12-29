@@ -890,6 +890,18 @@ aggregation when the raw page cannot prove the result. Concurrent first
 and last requests sharing the same admission count and grouping can use
 one in-flight aggregation. A later count starts a new read, even when
 the number of entries has stayed the same.
+
+After verifying more than 128 rows, the proxy can remember the input size
+locally for at most one second. A later historical GET with the same scope,
+window length and grouping can use that size to bound a fresh aggregation.
+VictoriaLogs returns the total with the groups. The proxy checks every
+group and independently sums its counts. An extra input row or output group
+detects overflow. A changed size or incomplete proof discards the hint and
+restarts normal admission, which can add one backend request. A changed
+value at the same size is read anew. This hint never stores samples or
+writer order and is not shared with disk or peers. Cache bypass, recent
+windows and archive reads keep their regular checks.
+
 VictoriaLogs validates the entire flat object while extracting just the
 position, value and optional grouping label. This avoids unpacking unrelated
 fields. A missing or malformed field, duplicate required key or invalid

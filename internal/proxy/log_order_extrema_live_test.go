@@ -69,6 +69,7 @@ func TestLogOrderMetricExtremaLive(t *testing.T) {
 	waitExtremaStream(t, backend, "over64", end, "94")
 	waitExtremaStream(t, backend, "shift65", 1798488000, "96")
 	checkExtremaGuards(t, backend, end)
+	checkExtremaRecount(t, backend, end)
 	raw, err := os.ReadFile("testdata/log_order_extrema_http.json")
 	if err != nil {
 		t.Fatal(err)
@@ -320,6 +321,38 @@ func checkEncodingWinners(t *testing.T, m orderMetric, data []byte, size int) {
 		for _, s := range got.series {
 			if len(s.Samples) != 1 || s.Samples[0].value != want || m.group == "tag" && s.Metric[m.group] != "123" {
 				t.Fatalf("mixed encodings %s by %s: %+v", fn, m.group, s)
+			}
+		}
+	}
+}
+
+// A shifted window can reuse only a size hint. The actual input and
+// output counts still have to agree even if the body loses a whole row.
+func checkExtremaRecount(t *testing.T, backend string, end int64) {
+	t.Helper()
+	now := time.Unix(end+5, 0)
+	for _, group := range []string{"app", "tag"} {
+		m := orderMetric{from: now, to: now, window: time.Hour, source: "app", value: "over1024", group: group, field: "ms", fn: "first"}
+		for _, size := range []int{1053, 1054, 1055} {
+			query := m.extremaQuery(`{app="over1024"}`, "seq", size, 64) + extremaTotal
+			resp, err := http.PostForm(backend+"/select/logsql/query", url.Values{"query": {query}, "start": {"1798412100"}, "end": {"1798412700"}, "limit": {"65"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != 200 || len(b) == 0 {
+				t.Fatalf("recount %s %d: %v %s", group, size, err, b)
+			}
+			got := m.decodeExtremaWindow(b, size, 64, 256, nil, fmt.Sprint(size))
+			if (got != nil) != (size == 1054) {
+				t.Fatalf("recount %s %d: %s", group, size, b)
+			}
+			if size == 1054 {
+				_, tail, ok := bytes.Cut(b, []byte("\n"))
+				if !ok || len(tail) == 0 || m.decodeExtremaWindow(tail, size, 64, 256, nil, fmt.Sprint(size)) != nil {
+					t.Fatal("truncated recount", group)
+				}
 			}
 		}
 	}

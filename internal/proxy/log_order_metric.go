@@ -299,6 +299,37 @@ func (m orderMetric) supportsTimestampGroups(o *logOrderObservation) bool {
 	return m.group != "" && !o.filtered
 }
 
+type metricReadHints struct {
+	absent, recount string
+	ttl             time.Duration
+}
+
+// Both hints live only in local memory for a historical burst. A missing
+// position applies to one exact window. A successful size may guide a
+// shifted read, but the result must be proved again from current data.
+func (m orderMetric) readHints(p *Proxy, r *http.Request, o *logOrderObservation, key string, span time.Duration, count bool, budget, tenantLimit int) metricReadHints {
+	var h metricReadHints
+	if p.cache == nil {
+		return h
+	}
+	endpoint := "query_range"
+	if m.step == 0 {
+		endpoint = "query"
+	}
+	if requestEndsWithin(r, endpoint, max(time.Second, p.queryRangeFreshness, p.recentTailRefreshWindow)) {
+		return h
+	}
+	h.ttl = p.orderResultTTL(endpoint)
+	if h.ttl <= 0 {
+		return h
+	}
+	h.absent = fmt.Sprintf("order-absent:v1:%x", orderDigest([]any{key, p.queryRangeCacheKey(r, m.selector), int64(h.ttl)}))
+	if count && m.allowExtrema && !o.filtered && o.canSplitMetricWindow(budget, tenantLimit) {
+		h.recount = fmt.Sprintf("order-recount:v1:%x:%d:%s", o.metricScope, span, m.group)
+	}
+	return h
+}
+
 func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation, budget int) (*verifiedMetricSamples, error) {
 	ctx := r.Context()
 	q, err := p.translateQueryWithContext(ctx, m.selector)
@@ -318,28 +349,20 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	count := p.needsRawMetricCount(q, span)
 	reuse := m.discover && r.Method == http.MethodGet && r.Header.Get("Cache-Control") == "" && r.Header.Get("Pragma") == ""
 	scope := orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, m.allowExtrema, reuse, o.allowTimes, m.step > 0, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes})
+	key := fmt.Sprintf("order-read:v4:%x", orderDigest([]any{scope, params.Encode()}))
+	var hints metricReadHints
 	if reuse {
 		o.metricScope = scope
+		hints = m.readHints(p, r, o, key, span, count, budget, tenantLimit)
 	}
-	key := fmt.Sprintf("order-read:v4:%x", orderDigest([]any{scope, params.Encode()}))
-	// A complete historical selector with no position field cannot prove
-	// either end of a tie. Share this observation across projections only
-	// for one burst, never as writer order or as an answer.
-	var absenceKey string
-	var ttl time.Duration
-	if reuse && p.cache != nil {
-		endpoint := "query_range"
-		if m.step == 0 {
-			endpoint = "query"
+	if hints.absent != "" {
+		if _, ok := p.cache.Peek(hints.absent); ok {
+			return nil, p.precheckRawMetricRows(ctx, q, params, span, budget)
 		}
-		if !requestEndsWithin(r, endpoint, max(time.Second, p.queryRangeFreshness, p.recentTailRefreshWindow)) {
-			ttl = p.orderResultTTL(endpoint)
-			if ttl > 0 {
-				absenceKey = fmt.Sprintf("order-absent:v1:%x", orderDigest([]any{key, p.queryRangeCacheKey(r, m.selector), int64(ttl)}))
-				if _, ok := p.cache.Peek(absenceKey); ok {
-					return nil, p.precheckRawMetricRows(ctx, q, params, span, budget)
-				}
-			}
+	}
+	if hints.recount != "" {
+		if result, e := m.recountExtrema(p, r, params, o, hints.recount, key, budget, tenantLimit); e != nil || result != nil {
+			return result, e
 		}
 	}
 	// Both calls use the raw selector endpoint. Request-specific parser
@@ -373,13 +396,17 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 		return nil, nil
 	}
 	if g.overflowRows > 0 {
-		return m.tryExtrema(p, r, params, o, g, budget, tenantLimit)
+		result, e := m.tryExtrema(p, r, params, o, g, budget, tenantLimit)
+		if result != nil && e == nil && hints.recount != "" && g.overflowRows > 2*o.rowsAllowed && ctx.Err() == nil {
+			p.setLocalReadCacheWithTTL(hints.recount, []byte(strconv.Itoa(g.overflowRows)), hints.ttl)
+		}
+		return result, e
 	}
 	if len(g.groups) > 0 {
 		return m.projectWindow(g.groups, o.keyBytes), nil
 	}
 	if g.absent {
-		return m.projectAbsent(ctx, p, g, o.keyBytes, absenceKey, ttl), nil
+		return m.projectAbsent(ctx, p, g, o.keyBytes, hints.absent, hints.ttl), nil
 	}
 	if m.discover && len(g.rows) == 0 {
 		return &verifiedMetricSamples{series: map[string]manualSeriesSamples{}}, nil
@@ -418,6 +445,7 @@ func (m orderMetric) projectAbsent(ctx context.Context, p *Proxy, g *orderMetric
 type orderMetricGroup struct {
 	overflowRows  int
 	overflowBatch uint64
+	readKey       string
 	overflowHint  string
 	retryWindow   *metricWindowEdge
 	groups        []*orderMetricGroup
