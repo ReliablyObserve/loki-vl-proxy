@@ -210,10 +210,10 @@ func less(a, b any) bool {
 }
 
 // round is round(x, digits) of a float: the nearest decimal with that many digits, ties to even on the exact
-// binary value, as Python does. An int stays the int.
+// binary value, as Python does. An int stays the int, written back as the integer literal it was read as.
 func round(n num, digits int) any {
 	if n.isInt {
-		return int(n.i)
+		return json.Number(strconv.FormatInt(n.i, 10))
 	}
 	if math.IsNaN(n.f) || math.IsInf(n.f, 0) {
 		return n.f

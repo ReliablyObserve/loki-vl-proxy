@@ -54,7 +54,7 @@ func TestPythonSemantics(t *testing.T) {
 		}
 	}
 	if round(num{f: 2.675}, 2) != 2.67 || !math.Signbit(round(num{f: -0.0001}, 3).(float64)) || !math.IsNaN(round(num{f: math.NaN()}, 2).(float64)) ||
-		round(num{i: 7, isInt: true}, 3) != 7 {
+		round(num{i: 7, isInt: true}, 3) != json.Number("7") {
 		t.Error("round")
 	}
 	if f, err := pyFloat("1e400"); err != nil || !math.IsInf(f, 1) {
