@@ -3888,7 +3888,7 @@ func (p *Proxy) queryRangeCacheKeyNamed(r *http.Request, logqlQuery string, name
 	var key strings.Builder
 	key.Grow(len(logqlQuery) + 256)
 	key.WriteString("query_range:v3:" + logLineCacheKeyVersion + ":")
-	key.WriteString(responseKeyFencesForMode(r, logqlQuery, responseKeyInnerQueryRange, p.queryPlanLowering))
+	key.WriteString(p.queryResponseFences(r, logqlQuery, responseKeyInnerQueryRange))
 	writePart := func(value string) {
 		var digits [20]byte
 		key.Write(strconv.AppendInt(digits[:0], int64(len(value)), 10))

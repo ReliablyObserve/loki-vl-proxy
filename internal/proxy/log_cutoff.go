@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cespare/xxhash/v2"
@@ -26,6 +27,35 @@ func logCutoffFence(query string, site responseKeySite) string {
 		return logCutoffVersion
 	}
 	return ""
+}
+
+// Alignment can split even a sub-interval request in two. A window-local
+// limit can discard a winning stream before the buffered reader ranks ties.
+// Only join a pair that fits inside a single read interval. Keep the existing
+// path for routed backends, streaming responses and requests needing refills.
+func (p *Proxy) joinLogCutoff(r *http.Request, start, end int64) bool {
+	split := int64(p.queryRangeSplitInterval)
+	if !p.queryRangeWindowing || !p.queryRangeAlignWindows || p.streamResponse ||
+		p.coldRouter != nil || split <= 0 || end <= start || uint64(end)-uint64(start) >= uint64(split) ||
+		end-start < split-floorModNs(start, split) || !p.lokiCompatibleProfile() {
+		return false
+	}
+	exposure := p.lineFieldExposure(r.FormValue("query"))
+	return !exposure.filtersLineFields()
+}
+
+// Older peers may have cached the two partial windows as a complete answer.
+// Only the two whole-response keys need a new generation. Joined reads
+// neither consume nor populate the window fragment cache.
+func (p *Proxy) queryResponseFences(r *http.Request, query string, site responseKeySite) string {
+	fences := responseKeyFencesForMode(r, query, site, p.queryPlanLowering)
+	if r != nil && p.queryRangeWindowing && strings.Contains(fences, logCutoffVersion) {
+		start, end, ok := parseLokiTimeRangeToUnixNano(r.FormValue("start"), r.FormValue("end"))
+		if ok && p.joinLogCutoff(r, start, end) {
+			return fences + "@partial-log-cutoff-v1:"
+		}
+	}
+	return fences
 }
 
 // A limited log read can stop halfway through a timestamp. Probe a few

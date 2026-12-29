@@ -15,6 +15,9 @@ why: |
   TestQuerySemanticsMatrixLogCutoff runs these two controls against 36 streams
   sharing one timestamp in an isolated tenant on the translated profile. It
   checks the ordered result arrays at limits 1, 2, 3, 10, 35, 36 and 37.
+  Both a direct read and a ten-minute range across a fifteen-minute split
+  compare with the same live Loki tenant. TestLogCutoffStreamOrder
+  checks both lowering modes with and without an hour boundary.
   TestLogCutoffPipelineHTTP replays VictoriaLogs 1.56 replies for four
   simultaneous streams against ordered results from two Loki 3.7.10 servers.
   Both lowering modes repeat limits 1, 2, 3 and 10 in either direction.
@@ -22,6 +25,7 @@ why: |
   entry. An invalid stage compares the HTTP status and full error body.
   TestLogCutoffOldCacheEntry seeds the earlier response key and checks that
   a cold read and repeat bypass it without invalidating metric answers.
+  TestLogCutoffAlignedKeys checks both response keys for a short aligned split.
   TestLogCutoffRestoredKeys restores a previous response key from a peer
   with disk cache and verifies that the new lookup misses.
   This does not establish order within one stream at a single timestamp.

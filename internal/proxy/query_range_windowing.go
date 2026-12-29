@@ -199,7 +199,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 	}
 
 	startNs, endNs, ok := parseLokiTimeRangeToUnixNano(r.FormValue("start"), r.FormValue("end"))
-	if !ok {
+	if !ok || p.joinLogCutoff(r, startNs, endNs) {
 		return false
 	}
 	windows := halfOpenQueryRangeWindows(splitQueryRangeWindowsWithOptions(

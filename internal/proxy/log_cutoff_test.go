@@ -64,6 +64,15 @@ func TestLogCutoffStreamOrder(t *testing.T) {
 			http.Error(w, "unexpected path", 500)
 			return
 		}
+		lo, lok := parseLokiTimeToUnixNano(r.FormValue("start"))
+		hi, hok := parseLokiTimeToUnixNano(r.FormValue("end"))
+		if !lok || !hok {
+			t.Errorf("unexpected bounds %s %s", r.FormValue("start"), r.FormValue("end"))
+			return
+		}
+		if lo > stamp.UnixNano() || hi <= stamp.UnixNano() {
+			return
+		}
 		limit, _ := strconv.Atoi(r.FormValue("limit"))
 		for _, stream := range set.Streams[:min(limit, len(set.Streams))] {
 			raw := fmt.Sprintf(`{app="api-gateway",pod="%s",service_name="api-gateway"}`, stream.Labels["pod"])
@@ -72,13 +81,22 @@ func TestLogCutoffStreamOrder(t *testing.T) {
 	}))
 	defer backend.Close()
 	for _, tc := range []struct {
-		off      bool
-		defaults map[string]any
-	}{{false, nil}, {true, nil}, {false, map[string]any{limitMaxEntriesLimitPerQuery: float64(0)}}, {true, map[string]any{limitMaxEntriesLimitPerQuery: float64(0)}}} {
+		off, aligned bool
+		defaults     map[string]any
+	}{
+		{}, {off: true}, {defaults: map[string]any{limitMaxEntriesLimitPerQuery: float64(0)}},
+		{off: true, defaults: map[string]any{limitMaxEntriesLimitPerQuery: float64(0)}},
+		{aligned: true}, {aligned: true, off: true},
+	} {
 		off, defaults := tc.off, tc.defaults
 		c := cache.New(time.Minute, 1000)
 		t.Cleanup(c.Close)
-		p, err := New(Config{BackendURL: backend.URL, Cache: c, TenantDefaultLimits: defaults, DisableQueryPlanLowering: off, EmitStructuredMetadata: true, MetadataFieldMode: MetadataFieldModeTranslated, LabelStyle: LabelStyleUnderscores, LogLevel: "error", BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: time.Second})
+		p, err := New(Config{
+			BackendURL: backend.URL, Cache: c, TenantDefaultLimits: defaults, DisableQueryPlanLowering: off,
+			QueryRangeWindowingEnabled: tc.aligned, QueryRangeAlignWindows: tc.aligned, QueryRangeSplitInterval: time.Hour,
+			EmitStructuredMetadata: true, MetadataFieldMode: MetadataFieldModeTranslated, LabelStyle: LabelStyleUnderscores,
+			LogLevel: "error", BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: time.Second,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +105,18 @@ func TestLogCutoffStreamOrder(t *testing.T) {
 		p.RegisterRoutes(mux)
 		for _, req := range set.Requests {
 			ans := answers[req.ID]
-			r := httptest.NewRequest("GET", "/loki/api/v1/query_range?"+req.Form, nil)
+			form := req.Form
+			if tc.aligned {
+				// Add an empty minute on the other side of a split.
+				// Keep the entire engine tuple and HTTP ordering as the oracle.
+				args, err := url.ParseQuery(form)
+				if err != nil {
+					t.Fatal(err)
+				}
+				args.Set("start", strconv.FormatInt(stamp.Truncate(time.Hour).Add(-time.Minute).UnixNano(), 10))
+				form = args.Encode()
+			}
+			r := httptest.NewRequest("GET", "/loki/api/v1/query_range?"+form, nil)
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, r)
 			if w.Code != 200 || ans.Status != 200 {
@@ -427,6 +456,37 @@ func TestLogCutoffOldCacheEntry(t *testing.T) {
 	}
 	if strings.Contains(p.queryRangeCacheKey(r, `count_over_time({app="api"}[1m])`), fence) {
 		t.Error("a metric cache entry was invalidated")
+	}
+}
+
+// conformance: semantics/log-cutoff-stream-order, cache-restart-handover
+func TestLogCutoffAlignedKeys(t *testing.T) {
+	p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.NewDisabled(), LogLevel: "error",
+		QueryRangeWindowingEnabled: true, QueryRangeAlignWindows: true, QueryRangeSplitInterval: time.Hour,
+		MetadataFieldMode: MetadataFieldModeTranslated, LabelStyle: LabelStyleUnderscores})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(t.Context()) })
+	const fence = "@partial-log-cutoff-v1:"
+	hour := time.Unix(1750000000, 0).Truncate(time.Hour)
+	for _, tc := range []struct {
+		q          string
+		start, end time.Duration
+		want       bool
+	}{
+		{`{app="api"}`, -time.Minute, time.Minute, true},
+		{`{app="api"}`, 0, time.Minute, false},
+		{`{app="api"}`, -time.Hour, time.Minute, false},
+		{`count_over_time({app="api"}[1m])`, -time.Minute, time.Minute, false},
+	} {
+		form := url.Values{"query": {tc.q}, "start": {hour.Add(tc.start).Format(time.RFC3339Nano)}, "end": {hour.Add(tc.end).Format(time.RFC3339Nano)}}
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+form.Encode(), nil)
+		for _, key := range []string{p.responseKey("query_range", r, form.Encode()), p.queryRangeCacheKey(r, tc.q)} {
+			if strings.Contains(key, fence) != tc.want {
+				t.Fatalf("fence for %+v in %s", tc, key)
+			}
+		}
 	}
 }
 

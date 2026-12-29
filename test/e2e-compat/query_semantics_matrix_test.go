@@ -1267,7 +1267,13 @@ func newQuerySemanticsNativeProxy(t *testing.T, tenant string, cold bool) (*prox
 
 func newQuerySemanticsProxy(t *testing.T, tenant string, cold bool, labels proxy.LabelStyle, metadata proxy.MetadataFieldMode) (*proxy.Proxy, string) {
 	t.Helper()
+	return querySemanticsProxyWithSplit(t, tenant, cold, labels, metadata, 0)
+}
+
+func querySemanticsProxyWithSplit(t *testing.T, tenant string, cold bool, labels proxy.LabelStyle, metadata proxy.MetadataFieldMode, split time.Duration) (*proxy.Proxy, string) {
+	t.Helper()
 	cfg := proxy.Config{
+		QueryRangeWindowingEnabled: split > 0, QueryRangeAlignWindows: split > 0, QueryRangeSplitInterval: split,
 		BackendURL: vlURL, Cache: cache.NewDisabled(), LogLevel: "error",
 		LabelStyle: labels, MetadataFieldMode: metadata, EmitStructuredMetadata: true,
 		TenantMap: map[string]proxy.TenantMapping{tenant: {AccountID: tenant, ProjectID: "0"}},
@@ -1622,7 +1628,10 @@ func TestQuerySemanticsMatrixLogCutoff(t *testing.T) {
 	tenant := isolatedNumericTenantID(t)
 	// The cutoff reader operates on the translated Loki profile used by Compose.
 	_, target := newQuerySemanticsProxy(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated)
-	evaluation := time.Now().Add(-time.Minute).Truncate(time.Minute)
+	const split = 15 * time.Minute
+	_, aligned := querySemanticsProxyWithSplit(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated, split)
+	// The 10-minute control crosses an alignment boundary on every run.
+	evaluation := time.Now().Add(-time.Minute).Truncate(split).Add(-6 * time.Minute)
 	stamp := evaluation.Add(-time.Second + 123456789*time.Nanosecond)
 	const streams = 36
 	for i := range streams {
@@ -1644,6 +1653,7 @@ func TestQuerySemanticsMatrixLogCutoff(t *testing.T) {
 			tc.EntryLimit = limit
 			t.Run(fmt.Sprintf("%s/%d", tc.ID, limit), func(t *testing.T) {
 				runQuerySemanticsStrictCase(t, target, tc, evaluation, tenant)
+				t.Run("aligned", func(t *testing.T) { runQuerySemanticsStrictCase(t, aligned, tc, evaluation, tenant) })
 			})
 		}
 	}

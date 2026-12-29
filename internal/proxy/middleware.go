@@ -539,7 +539,7 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		if endpoint == "query_range" {
 			site = responseKeyCompatQueryRange
 		}
-		fences = responseKeyFencesForMode(r, query, site, p.queryPlanLowering)
+		fences = p.queryResponseFences(r, query, site)
 	}
 	version := p.requestReadCacheVersion(endpoint)
 	if endpoint == "patterns" {

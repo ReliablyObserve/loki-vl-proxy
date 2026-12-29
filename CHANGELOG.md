@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Short log queries crossing a split boundary could omit a stream when several
+  streams shared the timestamp at the result limit. Buffered reads in the
+  Loki-compatible profile now check the tie in a single range.
+
 ## [2.502.0] - 2026-12-29
 
 ### Fixed
