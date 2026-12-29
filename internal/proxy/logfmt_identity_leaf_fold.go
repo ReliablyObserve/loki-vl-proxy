@@ -23,6 +23,9 @@ var identityLeafFoldOff atomic.Bool
 // identityLeafFold is the fold one leaf request carries. It is used once: each leaf asked has its own.
 type identityLeafFold struct {
 	agg *logqlpkg.VectorAggregation
+	// outer are the folds of the aggregations above agg, innermost first, while each is a sum, count, min, max or avg:
+	// a leaf past the line ceiling folds them after agg as its answer is built (nestedFoldLevels).
+	outer []foldLevel
 	// divide, when not 0, divides every folded value (a sum over rate counts and divides once, countingLeaf).
 	divide float64
 	// body is the folded answer, set when folded: the leaf's writer is given no body then.
@@ -59,11 +62,32 @@ func identityLeafFoldFor(r *http.Request, tp *templatePipelinePlan, instant bool
 		len(tp.aggs) == 0 || tp.aggs[0].Grouping == nil || !tp.aggs[0].Grouping.Without {
 		return nil
 	}
-	switch tp.aggs[0].Op {
-	case logqlpkg.VectorSum, logqlpkg.VectorCount, logqlpkg.VectorMin, logqlpkg.VectorMax, logqlpkg.VectorAvg:
-		return &identityLeafFold{agg: tp.aggs[0], divide: perSecond}
+	if !foldsAsLevel(tp.aggs[0]) {
+		return nil
 	}
-	return nil
+	fold := &identityLeafFold{agg: tp.aggs[0], divide: perSecond}
+	for _, agg := range tp.aggs[1:] {
+		if !foldsAsLevel(agg) {
+			break
+		}
+		fold.outer = append(fold.outer, foldLevelOf(agg))
+	}
+	return fold
+}
+
+// foldsAsLevel reports a vector aggregation the matrix fold applies as a level: a sum, count, min, max or avg.
+func foldsAsLevel(agg *logqlpkg.VectorAggregation) bool {
+	switch agg.Op {
+	case logqlpkg.VectorSum, logqlpkg.VectorCount, logqlpkg.VectorMin, logqlpkg.VectorMax, logqlpkg.VectorAvg:
+		return true
+	}
+	return false
+}
+
+// nestedFoldLevels are the levels a leaf past the line ceiling folds its series with: its own aggregation's, then the
+// ones above it (identityLeafFold.outer), as Loki folds each level over the series of the level below it.
+func (f *identityLeafFold) nestedFoldLevels() []foldLevel {
+	return append([]foldLevel{foldLevelOf(f.agg)}, f.outer...)
 }
 
 func withIdentityLeafFold(r *http.Request, fold *identityLeafFold) *http.Request {
@@ -125,7 +149,17 @@ func (p *Proxy) serveFoldedIdentityLeaf(w http.ResponseWriter, r *http.Request, 
 			return false
 		}
 		runs := fold.runs
+		levels := fold.nestedFoldLevels()
 		fold.pending = func(stream *answerStream, check func(series int) error) ([]byte, error) {
+			if len(levels) > 1 {
+				// The levels above the sum fold its groups again (its own level leaves them as they are): the series limit
+				// is held on the answer's series.
+				nested := &matrixFold{levels: levels, streamCheck: check}
+				if runs != nil {
+					return writeIdentityFoldRunsFolded(fn, runs, start, end, step, window, maxBytes, nested, stream)
+				}
+				return buildHitsRangeMetricMatrixStreamed(fn, series, start, end, step, window, maxBytes, nested, stream, context.Background())
+			}
 			if runs != nil {
 				return writeIdentityFoldRuns(fn, runs, start, end, step, window, maxBytes, stream, check)
 			}
@@ -148,9 +182,9 @@ func (p *Proxy) serveFoldedIdentityLeaf(w http.ResponseWriter, r *http.Request, 
 			p.recordLogfmtIdentityLine("leaf_fold_past_bound", time.Time{})
 			return false
 		}
-		// The leaf's matrix is never written: its series are folded where the answer is written, the series limit
-		// held on the folded groups.
-		levels := []foldLevel{foldLevelOf(fold.agg)}
+		// The leaf's matrix is never written: its series are folded where the answer is written, level by level, the
+		// series limit held on the answer's series.
+		levels := fold.nestedFoldLevels()
 		fold.pending = func(stream *answerStream, check func(series int) error) ([]byte, error) {
 			return buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes,
 				&matrixFold{levels: levels, divide: fold.divide, streamCheck: check}, stream, context.Background())

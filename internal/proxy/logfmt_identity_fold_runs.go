@@ -220,3 +220,28 @@ func writeIdentityFoldRuns(fn string, runs *identityFoldRuns, start, end time.Ti
 	}
 	return marshalManualMetricResponse("matrix", results), nil
 }
+
+// writeIdentityFoldRunsFolded is writeIdentityFoldRuns with the levels of fold applied to the groups of runs as the
+// merge reads them (a nested aggregation over the sum, nestedFoldLevels): the series limit is held by fold.streamCheck
+// on the answer's series, and the answer streams past maxBytes as a folded answer does (matrixFoldSink.finish).
+func writeIdentityFoldRunsFolded(fn string, runs *identityFoldRuns, start, end time.Time, step, window time.Duration, maxBytes int, fold *matrixFold, stream *answerStream) ([]byte, error) {
+	if end.Before(start) || step <= 0 {
+		return marshalManualMetricResponse("matrix", []map[string]interface{}{}), nil
+	}
+	groups, err := runs.count()
+	if err != nil {
+		return nil, err
+	}
+	sink := newMatrixFoldSink(fold)
+	w, err := newHitsSeriesWriter(fn, start, end, step, window, maxBytes, sink, nil, 0, nil, context.Background(), groups)
+	if err != nil {
+		return nil, err
+	}
+	if err := runs.merge(func(key []byte, entry manualSeriesSamples) error { return w.write(string(key), entry) }); err != nil {
+		return nil, err
+	}
+	if _, err := w.done(); err != nil {
+		return nil, err
+	}
+	return sink.finish(fold, maxBytes, stream)
+}

@@ -173,13 +173,15 @@ func (p *Proxy) identityWithoutQueryOf(r *http.Request, query string, instant bo
 }
 
 // foldable reports the shape the identity route answers past the line ceiling, for a window holding a line the parser
-// may name a label from (witnessed): one without aggregation (sum, count, min, max, avg) over a count, a rate or their
-// byte forms, whose leaf's line read is named as it arrives (a sum's groups folded at once, the series limit held on
-// them) and whose answer streams (identityLeafFold.streams). Any other window past the ceiling is the handlers'
-// answer, as before; so is a missing range the settled steps evaluate (queryStepsRun.inner), whose leaf is never read
-// folded (fetchLogfmtIdentityLines).
+// may name a label from (witnessed): a without aggregation (sum, count, min, max, avg) over a count, a rate or their
+// byte forms, and any levels of those over it (semantics/logfmt-identity-without-busy-nested-range), whose leaf's line
+// read is named as it arrives (a sum's groups folded at once) and folded level by level as the answer is built, the
+// series limit held on the answer's series, which streams (identityLeafFold.streams). Any other window past the
+// ceiling is the handlers' answer, as before; so is a missing range the settled steps evaluate (queryStepsRun.inner),
+// whose leaf is never read folded (fetchLogfmtIdentityLines).
 func (q identityWithoutQuery) foldable(r *http.Request, instant bool, perSecond float64) bool {
-	return !q.insideStepsRead && q.without && len(q.tp.aggs) == 1 && !templateKeepsEmpty(q.tp.stages) && identityLeafFoldFor(r, q.tp, instant, perSecond) != nil &&
+	fold := identityLeafFoldFor(r, q.tp, instant, perSecond)
+	return !q.insideStepsRead && q.without && !templateKeepsEmpty(q.tp.stages) && fold != nil && len(fold.outer) == len(q.tp.aggs)-1 &&
 		slices.Contains([]logqlpkg.RangeOp{logqlpkg.RangeRate, logqlpkg.RangeBytesRate, logqlpkg.RangeCountOverTime, logqlpkg.RangeBytesOverTime}, q.ra.Op)
 }
 

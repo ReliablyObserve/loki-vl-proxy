@@ -43,7 +43,7 @@ type matrixFold struct {
 	// read's body (a `without` the builder folds under Loki's structured-metadata series): the request holds one
 	// chunk's read beside the fold's groups, never the whole range's read.
 	chunkRows bool
-	// divide, when not 0, divides every value of the folded answer (identityLeafFold).
+	// divide, when not 0, divides every value of the first level's groups, before any level above it (identityLeafFold).
 	divide float64
 	// folded is set by a builder that applied every level: the caller must not
 	// fold the body again (a second `count` of a folded count answers 1).
@@ -141,15 +141,17 @@ func (s *matrixFoldSink) finish(fold *matrixFold, maxBytes int, stream *answerSt
 		return encoded, nil
 	}
 	body := s.acc.result()
-	for _, level := range fold.levels[1:] {
-		body = body.fold(level)
-	}
+	// The division belongs to the first level (a sum of counts divided once into a rate, countingLeaf): the levels above
+	// it fold the rates, so a count over them counts series, not seconds.
 	if fold.divide != 0 {
 		for i := range body.series {
 			for j := range body.series[i].points {
 				body.series[i].points[j].v /= fold.divide
 			}
 		}
+	}
+	for _, level := range fold.levels[1:] {
+		body = body.fold(level)
 	}
 	if stream != nil && fold.streamCheck != nil {
 		switch err := fold.streamCheck(len(body.series)); {
