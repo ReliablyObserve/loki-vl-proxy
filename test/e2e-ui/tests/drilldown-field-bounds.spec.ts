@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { LOKI_DS, PROXY_PATTERNS_AUTODETECT_DS, resolveDatasourceUid } from "./helpers";
 import { buildServiceDrilldownUrl } from "./url-state";
+import { type EmptyPiece, isEmptyPiece, type Piece, pieceProblems, readPiece } from "./field-pieces";
 
 type Frame = {
   schema?: { fields?: Array<{ labels?: Record<string, string> }>; meta?: { notices?: Array<{ text?: string }> } };
@@ -150,6 +151,7 @@ test.describe("High-cardinality Fields @drilldown-core", () => {
       const end = Math.floor(Date.now() / 60_000) * 60_000 - 600_000;
       const values: Array<[string, string]> = [];
       const rows: string[] = [];
+      const stamps: number[] = [];
       // Stay inside Loki's out-of-order ingest window, including the settled
       // ten-minute offset above. The 30h cohort still exercises a second day.
       for (const age of [30, 12, 1, 1 / 12]) {
@@ -159,6 +161,7 @@ test.describe("High-cardinality Fields @drilldown-core", () => {
           const ts = end - age * 3_600_000 + 1 + i;
           const fields = { trace_id: `trace-${i.toString().padStart(4, "0")}`, batch_id: `batch-${i.toString().padStart(4, "0")}`, total: 10_000 + i };
           const msg = JSON.stringify(fields);
+          stamps.push(ts);
           values.push([`${BigInt(ts) * 1_000_000n}`, msg]);
           rows.push(JSON.stringify({ _time: new Date(ts).toISOString(), _msg: msg,
             app: service, service_name: service, env: "fields-bounds", ...fields }));
@@ -178,7 +181,11 @@ test.describe("High-cardinality Fields @drilldown-core", () => {
       const uid = await resolveDatasourceUid(page, partial ? "Loki (via VL proxy vmauth)" : PROXY_PATTERNS_AUTODETECT_DS);
       const expectedFrames = partial ? 1000 : 1010;
       const failures: string[] = [];
-      const seen = new Map<string, { frames: number; warnings: number; labels: string[]; populated: boolean }>();
+      // Grafana splits a long view into day pieces, and Drilldown merges their
+      // answers: every piece is judged against the fixture rows its window
+      // holds (field-pieces.ts), never the last answer to arrive.
+      const seen = new Map<string, Piece[]>();
+      const emptyPieces: EmptyPiece[] = [];
       const responseWork: Promise<void>[] = [];
       page.on("pageerror", error => failures.push(String(error)));
       page.on("response", response => {
@@ -189,15 +196,10 @@ test.describe("High-cardinality Fields @drilldown-core", () => {
           if (!response.ok()) failures.push(`HTTP ${response.status()}: ${JSON.stringify(body)}`);
           for (const [ref, result] of Object.entries(body.results || {}) as Array<[string, QueryResult]>) {
             if (result.error || (result.status || 0) >= 400) failures.push(`${ref}: ${result.error || result.status}`);
-            // The short query-splitting residual can legitimately be empty.
-            // Require populated full-range field responses, not merely HTTP 200.
-            if (!["trace_id", "batch_id", "total"].includes(ref) || Number(request.to) - Number(request.from) < Math.min(hours * 3_600_000, 3_600_000)) continue;
-            const frames = result.frames || [];
-            const warnings = frames.flatMap(f => f.schema?.meta?.notices || []).filter(n => /returning partial results/.test(n.text || "")).length;
-            const labels = frames.map(f => f.schema?.fields?.find(field => field.labels?.[ref])?.labels?.[ref] || "").sort();
-            const populated = frames.every(f => (f.data?.values?.[1]?.length || 0) > 0
-              && f.data!.values![1].every(value => Number.isFinite(value) && value > 0));
-            if (frames.length) seen.set(ref, { frames: frames.length, warnings, labels, populated });
+            if (!["trace_id", "batch_id", "total"].includes(ref)) continue;
+            const piece = readPiece(ref, Number(request.from), Number(request.to), result.frames || []);
+            if (isEmptyPiece(piece)) emptyPieces.push(piece);
+            else seen.set(ref, [...(seen.get(ref) || []), piece]);
           }
         })().catch(error => failures.push(String(error))));
       });
@@ -210,15 +212,7 @@ test.describe("High-cardinality Fields @drilldown-core", () => {
         // The named card, its graph and its actual data must still be visible.
         await card.scrollIntoViewIfNeeded();
         await expect(card).toBeVisible({ timeout: 45_000 });
-        await expect.poll(() => seen.get(field)?.frames, { timeout: 45_000 }).toBe(expectedFrames);
-        if (partial) expect(seen.get(field)!.warnings, `${field} must visibly disclose partial results`).toBeGreaterThan(0);
-        else {
-          expect(seen.get(field)!.warnings, `${field} must include every distinct value`).toBe(0);
-          const expectedLabels = Array.from({ length: 1010 }, (_, i) => field === "total"
-            ? String(10_000 + i) : `${field === "trace_id" ? "trace" : "batch"}-${i.toString().padStart(4, "0")}`).sort();
-          expect(seen.get(field)!.labels, `${field} must contain the exact fixture identities, once each`).toEqual(expectedLabels);
-        }
-        expect(seen.get(field)!.populated, `${field} must contain finite, positive observations`).toBe(true);
+        await expect.poll(() => seen.get(field)?.length || 0, { timeout: 45_000 }).toBeGreaterThan(0);
         await expect(card.getByRole("button", { name: `Show all ${expectedFrames}`, exact: true })).toBeVisible();
         await expect(card.getByText("No data", { exact: true })).toHaveCount(0);
         await expect(card.locator("canvas").first()).toBeVisible();
@@ -232,7 +226,12 @@ test.describe("High-cardinality Fields @drilldown-core", () => {
       }
       await Promise.all(responseWork);
       expect(failures).toEqual([]);
-      await testInfo.attach(`fields-${hours}h-responses`, { body: JSON.stringify(Object.fromEntries(seen), null, 2), contentType: "application/json" });
+      for (const field of ["trace_id", "batch_id", "total"]) {
+        const expectedLabels = Array.from({ length: 1010 }, (_, i) => field === "total"
+          ? String(10_000 + i) : `${field === "trace_id" ? "trace" : "batch"}-${i.toString().padStart(4, "0")}`).sort();
+        expect(pieceProblems(field, seen.get(field) || [], emptyPieces, stamps, expectedFrames, partial, expectedLabels)).toEqual([]);
+      }
+      await testInfo.attach(`fields-${hours}h-responses`, { body: JSON.stringify({ pieces: Object.fromEntries(seen), emptyPieces }, null, 2), contentType: "application/json" });
       await testInfo.attach(`fields-${hours}h`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
     });
   }

@@ -693,10 +693,14 @@ func dlTailWaitSubscribed(t *testing.T, app string, tails ...*dlTail) {
 	for i := range readers {
 		pending[i] = true
 	}
-	deadline := time.Now().Add(dlTailSubscribeWait)
+	waits := make([]dlTailWait, len(tails))
+	started := time.Now().UTC()
+	deadline := started.Add(dlTailSubscribeWait)
 	for attempt := 0; len(pending) > 0; attempt++ {
 		if time.Now().After(deadline) {
-			t.Fatalf("tail subscriptions not live after %s (%d pending)", dlTailSubscribeWait, len(pending))
+			t.Fatalf("tail subscriptions not live after %s: %s; sentinels pushed %d times from %s to %s UTC",
+				dlTailSubscribeWait, dlTailPending(tails, pending, waits), attempt,
+				started.Format(time.RFC3339Nano), time.Now().UTC().Format(time.RFC3339Nano))
 		}
 		line := fmt.Sprintf("tail sentinel %s %d", app, attempt)
 		payload := dlJSON(map[string]interface{}{"streams": []interface{}{map[string]interface{}{
@@ -718,6 +722,7 @@ func dlTailWaitSubscribed(t *testing.T, app string, tails ...*dlTail) {
 					if !ok {
 						// The connection dropped before the sentinel; dial again
 						// and keep pushing sentinels until the deadline.
+						waits[i].redials++
 						tails[i].redial(t)
 						readers[i] = tails[i].frames
 						break drain
@@ -726,6 +731,7 @@ func dlTailWaitSubscribed(t *testing.T, app string, tails ...*dlTail) {
 						delete(pending, i)
 						break drain
 					}
+					waits[i].otherFrames++
 				case <-wait.C:
 					break drain
 				}
@@ -733,6 +739,40 @@ func dlTailWaitSubscribed(t *testing.T, app string, tails ...*dlTail) {
 			wait.Stop()
 		}
 	}
+}
+
+// dlTailWait is what one tail did while dlTailWaitSubscribed waited for its
+// sentinel: frames without one, and connections that closed and were dialled
+// again.
+type dlTailWait struct {
+	otherFrames, redials int
+}
+
+// dlTailPending names each tail still without a sentinel: which side, its
+// address and what it did meanwhile. A failure then says whether the proxy or
+// Loki missed the subscription, and the time of the wait finds it in the
+// stack's logs.
+func dlTailPending(tails []*dlTail, pending map[int]bool, waits []dlTailWait) string {
+	var parts []string
+	for i, tail := range tails {
+		if !pending[i] {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s tail %s pending (%d frames without the sentinel, %d redials)",
+			dlTailSide(tail.url), tail.url, waits[i].otherFrames, waits[i].redials))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// dlTailSide is the side a tail address belongs to.
+func dlTailSide(baseURL string) string {
+	switch baseURL {
+	case lokiURL:
+		return "Loki"
+	case proxyURL:
+		return "proxy"
+	}
+	return "unknown"
 }
 
 // dlTailFrames reads tail frames until every fixture entry is seen or the
