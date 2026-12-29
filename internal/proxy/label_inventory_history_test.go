@@ -22,7 +22,7 @@ import (
 // streams outside the browser window on the same UTC day. An earlier
 // listing of the hour must not decide which of their labels Explore sees.
 //
-// conformance: semantics/label-inventory-exact-and-incremental, loki_api_v1_labels
+// conformance: semantics/short-label-inventory-history, semantics/label-inventory-exact-and-incremental, loki_api_v1_labels
 func TestLabelsInventoryShortWindowHistory(t *testing.T) {
 	oracle, err := os.ReadFile("testdata/labels_explore_15m_loki.json")
 	if err != nil {

@@ -159980,6 +159980,7 @@
       "warm_p50": 0.031
     }
   ],
+  "semantics/short-label-inventory-history": [],
   "semantics/sort-offset-ratio-evaluation-failure": [
     {
       "baseline": "release",

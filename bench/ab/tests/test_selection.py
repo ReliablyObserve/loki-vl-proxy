@@ -276,7 +276,25 @@ class RangeCellsTest(unittest.TestCase):
             self.assertNotIn("runtime_proof", result, path)
             # Cache-only changes select the four /labels windows. The value proof also exercises /label/env/values.
             names = LABEL_BROWSER if path == "internal/cache/cache.go" else (*LABEL_BROWSER, LABEL_VALUES_EXACT)
-            self.assertEqual(result["cells"], {f"metadata-inventory/{n}": ["1h", "6h", "24h"] for n in names}, path)
+            expected = {f"metadata-inventory/{n}": ["1h", "6h", "24h"] for n in names}
+            if path != "internal/cache/cache.go":
+                expected.update(self.short_browser_cells())
+            self.assertEqual(result["cells"], expected, path)
+
+    @staticmethod
+    def short_browser_cells():
+        return {"short-label-inventory/explore labels short window": ["15m"],
+                "short-label-inventory/refresh labels short window": ["15m"]}
+
+    def test_short_inventory_change_exercises_cold_and_shifted_browser_windows(self):
+        result = selection.select(["internal/proxy/label_inventory_short.go"])
+        for name, ranges in self.short_browser_cells().items():
+            self.assertEqual(result["cells"][name], ranges)
+        spec = selection.load_shapes()
+        self.assertEqual(spec["ranges"]["15m"][0], 900)
+        refresh = next(s for s in spec["sets"]["short-label-inventory"]["shapes"]
+                       if s["name"] == "refresh labels short window")
+        self.assertEqual(refresh["shift"]["15m"], 60)
 
 
 if __name__ == "__main__":

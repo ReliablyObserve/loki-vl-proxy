@@ -1204,9 +1204,15 @@ class ColdVsBaseTest(unittest.TestCase):
         self.assertEqual(over2x.cold_vs_base(summary(r), NOISE, MIN_DELTA, bounds=over2x.make_bounds({}, head)), [])
 
     def test_the_repository_holds_the_label_browser_shapes(self):
-        self.assertEqual({s for s, _ in over2x.cold_vs_base_shapes()}, {"metadata-inventory"})
-        self.assertEqual(len(over2x.cold_vs_base_shapes()), 5)
-        self.assertIn(("metadata-inventory", "explore label values env with exact selector"), over2x.cold_vs_base_shapes())
+        self.assertEqual(over2x.cold_vs_base_shapes(), {
+            ("metadata-inventory", "explore labels (label browser)"),
+            ("metadata-inventory", "refresh labels (label browser)"),
+            ("metadata-inventory", "explore labels with selector"),
+            ("metadata-inventory", "refresh labels with selector"),
+            ("metadata-inventory", "explore label values env with exact selector"),
+            ("short-label-inventory", "explore labels short window"),
+            ("short-label-inventory", "refresh labels short window"),
+        })
 
 
 if __name__ == "__main__":

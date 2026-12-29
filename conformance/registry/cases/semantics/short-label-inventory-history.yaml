@@ -1,0 +1,53 @@
+id: semantics/short-label-inventory-history
+title: Explore lists sparse stream names independently of earlier inventory requests
+pending: true
+proves:
+  - loki_api_v1_labels
+  - data-probing-and-freshness
+consumer: explore
+why: |
+  The Explore unpack panel requests unfiltered /labels as well as a metric.
+  On the same data the names changed from 17 to 25 after a wider request.
+  Check the complete name array before and after that request and after a shift.
+  The active index can also expose names to an empty window. On a fixed
+  fixture, 32 of 48 unfiltered Loki requests changed from 25 names to none
+  after a flush without any change in VictoriaLogs. Keep this gap open.
+request:
+  method: GET
+  path: /loki/api/v1/labels
+  params:
+    start: '1798555020000000000'
+    end: '1798555920000000000'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    Replay the 15 minute Explore capture on Loki 3.7.10 with 17 common names
+    and eight sparse names 20 and 21 minutes before the end. Move all times
+    together to a recent UTC hour. Repeat after reading the enclosing hour.
+  verify:
+    blocked_by: moved_window
+    reason: "Requires the original active stream set and a cold and preloaded inventory."
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    HTTP 200 and all 25 sorted names from labels_explore_15m_loki.json,
+    including names with leading and repeated underscores. Compare empty
+    recent and historical controls against the same publication state.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/label_inventory_short.go and internal/proxy/metadata_inventory.go'
+  loki: 'Lists 25 names in the captured window. Active streams can remain visible outside the requested interval.'
+  proxy: 'Lists the captured 25 names on cold and repeat. Empty recent ranges can still return no names while Loki lists active streams.'
+  planned_test: 'TestLabelsInventoryShortWindowHistory, TestLabelsInventoryShortWindowSparseStart and TestLabelsInventoryShortWindowMidnight'
+  visual: explore-unpack-sum-count
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
