@@ -23,7 +23,10 @@ why: |
   window and grouping within a tenant. TestLogOrderMetricExtremaReplacement
   keeps a later read separate while an equally sized older read is in flight.
   TestLogOrderMetricExtremaAggregation requires one exact distinct count
-  for source groups and a cross-label uniqueness check for parsed groups.
+  for source groups. For parsed groups it checks position occurrences
+  before projection. TestLogOrderMetricExtremaLive rejects a position
+  repeated under a different label 1023 rows later and checks that input
+  fields cannot supply internal counts, values or labels.
   The live test rejects forged validation markers, escaped keys and repeated
   literal keys, including identical values and quoted positions. It accepts
   similarly named keys and values that contain a key name.

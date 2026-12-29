@@ -58,19 +58,26 @@ func (m orderMetric) extremaQuery(base, position string, rows, limit int) string
 	input := base + " | limit " + strconv.Itoa(rows+1) +
 		` | fields _time,_stream,_stream_id,_msg,` + strconv.Quote(m.field) + "," + strconv.Quote(m.group) +
 		` | unpack_json result_prefix "p_" | extract_regexp ` + strconv.Quote(flat)
-	counts := ` count() as n, count() if (` + strings.Join(bad, " OR ") + ` OR ` + strconv.Quote(m.field) + `:*) as invalid`
+	invalid := "(" + strings.Join(bad, " OR ") + " OR " + strconv.Quote(m.field) + ":*)"
 	extrema := `, row_min(p_` + position + `,_lvp_v) as lo, row_max(p_` + position + `,_lvp_v) as hi | limit ` + strconv.Itoa(limit+1)
 	// Grouping by the physical source keeps all positions together. The
 	// exact distinct count can verify uniqueness in the same aggregation.
 	// Parsed labels may split a duplicate between two groups, so they
 	// still require grouping by position before projection.
 	if m.group == m.source {
+		counts := " count() as n, count() if " + invalid + " as invalid"
 		return input + " | copy p_" + m.field + " as _lvp_v | stats by (_time,_stream,_stream_id)" + counts +
 			", count_uniq(p_" + position + ") as positions" + extrema
 	}
-	return input + " | stats by (_time,_stream,_stream_id,p_" + position + ")" + counts +
-		", min(" + group + ") as g, min(p_" + m.field + ") as _lvp_v" +
-		" | stats by (_time,_stream,_stream_id,g) sum(n) as n, max(n) as dup, sum(invalid) as invalid" + extrema
+	// Mark bad rows before dropping the message. Keep only the bounded
+	// projection while counting occurrences per timestamp and position.
+	// A duplicate reaches at least two in some output group even if its
+	// other occurrence has a different label. Reject the entire answer.
+	return input + " | format if " + invalid + ` "1" as _lvp_bad` +
+		" | copy " + group + " as g, p_" + m.field + " as _lvp_v" +
+		" | fields _time,_stream,_stream_id,p_" + position + ",g,_lvp_v,_lvp_bad" +
+		" | running_stats by (_time,p_" + position + ") count() as _lvp_seen" +
+		" | stats by (_time,_stream,_stream_id,g) count() as n, max(_lvp_seen) as dup, count() if (_lvp_bad:*) as invalid" + extrema
 }
 
 type metricExtremaRow struct {

@@ -85,7 +85,7 @@ func TestLogOrderMetricExtremaAggregation(t *testing.T) {
 			if strings.Count(q, "| stats by") != 1 || !strings.Contains(q, "count_uniq(p_seq)") || m.validPositions(metricExtremaRow{N: "65", Positions: "64"}) {
 				t.Fatalf("expected one exact distinct check: %s", q)
 			}
-		} else if strings.Count(q, "| stats by") != 2 || !strings.Contains(q, "_stream_id,p_seq)") || !strings.Contains(q, "max(n) as dup") {
+		} else if strings.Count(q, "| stats by") != 1 || !strings.Contains(q, "| running_stats by (_time,p_seq) count() as _lvp_seen") || !strings.Contains(q, "max(_lvp_seen) as dup") || !strings.Contains(q, "count() if (_lvp_bad:*) as invalid") {
 			t.Fatalf("must check across projected labels: %s", q)
 		}
 	}

@@ -132,15 +132,32 @@ func TestLogOrderMetricExtremaLive(t *testing.T) {
 }
 
 func extremaGuardApps() []string {
-	return []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed", "forged", "nested", "trailing", "unicode", "escaped", "samevalue", "quotedseq", "repeatedtag", "similar"}
+	return []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed", "forged", "nested", "trailing", "unicode", "escaped", "samevalue", "quotedseq", "repeatedtag", "similar", "farDuplicate", "internalNames"}
+}
+
+func extremaGuardSize(app string) int {
+	if app == "farDuplicate" || app == "internalNames" {
+		return 1024
+	}
+	return 129
 }
 
 func seedExtremaGuards(t *testing.T, input *bytes.Buffer, end int64) {
 	t.Helper()
 	for _, app := range extremaGuardApps() {
-		for i := 0; i < 129; i++ {
+		for i := range extremaGuardSize(app) {
 			msg := fmt.Sprintf(`{"seq":%d,"tag":"a","ms":9}`, i)
 			row := map[string]string{"app": app, "_time": time.Unix(end, 1).UTC().Format(time.RFC3339Nano)}
+			if i == 1023 {
+				// The first row already used position zero with a different tag.
+				if app == "farDuplicate" {
+					msg = `{"seq":"0","tag":"東京","ms":9}`
+				}
+				row["_lvp_seen"] = "1"
+				row["_lvp_bad"] = "1"
+				row["_lvp_v"] = "777"
+				row["g"] = "forged"
+			}
 			if i == 50 {
 				switch app {
 				case "quotedseq":
@@ -190,7 +207,8 @@ func checkExtremaGuards(t *testing.T, backend string, end int64) {
 	for _, group := range []string{"app", "tag"} {
 		for _, app := range extremaGuardApps() {
 			m := orderMetric{from: now, to: now, window: time.Hour, source: "app", value: app, group: group, field: "ms", fn: "first"}
-			query := m.extremaQuery(fmt.Sprintf(`{app="%s"}`, app), "seq", 129, 64)
+			size := extremaGuardSize(app)
+			query := m.extremaQuery(fmt.Sprintf(`{app="%s"}`, app), "seq", size, 64)
 			resp, err := http.PostForm(backend+"/select/logsql/query", url.Values{"query": {query}, "start": {"1798412100"}, "end": {"1798412700"}})
 			if err != nil {
 				t.Fatal(err)
@@ -200,8 +218,21 @@ func checkExtremaGuards(t *testing.T, backend string, end int64) {
 			if err != nil || resp.StatusCode != 200 || len(data) == 0 {
 				t.Fatalf("%s %s %v %s", app, resp.Status, err, data)
 			}
-			if (m.decodeExtrema(data, 129, 64, 256) != nil) != (app == "valid" || app == "unicode" || app == "similar" || app == "repeatedtag" && group == "app") {
+			samples := m.decodeExtrema(data, size, 64, 256)
+			if (samples != nil) != (app == "internalNames" || app == "valid" || app == "unicode" || app == "similar" || app == "repeatedtag" && group == "app") {
 				t.Fatalf("unexpected verification for %s/%s: %s", group, app, data)
+			}
+			if app == "internalNames" {
+				m.fn = "last"
+				last := m.decodeExtrema(data, size, 64, 256)
+				if last == nil || len(last.series) != 1 {
+					t.Fatalf("unexpected last sample: %s", data)
+				}
+				for _, series := range last.series {
+					if len(series.Samples) != 1 || series.Samples[0].value != 9 || group == "tag" && series.Metric[group] != "a" {
+						t.Fatalf("forged projection: %s", data)
+					}
+				}
 			}
 		}
 	}

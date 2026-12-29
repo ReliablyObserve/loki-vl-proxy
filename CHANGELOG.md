@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Check writer positions before grouping large JSON first and last samples by a parsed label, without aggregating each position separately.
+
 - Avoid repeated raw reads for oversized JSON first and last groups while checking current values and writer positions on every uncached request.
 - Avoid a second evaluation of eligible grouped first and last samples when all values for each winning series agree at a tied timestamp.
 - Stage an immutable log order proof in explicitly named Kubernetes namespaces and verify each copy before rollout.

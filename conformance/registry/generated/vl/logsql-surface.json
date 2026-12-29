@@ -236,6 +236,7 @@
         "internal/proxy/json_line_keys.go",
         "internal/proxy/listed_logfmt_projection.go",
         "internal/proxy/listed_logfmt_unwrap_stats.go",
+        "internal/proxy/log_order_extrema.go",
         "internal/proxy/logfmt_filter_class.go",
         "internal/proxy/numeric_label_filter_error.go",
         "internal/proxy/ordered_json_metric.go",
@@ -460,8 +461,10 @@
       "name": "running_stats",
       "present_in_latest": true,
       "since": "v1.40.0",
-      "used_by_proxy": false,
-      "used_in": []
+      "used_by_proxy": true,
+      "used_in": [
+        "internal/proxy/log_order_extrema.go"
+      ]
     },
     {
       "kind": "pipe",
@@ -871,7 +874,6 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/bare_root_alike_keys.go",
-        "internal/proxy/log_order_extrema.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/patterns_counts.go",
         "internal/proxy/series_fold_read.go",
@@ -960,7 +962,6 @@
       "used_in": [
         "internal/proxy/absent_over_time.go",
         "internal/proxy/exact_sample_read.go",
-        "internal/proxy/log_order_extrema.go",
         "internal/proxy/metric_agg.go",
         "internal/proxy/nested_vector_fold.go",
         "internal/proxy/patterns_counts.go",
