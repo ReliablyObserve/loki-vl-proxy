@@ -68,7 +68,7 @@ on:
       - "test/caseverify/**"
       - "test/dailyreport/**"
       - "test/ciworkflows/**"
-      - "bench/ab/smoke.py"
+      - "test/perf/**"
       - "bench/ab/reuse.py"
       - "bench/ab/report.py"
       - "bench/ab/perf_matrix.py"
@@ -105,8 +105,8 @@ jobs:
 
       - name: Unit tests of the report's tools
         run: |
-          go test ./test/caseverify ./test/dailyreport ./test/ciworkflows ./test/casefixtures -count=1
-          for t in smoke reuse matrix_loop stack pr_smoke report; do
+          go test ./test/caseverify ./test/dailyreport ./test/ciworkflows ./test/casefixtures ./test/perf/... -count=1
+          for t in reuse matrix_loop stack pr_smoke report; do
             python3 -m unittest discover -s bench/ab/tests -p "test_${t}.py"
           done
 
@@ -289,6 +289,7 @@ jobs:
         run: |
           set -euo pipefail
           go test -tags=e2e -run '^TestSetup_IngestLogs$' -count=1 ./test/e2e-compat/
+          date +%s > "$RUNNER_TEMP/setup-written"  # every window of the verifier holds the data written by now
           # A fresh Loki answers range metric queries empty for its first minutes: wait until one has a series.
           q='sum(count_over_time({service_name=~".+"}[5m]))'
           for _ in $(seq 1 60); do
@@ -347,7 +348,7 @@ jobs:
           go run ./test/caseverify -loki http://127.0.0.1:13101 -proxy http://127.0.0.1:13100 -vl http://127.0.0.1:19428 -vl-version "$VL" \
             -proxy-flags "$flags" -variants "$OUT/variants.json" -commit "$(git rev-parse HEAD)" \
             -proxy-revision "$revision" -proxy-image "$(docker inspect e2e-proxy --format '{{.Image}}')" -require-current-proxy \
-            -out "$OUT/cases/cases-${VL}.json" -record "$OUT/answers-${VL}.jsonl" -report "$OUT/cases-${VL}.md"
+            -out "$OUT/cases/cases-${VL}.json" -record "$OUT/answers-${VL}.jsonl" -report "$OUT/cases-${VL}.md" -window-end-after "$(cat "$RUNNER_TEMP/setup-written")"
           cat "$OUT/cases-${VL}.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: The recorded Loki error answers, asked again and replayed

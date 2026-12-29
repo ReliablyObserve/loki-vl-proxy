@@ -48,7 +48,7 @@ func TestLogfmtIdentityWithoutCountsBeforeTheLineRead(t *testing.T) {
 		{"at the ceiling", identityWithoutLineCeiling, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) },
+			srv, calls := flaggedWindowBackend(t, withoutTestLine(tc.distinct),
 				tc.distinct, time.Minute, 0)
 			defer srv.Close()
 			p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
@@ -236,7 +236,7 @@ func TestLogfmtIdentityWithoutAsksTheLeafBesideTheCount(t *testing.T) {
 			// One window for both runs: two reads of the clock a second apart straddle a minute edge once in sixty.
 			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
 			run := func(control bool) (body string, entries, size int, calls []call) {
-				back, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) }, tc.distinct, time.Minute, 300*time.Millisecond)
+				back, _ := flaggedWindowBackend(t, withoutTestLine(tc.distinct), tc.distinct, time.Minute, 300*time.Millisecond)
 				defer back.Close()
 				target, _ := url.Parse(back.URL)
 				var mu sync.Mutex
@@ -336,7 +336,7 @@ func TestLogfmtIdentityWithoutAsksTheHandlersBesideOnlyForABusySlice(t *testing.
 		{"a slice at the ceiling", identityWithoutLineCeiling, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) }, tc.distinct, time.Minute, 0)
+			srv, calls := flaggedWindowBackend(t, withoutTestLine(tc.distinct), tc.distinct, time.Minute, 0)
 			defer srv.Close()
 			// A busy slice's window count is held until the handlers' read has reached the backend (they are asked
 			// beside it), so the answer does not depend on how fast the two run.
@@ -386,7 +386,7 @@ func TestLogfmtIdentityWithoutAsksTheHandlersBesideOnlyForABusySlice(t *testing.
 	t.Run("a quiet slice of a window past the ceiling is answered by the handlers after the count", func(t *testing.T) {
 		// The newest slice counts few lines, the window many: the handlers are asked once the whole count is back.
 		var window atomic.Bool
-		srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k) }, identityWithoutLineCeiling+5, time.Minute, 0)
+		srv, calls := flaggedWindowBackend(t, withoutTestLine(identityWithoutLineCeiling+5), identityWithoutLineCeiling+5, time.Minute, 0)
 		defer srv.Close()
 		target, _ := url.Parse(srv.URL)
 		fwd := httputil.NewSingleHostReverseProxy(target)

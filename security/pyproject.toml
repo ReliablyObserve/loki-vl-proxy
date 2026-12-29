@@ -8,6 +8,9 @@ requires-python = ">=3.12"
 
 [tool.uv]
 package = false
+# A dependency cooldown: uv resolves no release published in the last 7 days, as Dependabot's own cooldown
+# (.github/dependabot.yml) waits 7 days. A compile with an explicit --exclude-newer date uses that date instead.
+exclude-newer = "7 days"
 override-dependencies = [
     "mcp==1.30.0",
     "opentelemetry-api==1.45.2",

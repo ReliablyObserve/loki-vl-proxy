@@ -33,5 +33,5 @@ gap:
   proxy: The number of groups agrees but their level labels differ.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - '17ad27df'
-    - 'e4906fc8'
+    - '5cecc353'
+    - '10c7bf9f'

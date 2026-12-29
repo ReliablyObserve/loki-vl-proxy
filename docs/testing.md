@@ -778,6 +778,16 @@ commit and workflow attempt identify each source. Missing, expired or stale
 artifacts contribute no measurements; the publisher rechecks revisions before
 updating the comment.
 
+The command is `test/previdence`. An artifact that exists but cannot be read
+(over a limit, malformed, not served by GitHub) costs only its own numbers: the
+comment lists what is missing and why above everything else, the log repeats it,
+and the workflow run fails after it wrote the comment. It does not fail for a
+pull request from a fork, whose artifacts may rightly be absent, or when
+GitHub has deleted an artifact that CI keeps for a day only. Test events,
+coverage and conformance evidence are streamed and reduced to counts, so their
+limit is the number of distinct tests, not the size of the file; archives stay
+bounded in size, members, expansion and compression ratio.
+
 A pull request from a fork runs Perf A/B and Visual smoke with a read-only
 token, so those runs cannot post their sticky comment.
 `fork-pr-report-comments.yaml` posts a summary of counts (not the full tables, which stay in the run's job summary and artifacts) for forks only (the same-repository

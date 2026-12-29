@@ -538,7 +538,8 @@ func cacheReuseCount(mux http.Handler) int {
 		if !strings.HasPrefix(line, "loki_vl_proxy_internal_operation_total{") {
 			continue
 		}
-		if !strings.Contains(line, `operation="query_steps_cache"`) && !strings.Contains(line, `operation="stats_extent`) {
+		if !strings.Contains(line, `operation="query_steps_cache"`) && !strings.Contains(line, `operation="stats_extent`) &&
+			!strings.Contains(line, `operation="identity_fold_hours"`) {
 			continue
 		}
 		if !strings.Contains(line, `outcome="hit`) && !strings.Contains(line, `outcome="partial`) {

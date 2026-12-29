@@ -1581,7 +1581,7 @@ jobs:
       - name: Preserve failed core stack diagnostics
         if: (failure() || cancelled()) && matrix.group.name == 'core'
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: 3
         working-directory: test/e2e-compat
         run: |
           out="$RUNNER_TEMP/e2e-compat-core-diagnostics"
@@ -1597,6 +1597,9 @@ jobs:
               printf '{"missing":true}\n' > "$out/$service-state.json"
             fi
             docker compose logs --no-color --timestamps --tail=500 "$service" > "$out/$service.log" 2>&1 || true
+            # The whole log, compressed: a failing test's time (a tail test prints the time of its wait) is
+            # usually minutes before the last 500 lines.
+            { docker compose logs --no-color --timestamps "$service" 2>&1 || true; } | gzip -6 > "$out/$service-full.log.gz" || true
           done
 
       - name: Upload failed core stack diagnostics
@@ -1699,7 +1702,7 @@ jobs:
           export FLEET_PROOF_REPORT="$RUNNER_TEMP/fleet-peer-cache-proof-rf$rf.json"
           docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
           docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
-          go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers|TestFleet_DeleteTombstonesReachEveryReplica|TestFleet_LogfmtFlagScreenVerdictsReachPeers|TestFleet_LogfmtUnterminatedVerdictsReachPeers|TestFleet_LogfmtDirtyIndexReachesPeers|TestFleet_LogfmtLineBoundEdgeHourReachesPeers|TestFleet_LogfmtWithoutFoldedStepsReachPeers|TestFleet_AlikeKeysRootAnswerReachesPeers|TestFleet_RankedRootsRepeatAndMovedWindowsReadLittle|TestFleet_StreamLabelNamesVerbatimAcrossReplicas)$' ./test/e2e-fleet/
+          go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers|TestFleet_DeleteTombstonesReachEveryReplica|TestFleet_LogfmtFlagScreenVerdictsReachPeers|TestFleet_LogfmtUnterminatedVerdictsReachPeers|TestFleet_LogfmtDirtyIndexReachesPeers|TestFleet_LogfmtLineBoundEdgeHourReachesPeers|TestFleet_LogfmtWithoutFoldedStepsReachPeers|TestFleet_AlikeKeysRootAnswerReachesPeers|TestFleet_RankedRootsRepeatAndMovedWindowsReadLittle|TestFleet_StreamLabelNamesVerbatimAcrossReplicas|TestFleet_IdentityFoldHoursReachPeers)$' ./test/e2e-fleet/
           docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
           # The fleet flight is off by default: its own test runs on a fleet that has it on, fresh for each RF.
           export FLEET_FLIGHT_ARG="-fleet-flight=true"

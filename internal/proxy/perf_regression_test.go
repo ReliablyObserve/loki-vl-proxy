@@ -413,9 +413,9 @@ func TestCollectRangeMetric_GroupByParsedLabel_SlowPath(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		// Two entries with different "method" parsed field → two series with method label.
-		line1 := fmt.Sprintf(`{"_time":%q,"_stream":%q,"method":"GET","_msg":"x"}`,
+		line1 := fmt.Sprintf(`{"_time":%q,"_stream":%q,"method":"GET","_msg":"{\"method\":\"GET\"}"}`,
 			base.Format(time.RFC3339Nano), stream)
-		line2 := fmt.Sprintf(`{"_time":%q,"_stream":%q,"method":"POST","_msg":"y"}`,
+		line2 := fmt.Sprintf(`{"_time":%q,"_stream":%q,"method":"POST","_msg":"{\"method\":\"POST\"}"}`,
 			base.Add(time.Second).Format(time.RFC3339Nano), stream)
 		_, _ = fmt.Fprintln(w, line1)
 		_, _ = fmt.Fprintln(w, line2)
@@ -426,7 +426,7 @@ func TestCollectRangeMetric_GroupByParsedLabel_SlowPath(t *testing.T) {
 	params := url.Values{}
 	// Use a parser stage query so includeParsedLabels=true for slow path.
 	// sum by (method) forces groupBy=["method"] with parsed labels.
-	params.Set("query", `sum by (method) (rate({app="api"} | unpack_json [2m]))`)
+	params.Set("query", `sum by (method) (rate({app="api"} | json [2m]))`)
 	params.Set("start", strconv.FormatInt(base.Unix(), 10))
 	params.Set("end", strconv.FormatInt(base.Add(5*time.Minute).Unix(), 10))
 	params.Set("step", "30")

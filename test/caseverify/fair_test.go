@@ -161,6 +161,13 @@ func TestPatternsCompareByTotalAndFromLokisFirstBucket(t *testing.T) {
 		{name: "Loki mined later", loki: pat(e("a", `[30,5],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`)), cut: true},
 		{name: "Loki mined later and a common bucket differs", loki: pat(e("a", `[30,5],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,6],[50,5],[60,1]`)), differs: true, cut: true},
 		{name: "a pattern only the proxy has after the cut", loki: pat(e("a", `[30,5],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`), e("b", `[40,2]`)), differs: true, cut: true},
+		// The 30-line rule over what Loki mined: a pattern the proxy answers with its 30 lines, fewer than 30 of them from
+		// Loki's first bucket on, is one Loki would not answer from the lines it mined.
+		{name: "a proxy-only pattern of 30 lines, under 30 after the cut", loki: pat(e("a", `[30,5],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`), e("c", `[10,10],[20,10],[30,4],[40,3],[50,3]`)), cut: true},
+		{name: "a proxy-only pattern of 30 lines, all before the cut", loki: pat(e("a", `[30,5],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`), e("c", `[10,30]`)), cut: true},
+		{name: "a proxy-only pattern of 30 lines after the cut", loki: pat(e("a", `[30,5],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`), e("c", `[10,10],[30,10],[40,10],[50,10]`)), differs: true, cut: true},
+		{name: "a proxy-only pattern under 30 lines in all", loki: pat(e("a", `[30,5],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`), e("c", `[10,20],[40,2]`)), differs: true, cut: true},
+		{name: "no cut, a proxy-only pattern of 30 lines", loki: pat(e("a", `[10,4],[20,5],[30,9],[40,5]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,5]`), e("c", `[10,20],[20,5],[30,5]`)), differs: true},
 		{name: "the proxy lacks the start", loki: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[30,9],[40,5],[50,5],[60,1]`)), differs: true},
 		{name: "the proxy lacks the end", loki: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9]`)), differs: true},
 		{name: "Loki lacks the end", loki: pat(e("a", `[10,4],[20,5],[30,9]`)), proxy: pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`)), differs: true},
@@ -301,4 +308,32 @@ func TestVariantsAreNamedAsInTheComposeFile(t *testing.T) {
 	if p.Variant != lokiProfileVariant || p.Blocked != "" {
 		t.Errorf("variant %q blocked %q", p.Variant, p.Blocked)
 	}
+}
+
+func TestPatternsCutBelowTheMinimumAreNamed(t *testing.T) {
+	pat := func(entries ...string) Answer {
+		return ok(`{"status":"success","data":[` + strings.Join(entries, ",") + `]}`)
+	}
+	e := func(p, samples string) string {
+		return `{"pattern":"` + p + `","level":"info","samples":[` + samples + `]}`
+	}
+	loki := pat(e("a", `[30,5],[40,5],[50,5],[60,1]`))
+	proxy := pat(e("a", `[10,4],[20,5],[30,9],[40,5],[50,5],[60,1]`), e("c", `[10,10],[20,10],[30,4],[40,3],[50,3]`))
+	cut := patternCut(loki, proxy)
+	if !strings.Contains(cut, `{"level":"info","pattern":"c"} (10 of 30 lines)`) || strings.Contains(cut, `"pattern":"a"`) {
+		t.Errorf("the left-out pattern is not named alone: %q", cut)
+	}
+	// A pattern Loki answers is never left out, whatever the proxy holds of it after the cut.
+	both := pat(e("a", `[30,5],[40,5],[50,5],[60,1]`), e("c", `[40,1]`))
+	if got := cutBelowMinLines(parse(both), parse(proxy)); len(got) != 0 {
+		t.Errorf("a pattern Loki has is left out: %+v", got)
+	}
+	if d := CompareWith([]string{facetData}, both, proxy, Options{Patterns: true}); len(d) == 0 {
+		t.Error("a pattern both sides answer with other samples is a difference")
+	}
+	// Without a cut nothing is left out.
+	if got := cutBelowMinLines(parse(proxy), parse(proxy)); got != nil {
+		t.Errorf("no cut: %+v", got)
+	}
+	parse(ok(`{}`)).dropPatterns([]cutPattern{{key: "x"}})
 }

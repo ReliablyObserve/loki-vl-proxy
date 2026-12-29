@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // Options are the parts of a request the comparison needs beyond the facets.
@@ -260,15 +261,119 @@ func patternRange(l, p parsed) (low, high any) {
 	return low, high
 }
 
-// patternCut says from when a patterns answer is compared, when that is later than the proxy's first bucket.
-func patternCut(loki, proxy Answer) string {
-	l, p := parse(loki), parse(proxy)
+// cutStart is Loki's first mined bucket when the proxy's patterns start more than a bucket before it (the answers are
+// compared from there on), else nil.
+func cutStart(l, p parsed) any {
 	bl, bp := l.bucketsOf(), p.bucketsOf()
 	if len(bl) == 0 || len(bp) < 2 || !tsLess(bp[1], bl[0]) {
+		return nil
+	}
+	return bl[0]
+}
+
+// patternCut says from when a patterns answer is compared, when that is later than the proxy's first bucket, and
+// which of the proxy's patterns are left out for the cut (cutBelowMinLines).
+func patternCut(loki, proxy Answer) string {
+	l, p := parse(loki), parse(proxy)
+	at := cutStart(l, p)
+	if at == nil {
 		return ""
 	}
-	return fmt.Sprintf("patterns are compared after %s, Loki's first mined bucket; the proxy's start at %s and its earlier samples are not compared",
-		tsText(bl[0]), tsText(bp[0]))
+	out := fmt.Sprintf("patterns are compared after %s, Loki's first mined bucket; the proxy's start at %s and its earlier samples are not compared",
+		tsText(at), tsText(p.bucketsOf()[0]))
+	if left := cutBelowMinLines(l, p); len(left) > 0 {
+		names := make([]string, 0, len(left))
+		for _, c := range left {
+			names = append(names, fmt.Sprintf("%s (%g of %g lines)", c.key, c.after, c.total))
+		}
+		out += fmt.Sprintf("; the proxy's patterns of at least %d lines with fewer from that bucket on, which Loki by the same rule "+
+			"could not answer from the lines it mined, are not compared: %s", patternMinLines, strings.Join(names, ", "))
+	}
+	return out
+}
+
+// patternMinLines is the fewest lines a pattern holds in the range for Loki to answer it: Loki's observed behaviour (a
+// pattern of 29 lines in the range is left out, one of 30 answered), the rule both sides' answers follow.
+const patternMinLines = 30
+
+// patternKey is a pattern of an answer without its samples: the pattern and its level.
+func patternKey(item any) string {
+	m, _ := item.(map[string]any)
+	key := map[string]any{}
+	for k, v := range m {
+		if k != "samples" {
+			key[k] = v
+		}
+	}
+	return canonical(key)
+}
+
+// cutPattern is a pattern of the proxy's that the cut takes below the 30-line rule: its key (patternKey), its lines at
+// or after Loki's first mined bucket and its lines in all.
+type cutPattern struct {
+	key          string
+	after, total float64
+}
+
+// cutBelowMinLines are the proxy's patterns that Loki does not answer and that the cut takes
+// below the 30-line rule: the proxy answers them with at least patternMinLines lines, fewer of which lie at or after
+// Loki's first mined bucket. Loki mined no line before that bucket, so by the same rule it could not answer them. A
+// pattern under the rule in all is the proxy's own difference and stays; Loki's patterns are never touched.
+func cutBelowMinLines(l, p parsed) []cutPattern {
+	at := cutStart(l, p)
+	if at == nil {
+		return nil
+	}
+	lokis := map[string]bool{}
+	lokiList, _ := field(l.doc, "data").([]any)
+	for _, item := range lokiList {
+		lokis[patternKey(item)] = true
+	}
+	var out []cutPattern
+	list, _ := field(p.doc, "data").([]any)
+	for _, item := range list {
+		key := patternKey(item)
+		if lokis[key] {
+			continue
+		}
+		total, after := 0.0, 0.0
+		samples, _ := field(item, "samples").([]any)
+		for _, s := range samples {
+			if pair, _ := s.([]any); len(pair) == 2 {
+				n, _ := number(pair[1])
+				total += n
+				if !tsLess(pair[0], at) {
+					after += n
+				}
+			}
+		}
+		if total >= patternMinLines && after < patternMinLines {
+			out = append(out, cutPattern{key: key, after: after, total: total})
+		}
+	}
+	return out
+}
+
+// dropPatterns removes the patterns cutBelowMinLines named from an answer.
+func (p parsed) dropPatterns(named []cutPattern) {
+	if len(named) == 0 {
+		return
+	}
+	drop := map[string]bool{}
+	for _, c := range named {
+		drop[c.key] = true
+	}
+	data, _ := p.doc.(map[string]any)
+	list, _ := data["data"].([]any)
+	var kept []any
+	for _, item := range list {
+		if !drop[patternKey(item)] {
+			kept = append(kept, item)
+		}
+	}
+	if data != nil && list != nil {
+		data["data"] = kept
+	}
 }
 
 // byTotal reports whether a patterns answer lists its patterns by their total, highest first, as Loki does.
@@ -346,7 +451,9 @@ func CompareWith(facets []string, loki, proxy Answer, o Options) []Difference {
 		// Each side lists its patterns by their total, and patterns of one total in no fixed order (Loki changes it
 		// between two reads). Once both orders are proven to be by total, the patterns compare as a set.
 		ordered := l.byTotal() && p.byTotal()
+		below := cutBelowMinLines(l, p)
 		trimPatternEdges(l, p)
+		p.dropPatterns(below)
 		if ordered {
 			l.sortPatterns()
 			p.sortPatterns()

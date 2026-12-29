@@ -62,6 +62,22 @@ stats/field routes and truncated Drilldown results can use other caches, but
 must not be treated as complete retained points. These fixed labels are
 exported through the existing Prometheus and OTLP internal-operation families.
 
+A `sum without (...)` over a bare `| logfmt` count or byte count whose window
+holds more than 2,000 distinct lines streams its answer and keeps no settled
+points. It keeps its settled buckets instead, folded into the sum's series, one
+entry per split, under the extent cache's TTL and freshness:
+
+```promql
+sum by (outcome) (
+  rate(loki_vl_proxy_internal_operation_total{operation="identity_fold_hours"}[5m])
+)
+```
+
+`hit` means no line read was sent, `partial` that only the buckets no entry held
+were read, and `miss` that the whole window was read. `stored` counts background
+admissions, not requests. A window whose read names an `__error__` line stores
+nothing, so its repeats stay `miss` or `partial`.
+
 For parser-dependent metrics, inspect
 `loki_vl_proxy_parser_metric_evaluations_total{evaluator,reason}`. `raw_rows`
 with `probe` means a parse-risk check required exact row evaluation;

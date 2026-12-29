@@ -107,6 +107,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HISTORY = os.path.join(HERE, "history")
 COLS = ["shape", "range", "status", "p50", "cold", "loki_p50", "loki_cold", "loki_status", "parity", "base_p50",
         "verdict", "loki_cold_computed", "like_for_like"]
+LOKI_REFERENCE = "stored-once"  # Loki on a new process, each line held once (stack.fresh_loki); older lines have no mark
 SPARK = "▁▂▃▄▅▆▇█"
 SHAPES = os.path.join(HERE, "shapes.json")
 # What one full daily measurement is: this many runs per shape x range and
@@ -166,7 +167,7 @@ def entry(summary, commit=""):
             "label": summary.get("label", ""),
             "baseline": b, "candidate": c, "reference": r, "runs": summary.get("runs"),
             "valid": summary.get("valid", True), "restarts": [summary.get("restart_before"), summary.get("restart_after")],
-            "cols": COLS, "rows": rows}
+            "loki_reference": LOKI_REFERENCE, "cols": COLS, "rows": rows}
 
 
 def load_spec():
@@ -587,7 +588,8 @@ def alerts(directory=HISTORY, sets=None, spec=None, bounds=None):
             continue
         looked.add(name)
         # Earlier full lines, newest first, each with its rows.
-        older = [(e, rows_of(e)) for e in reversed(entries[:-1]) if e.get("valid", True) and is_full(e, want)]
+        older = [(e, rows_of(e)) for e in reversed(entries[:-1]) if e.get("valid", True) and is_full(e, want)
+                 and e.get("loki_reference") == new.get("loki_reference")]
         cur = rows_of(new)
         commit = commit or short(new.get("commit"))
         if older:
@@ -812,7 +814,7 @@ def acceptance_history(directory=HISTORY, spec=None):
         for profile in over2x.PROFILES:
             for e in read(os.path.join(directory, history_name(name, profile))):
                 if e.get("valid", True) and is_full(e, want):
-                    d = runs.setdefault(run_of(e), {"date": e["date"], "profiles": {}})
+                    d = runs.setdefault(run_of(e), {"date": e["date"], "ref": e.get("loki_reference"), "profiles": {}})
                     d["date"] = min(d["date"], e["date"])
                     p = d["profiles"].setdefault(profile, {"sets": 0, "bands": {}})
                     p["sets"] += 1
@@ -827,7 +829,7 @@ def acceptance_history(directory=HISTORY, spec=None):
                                                                  "share_green")}
                                     for m in dist}}
         out.append({"date": d["date"], **({"measured_at": key[0]} if "T" in key[0] else {}),
-                    "commits": [short(key[1])], "profiles": profiles})
+                    "commits": [short(key[1])], **({"loki_reference": d["ref"]} if d["ref"] else {}), "profiles": profiles})
     return {"about": "The distribution of proxy ÷ Loki over the rows each weekly run compared, one entry per run (both answered 200; "
                      "on cold, Loki's results cache did not answer), per Loki profile (aligned: the stack's Loki; "
                      "loki-defaults: Loki with its own defaults; days before the profiles existed are aligned, "

@@ -59,4 +59,4 @@ gap:
   proxy: 'exact counts'
   planned_test: 'bench/parity cross-check (run.py loki_own_counts); TestDrilldown_IndexStatsLikeLoki (test/e2e-compat, group drilldown); test_seed_index_stats_checks_one_window_against_loki_itself and test_seed_stats_require_same_window_both_builds_and_verified_loki_counts (bench/visual/tests)'
   clusters:
-    - 00a34ca2
+    - 1613892d

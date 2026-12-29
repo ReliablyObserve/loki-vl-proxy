@@ -2626,6 +2626,25 @@
    ]
   },
   {
+   "id": "explore-sum-without-logfmt-busy",
+   "kind": "explore",
+   "query": "sum without (pod, tx_id, amount, latency_ms, user_id) (count_over_time({app=\"payment-service\"} | logfmt [5m]))",
+   "ranges": [
+    "1h"
+   ],
+   "ci_ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/logfmt-identity-without-busy-service",
+    "metric-series-identity",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/logfmt-identity-without-busy-service"
+   ]
+  },
+  {
    "id": "explore-topk-sum-without",
    "kind": "explore",
    "query": "topk(5, sum without (pod) (rate({service_name=\"payment-service\"} | logfmt amount | unwrap amount [$__auto])))",

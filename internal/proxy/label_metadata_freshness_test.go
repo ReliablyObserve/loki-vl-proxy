@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +23,8 @@ import (
 type freshnessVL struct {
 	grow  atomic.Bool
 	calls atomic.Int64
-	delay time.Duration
+	// gate, when set, holds every listing call until it closes.
+	gate atomic.Pointer[chan struct{}]
 }
 
 func (f *freshnessVL) server(t *testing.T) *httptest.Server {
@@ -43,8 +45,8 @@ func (f *freshnessVL) server(t *testing.T) *httptest.Server {
 			writeVLFieldNames(w, nil)
 			return
 		}
-		if f.delay > 0 {
-			time.Sleep(f.delay)
+		if g := f.gate.Load(); g != nil {
+			<-*g
 		}
 		switch r.URL.Path {
 		case "/select/logsql/stream_field_names", "/select/logsql/field_names":
@@ -92,7 +94,10 @@ func newFreshnessProxyStaleness(t *testing.T, vlURL string, freshness, maxStalen
 		LogLevel:                      "error",
 		MetadataCacheFreshness:        freshness,
 		RecentTailRefreshMaxStaleness: maxStaleness,
-		CompatCache:                   cache.New(60*time.Second, 100),
+		// As shipped: without the bound a burst of listings opens more
+		// connections at once than a listener may have waiting (128 on macOS).
+		MetadataInventoryMaxConcurrentReads: DefaultMetadataInventoryMaxConcurrentReads,
+		CompatCache:                         cache.New(60*time.Second, 100),
 		TenantMap: map[string]TenantMapping{
 			"a": {AccountID: "10", ProjectID: "0"},
 			"b": {AccountID: "20", ProjectID: "0"},
@@ -220,12 +225,12 @@ func TestMetadataFreshness_LabelValuesNearNowIncludeNewValue(t *testing.T) {
 
 // Requests of one cache bucket carry different start/end values, so their
 // backend calls differ and the VictoriaLogs call coalescer cannot merge them:
-// only the shared refetch (labelRefreshGroup) keeps 12 concurrent near-now
-// refetches to one backend pass.
+// only the shared request (serveFlight) and, behind it, the shared refetch
+// (labelRefreshGroup) keep 12 concurrent near-now refetches to one backend pass.
 //
 // conformance: semantics/metadata-answers-include-last-24h-like-loki
 func TestMetadataFreshness_ConcurrentNearNowRefetchesShareOnePass(t *testing.T) {
-	vl := &freshnessVL{delay: 100 * time.Millisecond}
+	vl := &freshnessVL{}
 	// Entry age is read on the cache clock, which the test moves explicitly. A
 	// max-staleness of seconds, not milliseconds, keeps the entry a refetch
 	// writes fresh for the whole burst however long the scheduler delays a
@@ -250,8 +255,15 @@ func TestMetadataFreshness_ConcurrentNearNowRefetchesShareOnePass(t *testing.T) 
 	restoreAgain := cache.AdvanceClockForTesting(30 * time.Second) // stale again
 	defer restoreAgain()
 	before = vl.calls.Load()
+	// The backend answers once all 12 requests run or wait for a refetch, so
+	// none of them can come late and start another one.
+	gate := make(chan struct{})
+	vl.gate.Store(&gate)
+	open := sync.OnceFunc(func() { close(gate) })
+	defer open()
+	const requests = 12
 	var wg sync.WaitGroup
-	for i := 0; i < 12; i++ {
+	for i := range requests {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -261,10 +273,37 @@ func TestMetadataFreshness_ConcurrentNearNowRefetchesShareOnePass(t *testing.T) 
 			}
 		}(i)
 	}
-	wg.Wait()
-	if passes := vl.calls.Load() - before; passes > 2*onePass {
-		t.Fatalf("12 concurrent refetches made %d backend calls, one pass is %d", passes, onePass)
+	for deadline := time.Now().Add(time.Minute); sharedRefetchGoroutines() < requests; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d requests run or wait for a refetch", sharedRefetchGoroutines(), requests)
+		}
 	}
+	open()
+	wg.Wait()
+	// Two passes when the burst crosses the edge of a cache bucket.
+	if passes := vl.calls.Load() - before; passes > 2*onePass {
+		t.Fatalf("%d concurrent refetches made %d backend calls, one pass is %d", requests, passes, onePass)
+	}
+}
+
+// sharedRefetchGoroutines counts the requests that run a listing refetch or
+// wait for the one of another request.
+func sharedRefetchGoroutines() int {
+	buf := make([]byte, 1<<20)
+	n := runtime.Stack(buf, true)
+	for ; n == len(buf); n = runtime.Stack(buf, true) {
+		buf = make([]byte, 2*len(buf))
+	}
+	count := 0
+	for g := range strings.SplitSeq(string(buf[:n]), "\n\n") {
+		if !strings.Contains(g, "created by ") || !strings.Contains(g, ".TestMetadataFreshness_ConcurrentNearNowRefetchesShareOnePass in goroutine") {
+			continue // another test's
+		}
+		if strings.Contains(g, "cache.(*Flight).Wait(") || strings.Contains(g, "singleflight.(*Group).Do(") && strings.Contains(g, ".syncFetchStringsAt(") {
+			count++
+		}
+	}
+	return count
 }
 
 // conformance: semantics/metadata-answers-include-last-24h-like-loki

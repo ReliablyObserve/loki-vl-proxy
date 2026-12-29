@@ -36,9 +36,9 @@ fresh runner and opens a bot pull request with what it writes:
 
   python3 bench/ab/daily.py --out /tmp/ab-daily                 # everything
   python3 bench/ab/daily.py --out /tmp/ab-daily --sets control --max-range 3h --runs 3 --no-write
-  python3 bench/ab/daily.py --out /tmp/ab-smoke --smoke         # the daily report's perf smoke (smoke.py)
+  python3 bench/ab/daily.py --out /tmp/ab-smoke --smoke         # the daily report's perf smoke (perfhistory smoke-write)
 
---smoke measures the main shapes of every set at 1h and 6h (bench/ab/smoke.py), three runs each, and writes only
+--smoke measures the main shapes of every set at 1h and 6h (test/perf/history smoke.go), three runs each, and writes only
 its own history (bench/ab/history/daily-smoke/) and <out>/smoke.json and smoke.md: results/, the weekly history,
 its trend, ratchet and above-2x list, and every report and README section are left alone.
 
@@ -66,7 +66,6 @@ import selection  # noqa: E402
 import history  # noqa: E402
 import over2x  # noqa: E402
 import pr_smoke  # noqa: E402
-import smoke  # noqa: E402
 import stack  # noqa: E402
 
 ROOT = stack.ROOT
@@ -82,14 +81,28 @@ SITE_DATA_FILE = "website/src/data/quality-vs-loki.json"
 DAILY_BATCH, DAILY_INTERVAL = 60, 30
 
 
+def perfhistory(*args):
+    """The standard output of test/perf/cmd/perfhistory, the Go program that keeps the weekly and the smoke history."""
+    return subprocess.run(["go", "run", "./test/perf/cmd/perfhistory", *args], cwd=ROOT, check=True,
+                          stdout=subprocess.PIPE, text=True).stdout
+
+
+def write_history(summaries, out, commit):
+    """The weekly history after a run: lines, trend, acceptance and alerts (perfhistory weekly-write)."""
+    with open(os.path.join(out, "summaries.json"), "w") as f:
+        json.dump(summaries, f)
+    return perfhistory("weekly-write", "-dir", history.HISTORY, "-out", out, "-commit", commit,
+                       os.path.join(out, "summaries.json")).split()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, help="scratch directory for raw rows, logs and binaries")
     ap.add_argument("--baseline-ref", default="", help="default: newest v* tag reachable from HEAD")
     ap.add_argument("--sets", default="", help="comma-separated sets (default: all)")
-    ap.add_argument("--max-range", default=None, help=f"default {history.FULL_MAX_RANGE} ({smoke.MAX_RANGE} with --smoke)")
-    ap.add_argument("--runs", type=int, default=None, help=f"default {history.FULL_RUNS} ({smoke.RUNS} with --smoke)")
-    ap.add_argument("--smoke", action="store_true", help="the daily perf smoke (smoke.py): main shapes, 1h and 6h")
+    ap.add_argument("--max-range", default=None, help=f"default {history.FULL_MAX_RANGE} (the smoke's with --smoke)")
+    ap.add_argument("--runs", type=int, default=None, help=f"default {history.FULL_RUNS} (the smoke's with --smoke)")
+    ap.add_argument("--smoke", action="store_true", help="the daily perf smoke (perfhistory smoke-plan): main shapes, 1h and 6h")
     ap.add_argument("--long-runs", type=int, default=3, help="runs of ranges >= 24h for the baseline build")
     ap.add_argument("--noise", type=float, default=0.25)
     ap.add_argument("--min-delta", type=float, default=0.05)
@@ -104,10 +117,11 @@ def main():
     ap.add_argument("--keep-stack", action="store_true")
     stack.stack_args(ap, profile=False)
     args = ap.parse_args()
+    smoke = json.loads(perfhistory("smoke-plan")) if args.smoke else {}
     if args.max_range is None:
-        args.max_range = smoke.MAX_RANGE if args.smoke else history.FULL_MAX_RANGE
+        args.max_range = smoke["max_range"] if args.smoke else history.FULL_MAX_RANGE
     if args.runs is None:
-        args.runs = smoke.RUNS if args.smoke else history.FULL_RUNS
+        args.runs = smoke["runs"] if args.smoke else history.FULL_RUNS
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
@@ -122,7 +136,7 @@ def main():
     max_secs = range_defs[args.max_range][0]
     sets = [s for s in args.sets.split(",") if s] or list(spec["sets"])
     # The smoke's shapes and ranges per set; a set with neither of its ranges is the weekly run's alone.
-    smoke_plan = smoke.plan(spec) if args.smoke else {}
+    smoke_plan = smoke.get("sets", {})
     if args.smoke:
         sets = [s for s in sets if s in smoke_plan]
     baseline = args.baseline_ref or pr_smoke.git("describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD")
@@ -156,6 +170,7 @@ def main():
         try:
             trees.update(stack.build_and_seed(st, [("main", None, bins["main"]), ("release", baseline, bins["release"])],
                                               (seed_s, end, args.seed_timeout, DAILY_BATCH, DAILY_INTERVAL)))
+            st.fresh_loki(seed_s, end, args.seed_timeout)
         except BaseException as e:
             trees.update(getattr(e, "trees", {}))
             raise
@@ -169,8 +184,9 @@ def main():
             if profile == "aligned" and args.profiles == "auto" and not any(supported.values()):
                 skipped[profile] = "the built binaries do not know -align-queries-with-step"
                 continue
-            restarted = profile != profiles[0]  # the first profile runs on the Loki the seed wrote to
+            restarted = profile != profiles[0]
             settings = st.set_profile(profile, (end - seed_s, end), args.seed_timeout)
+            st.loki_reads("check", st.loki, stack.count_query(600), end - seed_s, end)
             first = len(proxies)
             stack.start_proxies(specs, out, st, args.service, proxies, profile=profile, supported=supported,
                                 calls_header=calls_header)
@@ -189,7 +205,7 @@ def main():
                                               label="daily-smoke" if args.smoke else "daily",
                                               extra=["--long-runs", f"release={args.long_runs}", "--proxy-metrics",
                                                      # The smoke measures an exact repeat apart from the repeat that moves
-                                                     # the window (perf_matrix.py --exact-repeat, judged in smoke.py).
+                                                     # the window (perf_matrix.py --exact-repeat, judged by perfhistory).
                                                      *(["--exact-repeat"] if args.smoke else [])],
                                               profile=profile, unlike=unlike)
                 summary["baseline_ref"], summary["commit"] = baseline, head
@@ -223,11 +239,10 @@ def main():
         stack.log("run invalid (VictoriaLogs restarted); nothing written")
         return 2
     if args.smoke:
-        verdict = smoke.write(summaries, out, measured_at[:10], head)
-        stack.log(f"smoke: {verdict['rows']} rows, {len(verdict['over_2x'])} above 2x Loki, "
-                  f"{len(verdict['ratchet_lost'])} ratchet rows lost; history in {smoke.DIRECTORY}")
+        with open(os.path.join(out, "summaries.json"), "w") as f:
+            json.dump(summaries, f)
+        perfhistory("smoke-write", "-out", out, "-date", measured_at[:10], "-commit", head, os.path.join(out, "summaries.json"))
         return 0
-    written = []
     # results/ is what the README and the reports show, and they state one run: only a full run of every set
     # replaces it. A run of some sets, or a cut-down one, still enters the history (judged if it is a full
     # measurement of its sets) but leaves the figures of the last complete run alone.
@@ -241,25 +256,7 @@ def main():
         if complete:
             with open(os.path.join(RESULTS, f"daily-{summary['set']}{suffix}.json"), "w") as f:
                 json.dump(summary, f, indent=1)
-        if history.append(summary, commit=head)[1] and summary["set"] not in written:
-            written.append(summary["set"])
-    with open(os.path.join(history.HISTORY, "trend.md"), "w") as f:
-        f.write(history.trend())
-    # The distribution per day, from the history lines (apart from the alerts: their failure must not leave it stale).
-    history.write_acceptance()
-    # Only the sets this run wrote: a manual run of one set must not report the others' old lines again.
-    # Alerts are a report: a failure here is logged and the day is still delivered.
-    try:
-        found = history.write_alerts(history.HISTORY, written, os.path.join(out, "alerts.json"),
-                                     os.path.join(out, "alerts.md"), os.path.join(out, "alerts-body.md"))
-        stack.log(f"alerts: {len(found['regressions'])} regressions, {len(found['improvements'])} improvements, "
-                  f"{len(found['ratchet_lost'])} ratchet losses, {len(found['loki_failed'])} Loki failures, "
-                  f"ratchet {len(found['ratchet'])} rows (+{len(found['ratchet_added'])}, "
-                  f"{found['ratchet_unmeasured']} not measured), above 2x Loki {len(found['over_2x'])} rows "
-                  f"(+{len(found['over_2x_added'])}, -{len(found['over_2x_removed'])}, "
-                  f"{len(found['over_2x_new'])} pending add)")
-    except Exception as e:  # noqa: BLE001
-        stack.log(f"alerts failed, the day is delivered without them: {e!r}")
+    write_history(summaries, out, head)
     for script in ("perf_evidence.py", "gaps.py"):
         subprocess.run([PY, os.path.join(ROOT, "conformance/scripts", script)], cwd=ROOT, check=True)
     # The README and docs section states this day's figures (perf_evidence.py --quality-summary).

@@ -38,7 +38,7 @@ gap:
   proxy: The full HTTP 400 JSONParserErr text differs.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
   clusters:
-    - '5b73721f'
-    - 'bdfa90bc'
-    - '3d77fea7'
-    - '4af67d5b'
+    - '48f87d46'
+    - 'f0d43291'
+    - '511c91cb'
+    - '9161f671'

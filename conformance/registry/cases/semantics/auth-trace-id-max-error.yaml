@@ -35,9 +35,9 @@ gap:
   proxy: Both responses fail with SampleExtractionErr but identify the failure differently.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
   clusters:
-    - '018b8e6e'
-    - 'e5cc5246'
-    - 'b52e32a4'
-    - '4b286b36'
-    - '789ba698'
-    - 'e0d23d40'
+    - '06f5590e'
+    - '694332b8'
+    - '0d15cd0e'
+    - '3186e90d'
+    - 'b2086e93'
+    - 'a500fcd4'

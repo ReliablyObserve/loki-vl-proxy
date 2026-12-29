@@ -20,7 +20,7 @@ package cluster
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha1" // #nosec G505 -- a content identifier the registry claims clusters by, not a security control
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -157,9 +157,10 @@ func impactOf(row Row) string {
 	return base
 }
 
-// SignatureID is the cluster id of a signature: registry cases claim clusters by it.
+// SignatureID is the cluster id of a signature: registry cases claim clusters by it. It is the first 8 hex digits
+// of the SHA-256 of the signature's JSON; ids made before 2026-12-29 took them from SHA-1.
 func SignatureID(signature []string) string {
-	sum := sha1.Sum([]byte(pyJSON(signature))) // #nosec G401 -- see the import
+	sum := sha256.Sum256([]byte(pyJSON(signature)))
 	return hex.EncodeToString(sum[:])[:8]
 }
 

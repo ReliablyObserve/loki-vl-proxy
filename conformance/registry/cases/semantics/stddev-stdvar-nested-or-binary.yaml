@@ -74,4 +74,4 @@ gap:
   proxy: 'the translator text of the nested level: the group line counts, the total line count, or a dropped ranking'
   planned_test: 'TestCompat_StddevStdvarNestedAndBinary (test/e2e-compat, group core)'
   clusters:
-    - "be6066e1"
+    - "b2c6543b"

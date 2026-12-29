@@ -65,8 +65,8 @@ gap:
   planned_test: Expand existing registry-driven Loki/VictoriaLogs and API/Grafana comparisons for the recorded query
     facets; retain complete answers and evaluation-grid evidence.
   clusters:
-    - d650bcfb
-    - d4b04b0c
-    - 3e94d798
-    - 47dddcfb
-    - 45b19b82
+    - 2397e58e
+    - 2bfe327e
+    - cff8d50b
+    - 2b881b3f
+    - 00cb694c

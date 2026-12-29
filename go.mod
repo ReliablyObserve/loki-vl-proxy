@@ -3,6 +3,7 @@ module github.com/ReliablyObserve/Loki-VL-proxy
 go 1.27.5
 
 require (
+	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/dustin/go-humanize v1.1.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/grafana/jsonparser v0.0.0-20241004153430-023329977675

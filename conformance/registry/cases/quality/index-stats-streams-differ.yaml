@@ -46,4 +46,4 @@ gap:
   proxy: 'streams with a line in the window (exact)'
   planned_test: 'TestDrilldown_IndexStatsLikeLoki (test/e2e-compat, group drilldown); bench/visual/tests/test_compare.py test_index_stats_bodies_name_both_sides_numbers'
   clusters:
-    - 2a68e26c
+    - 2b7c6d7c

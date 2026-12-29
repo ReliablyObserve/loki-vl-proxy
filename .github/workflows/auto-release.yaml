@@ -121,8 +121,7 @@ jobs:
           set -euo pipefail
           if ! go test ./... -count=1 -timeout=30m -json -coverprofile=coverage.out > test-results.json 2> test-stderr.log; then
             echo "::error::unit tests failed while collecting release metrics"
-            jq -r 'select(.Action=="fail" and .Test != null) | "\(.Package) \(.Test)"' test-results.json | sort -u
-            jq -r 'select(.Action=="output" and .Test != null) | .Output' test-results.json | grep -E -- '--- FAIL|_test\.go:[0-9]+:' | head -50 || true
+            python3 scripts/ci/failing_test_output.py test-results.json || true
             tail -20 test-stderr.log || true
             exit 1
           fi
@@ -138,9 +137,44 @@ jobs:
       - name: Helm lint
         run: helm lint charts/loki-vl-proxy/
 
-  publish-release:
+  # GitHub refuses the release bot's tag on a commit whose workflow files main has
+  # changed since (its token has no workflow scope). Such a run ends here, green and
+  # before anything is built or attested: the push that changed the file started its
+  # own run, which waits behind this one, validates the newer main and releases it.
+  # The job runs main's own code and only reads the release commit.
+  check-release-commit:
     needs: [prepare-release, validate-release]
     if: needs.prepare-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      taggable: ${{ steps.commit.outputs.taggable }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Check that the validated commit can still be tagged
+        id: commit
+        env:
+          RELEASE_SHA: ${{ needs.prepare-release.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          git update-ref refs/release/commit "${RELEASE_SHA}"
+          go run ./test/releasecommit >> "$GITHUB_OUTPUT"
+
+  publish-release:
+    needs: [prepare-release, validate-release, check-release-commit]
+    if: needs.prepare-release.outputs.should_release == 'true' && needs.check-release-commit.outputs.taggable == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -397,7 +431,10 @@ jobs:
       # The tag is created here, after the gate, and not at the start of the job:
       # a release that fails the scan then leaves no v* tag behind. Release tags
       # cannot be moved or deleted, so a tag with no release would burn its version.
+      # Every later step runs only when this one says that the tag exists: a workflow
+      # file that main changed during the build ends the run here without a release.
       - name: Create release tag
+        id: tag
         env:
           RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
           WORKFLOW_TOKEN: ${{ github.token }}
@@ -432,6 +469,13 @@ jobs:
           else
             git tag "${TAG}" "${RELEASE_SHA}"
             if ! git_as "${PRIMARY_TOKEN}" push origin "refs/tags/${TAG}"; then
+              # The check of check-release-commit again, for a change that landed since.
+              git update-ref refs/release/commit "${RELEASE_SHA}"
+              COMMIT="$(env -u RELEASE_PR_TOKEN -u WORKFLOW_TOKEN go run ./test/releasecommit)"
+              if [ "${COMMIT}" = "taggable=false" ]; then
+                echo "created=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
               if [ "${PRIMARY_ACTOR}" = "RELEASE_PR_TOKEN" ]; then
                 echo "::warning::Tag push with RELEASE_PR_TOKEN failed; retrying with GITHUB_TOKEN"
                 echo "::warning::The tag ruleset allows only the release bot to create v* tags, so this retry is expected to be rejected unless the ruleset changed"
@@ -442,8 +486,10 @@ jobs:
               fi
             fi
           fi
+          echo "created=true" >> "$GITHUB_OUTPUT"
 
       - name: Sign the container image
+        if: steps.tag.outputs.created == 'true'
         env:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
           GHCR_IMAGE: ${{ steps.image-tags.outputs.ghcr_image }}
@@ -458,6 +504,7 @@ jobs:
 
       - name: Attest container image provenance (GHCR)
         id: attest-image-ghcr
+        if: steps.tag.outputs.created == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.image-tags.outputs.ghcr_image }}
@@ -467,7 +514,7 @@ jobs:
 
       - name: Attest container image provenance (Docker Hub)
         id: attest-image-dockerhub
-        if: ${{ env.HAS_DOCKERHUB == 'true' }}
+        if: steps.tag.outputs.created == 'true' && env.HAS_DOCKERHUB == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: docker.io/reliablyobserve/loki-vl-proxy
@@ -476,6 +523,7 @@ jobs:
           create-storage-record: false
 
       - name: Publish the image tags
+        if: steps.tag.outputs.created == 'true'
         env:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
           TAGS: ${{ steps.image-tags.outputs.tags }}
@@ -494,6 +542,7 @@ jobs:
 
       - name: Publish Helm chart to GHCR
         id: chart_ghcr
+        if: steps.tag.outputs.created == 'true'
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -505,6 +554,7 @@ jobs:
             bash scripts/ci/push_release_chart.sh
 
       - name: Sign the Helm chart (GHCR)
+        if: steps.tag.outputs.created == 'true'
         env:
           CHART_REF: ${{ steps.chart_ghcr.outputs.ref }}
           CHART_DIGEST: ${{ steps.chart_ghcr.outputs.digest }}
@@ -513,6 +563,7 @@ jobs:
           cosign sign --yes "${CHART_REF}@${CHART_DIGEST}"
 
       - name: Sign the Helm chart archive
+        if: steps.tag.outputs.created == 'true'
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -523,11 +574,13 @@ jobs:
 
       - name: Attest Helm chart provenance
         id: attest-chart
+        if: steps.tag.outputs.created == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/loki-vl-proxy-*.tgz
 
       - name: Ensure GHCR Helm chart package is public
+        if: steps.tag.outputs.created == 'true'
         env:
           GH_TOKEN: ${{ secrets.GHCR_PACKAGE_ADMIN_TOKEN }}
         run: |
@@ -544,6 +597,7 @@ jobs:
           echo "Ensured public visibility for ghcr.io/${OWNER_LC}/charts/loki-vl-proxy"
 
       - name: Collect provenance bundles, image SBOMs and digests
+        if: steps.tag.outputs.created == 'true'
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           GHCR_IMAGE: ${{ steps.image-tags.outputs.ghcr_image }}
@@ -577,6 +631,7 @@ jobs:
           bash scripts/ci/collect_release_assets.sh
 
       - name: Append verification details to the release notes
+        if: steps.tag.outputs.created == 'true'
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
@@ -635,6 +690,7 @@ jobs:
           } >> "${NOTES_FILE}"
 
       - name: Create GitHub Release
+        if: steps.tag.outputs.created == 'true'
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.0.3  # zizmor: ignore[superfluous-actions] softprops/action-gh-release attaches the signed assets; replacing it with gh release is a separate change
         # The SPDX SBOMs of the binaries (dist/loki-vl-proxy-<os>-<arch>.spdx.json)
         # are matched by the binary globs below, so they are not listed a second
@@ -663,6 +719,7 @@ jobs:
 
       - name: Prepare release metadata branch
         id: metadata
+        if: steps.tag.outputs.created == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN != '' && secrets.RELEASE_PR_TOKEN || github.token }}
           VERSION: ${{ steps.meta.outputs.version }}
@@ -691,7 +748,7 @@ jobs:
           fi
 
       - name: Open the release metadata pull request and arm auto-merge
-        if: steps.metadata.outputs.has_changes == 'true'
+        if: steps.tag.outputs.created == 'true' && steps.metadata.outputs.has_changes == 'true'
         env:
           # The bot token is given to this step only. A pull request opened with
           # the job's own token does not start the pull_request workflows, so it
@@ -744,7 +801,7 @@ jobs:
           fi
 
       - name: Close superseded release metadata pull requests
-        if: steps.metadata.outputs.has_changes == 'true' && env.HAS_RELEASE_PR_TOKEN == 'true'
+        if: steps.tag.outputs.created == 'true' && steps.metadata.outputs.has_changes == 'true' && env.HAS_RELEASE_PR_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
         run: |

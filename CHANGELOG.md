@@ -7,16 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
-  without `sort` around it) works out each series' matching labels once per request, not once per step, and reads the
-  samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
-  proxy's CPU there. The join of two 50-series, 360-step operands takes 6.6 ms against 46 ms, with 8,400 allocations
-  against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
-
 ### Fixed
 
+- Buffered, unsplit log queries in the Loki-compatible profile check tied streams at the result limit.
+  This can require another VictoriaLogs read for the cutoff timestamp. A final label rename removes
+  its source, and streams merged by a drop retain their order at equal timestamps.
+- A bare, unknown pipeline name reports the missing operator at the next token or the end of the query.
 - A `| regexp` named group that matched nothing, or took no part in the match (an optional group, a branch of an
   alternation not taken), is again a label with an empty value on every line the regexp matched, as in Loki.
   `sum by (g) (count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" [5m]))` answered the lines
@@ -60,6 +56,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing). A rename (`label_format x=src`) writes its label only where the source is, as before, and a template
   that calls a function was already answered so.
 
+## [2.501.0] - 2026-12-28
+
+### Fixed
+
+- A `sum`, `count`, `min`, `max` or `avg` `without (...)` over `count_over_time`, `rate`, `bytes_over_time` or
+  `bytes_rate` of a bare `| logfmt` now keeps every parsed key, as Loki does, on a window of more than 2,000 distinct
+  lines (a busy service whose lines carry their own ids). Such a window answered the stream labels alone. For
+  `sum without (pod) (bytes_rate({app="payment-service"} | logfmt [5m]))` that was 3 series where Loki answers about
+  23,000 at 1h and 520,000 at 24h. The proxy first counts whether the window holds a line with `=`, the only lines
+  Loki's logfmt reader takes a key from. A window without one keeps the previous answer, and its settled hours are
+  remembered with the flag screens' verdicts. A window with one reads its distinct lines and names them as the answer
+  arrives. A sum adds them into its groups at once, so the memory held grows with the answer, not with the lines read.
+  The series limit is held on the aggregation's groups, where Loki holds it, so past the limit the answer is Loki's
+  400. An answer past `-backend-max-buffered-response-bytes` streams to the client. A sum keeps its settled buckets
+  with the stats extent cache (`-query-range-extent-cache-ttl`, never the buckets newer than `-query-range-freshness`):
+  a repeated window reads nothing from VictoriaLogs and a moved one reads only the minutes no earlier read holds. Another
+  replica reads the kept buckets, and whether the window is past 2,000 lines, from their peer owners. Past 32 MB of
+  groups a sum writes them as compressed runs sorted by key and merges the runs as the answer is written, so a 24h
+  window of 520,000 series holds about 570 MB at its peak (2.1 GB before) and three such requests at once about 950 MB
+  (2.6 GB before); the series limit counts the groups of every run as they are named. A window ending at now reads only the minutes past its kept
+  buckets on each refresh. An aggregation over such a `without`,
+  an instant query and a Logs Drilldown request keep the previous answer; the registry tracks them as an open case.
+
+## [2.500.1] - 2026-12-28
+
+### Fixed
+
+- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
+  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
+  beside the window's line count could start before that count was registered and sent a narrower count of its own.
+  Answers are unchanged.
+
+## [2.500.0] - 2026-12-28
+
+### Changed
+
+- A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
+  without `sort` around it) works out each series' matching labels once per request, not once per step, and reads the
+  samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
+  proxy's CPU there. The join of two 50-series, 360-step operands takes 6.6 ms against 46 ms, with 8,400 allocations
+  against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
 
 ## [2.499.1] - 2026-12-27
 

@@ -34,5 +34,5 @@ gap:
   proxy: The series count agrees but the x labels differ.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - 'f9fda3aa'
-    - 'dc246e20'
+    - '6347a365'
+    - '0bc0ae5f'

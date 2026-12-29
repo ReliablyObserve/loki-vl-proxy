@@ -3879,7 +3879,12 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) queryRangeCacheKey(r *http.Request, logqlQuery string) string {
+	return p.queryRangeCacheKeyNamed(r, logqlQuery, true)
+}
 
+// queryRangeCacheKeyNamed is queryRangeCacheKey, without the stream label names the query is translated with when
+// named is false: for what is kept under a key that names its upstream read (identity_fold_hours).
+func (p *Proxy) queryRangeCacheKeyNamed(r *http.Request, logqlQuery string, named bool) string {
 	var key strings.Builder
 	key.Grow(len(logqlQuery) + 256)
 	key.WriteString("query_range:v3:" + logLineCacheKeyVersion + ":")
@@ -3901,7 +3906,9 @@ func (p *Proxy) queryRangeCacheKey(r *http.Request, logqlQuery string) string {
 	key.WriteByte(':')
 	key.Write(profile)
 	writePart(p.fingerprintFromCtx(r.Context(), r))
-	writePart(p.responseNamesCacheKey(r, logqlQuery))
+	if named {
+		writePart(p.responseNamesCacheKey(r, logqlQuery))
+	}
 	return key.String()
 }
 

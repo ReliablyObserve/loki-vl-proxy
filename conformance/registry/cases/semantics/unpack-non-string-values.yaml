@@ -32,5 +32,5 @@ gap:
   proxy: 'numeric values unpacked'
   planned_test: 'TestCompat_UnpackStringValuesOnly (test/e2e-compat, group semantics)'
   clusters:
-    - 2b0fb55a
-    - 511ab651
+    - b7d314a7
+    - '67613016'
