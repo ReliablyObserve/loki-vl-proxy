@@ -1,12 +1,16 @@
 package main
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/ciworkflows/stepscript"
 	"gopkg.in/yaml.v3"
 )
 
@@ -15,30 +19,63 @@ const releaseSHARef = "${{ needs.prepare-release.outputs.release_sha }}"
 // Ported from scripts/ci/tests/test_release_pipeline_wiring.py
 // (test_the_release_is_still_validated_tagged_and_published_from_one_commit): the version is computed from the main
 // the run re-read, and the commit it names is the one validated (every test shard and the fan-in), tagged and
-// published: every checkout of those jobs is of release_sha, and the signing, attestation, tag and scan steps stay.
+// published. publish-release checks the commit out; the validation jobs check out main, their harness, and add the
+// commit's tree once it is shown to be in main's history, and everything they test or measure is read from that tree.
+// The signing, attestation, tag and scan steps stay.
 func TestReleaseIsValidatedTaggedAndPublishedFromOneCommit(t *testing.T) {
 	jobs, raw := loadJobs(t, "auto-release.yaml")
 	auto := string(raw)
-	for _, name := range []string{"release-tests", "validate-release", "publish-release"} {
+	checkoutRefs := func(name string) []any {
+		var refs []any
+		for _, s := range jobs[name].Steps {
+			if strings.HasPrefix(s.Uses, "actions/checkout@") {
+				refs = append(refs, s.With["ref"])
+			}
+		}
+		return refs
+	}
+	if refs := checkoutRefs("publish-release"); !slices.Equal(refs, []any{releaseSHARef}) {
+		t.Errorf("publish-release checks out %v, want the release commit", refs)
+	}
+	if n := strings.Count(auto, "ref: "+releaseSHARef); n != 1 {
+		t.Errorf("%d checkouts of the release commit by ref, want 1 (publish-release)", n)
+	}
+	const tree = "${{ runner.temp }}/release"
+	for _, name := range []string{"release-tests", "validate-release"} {
 		job, ok := jobs[name]
 		if !ok {
 			t.Fatalf("no job %s", name)
 		}
-		checkouts := 0
-		for _, s := range job.Steps {
-			if strings.HasPrefix(s.Uses, "actions/checkout@") {
-				checkouts++
-				if s.With["ref"] != releaseSHARef {
-					t.Errorf("%s checks out %v, want the release commit", name, s.With["ref"])
-				}
+		if refs := checkoutRefs(name); !slices.Equal(refs, []any{"main"}) {
+			t.Errorf("%s checks out %v, want main (the harness)", name, refs)
+		}
+		at, add := job.step(t, "Add the release commit's tree")
+		env := job.Steps[at].Env
+		if env["RELEASE_SHA"] != releaseSHARef || env["TREE"] != tree {
+			t.Errorf("%s adds the tree of %v at %v", name, env["RELEASE_SHA"], env["TREE"])
+		}
+		for _, part := range []string{`git merge-base --is-ancestor "$RELEASE_SHA" origin/main`, `git worktree add --detach "$TREE" "$RELEASE_SHA"`,
+			`test "$(git -C "$TREE" rev-parse HEAD)" = "$RELEASE_SHA"`} {
+			if !strings.Contains(add, part) {
+				t.Errorf("%s: the tree step lacks %q", name, part)
 			}
 		}
-		if checkouts != 1 {
-			t.Errorf("%s has %d checkouts, want 1", name, checkouts)
+		for i, s := range job.Steps {
+			if s.Run != "" && i < at {
+				t.Errorf("%s runs %q before the release tree is checked", name, s.Name)
+			}
 		}
 	}
-	if n := strings.Count(auto, "ref: "+releaseSHARef); n != 3 {
-		t.Errorf("%d checkouts of the release commit, want 3 (the test shards, validate-release, publish-release)", n)
+	tests, validate := jobs["release-tests"], jobs["validate-release"]
+	if at, _ := tests.step(t, "Run release validation tests"); tests.Steps[at].Env["UNIT_ROOT"] != tree {
+		t.Errorf("the shards test %q, want the release tree", tests.Steps[at].Env["UNIT_ROOT"])
+	}
+	at, collect := validate.step(t, "Collect the release metrics")
+	if validate.Steps[at].Env["TREE"] != tree || !strings.Contains(collect, `cd "$TREE" && go tool cover`) || !strings.Contains(collect, `cd "$TREE" && git ls-files`) {
+		t.Errorf("the coverage or the lines are not read in the release tree:\n%s", collect)
+	}
+	if at, lint := validate.step(t, "Helm lint"); validate.Steps[at].Env["TREE"] != tree || !strings.Contains(lint, `"$TREE/charts/loki-vl-proxy/"`) {
+		t.Errorf("Helm lint does not lint the release tree's chart: %s", lint)
 	}
 	for _, part := range []string{"git checkout --detach origin/main", "cosign sign", "attest-build-provenance", "Create release tag", "Scan the pushed image with Trivy"} {
 		if !strings.Contains(auto, part) {
@@ -138,6 +175,60 @@ func TestReleaseRunsTheTestSuiteOnceOverShards(t *testing.T) {
 		needs, _ := jobs[name].Needs.([]any)
 		if !slices.Contains(needs, any("validate-release")) {
 			t.Errorf("%s does not wait for the validation: %v", name, jobs[name].Needs)
+		}
+	}
+}
+
+// The tree step on a real repository: a commit of main's history is added and checked out exactly; a commit off main,
+// an unknown commit and something that is no commit id stop the job before any test runs.
+func TestReleaseTreeIsMainsCommit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	jobs, _ := loadJobs(t, "auto-release.yaml")
+	for _, name := range []string{"release-tests", "validate-release"} {
+		_, script := jobs[name].step(t, "Add the release commit's tree")
+		repo := t.TempDir()
+		git := func(args ...string) string {
+			t.Helper()
+			cmd := exec.Command("git", args...)
+			cmd.Dir = repo
+			cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.invalid", "GIT_COMMITTER_NAME=a",
+				"GIT_COMMITTER_EMAIL=a@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		git("init", "-q", "-b", "main")
+		git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "one")
+		released := git("rev-parse", "HEAD")
+		git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "two")
+		git("update-ref", "refs/remotes/origin/main", "HEAD")
+		git("checkout", "-q", "--detach", released)
+		git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "off main")
+		off := git("rev-parse", "HEAD")
+		git("checkout", "-q", "main")
+
+		for _, c := range []struct {
+			sha string
+			ok  bool
+		}{{released, true}, {off, false}, {strings.Repeat("0", 40), false}, {"main", false}, {released + "; true", false}} {
+			tree := filepath.Join(t.TempDir(), "release")
+			out, err := stepscript.Run(repo, script, "RELEASE_SHA="+c.sha, "TREE="+tree, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+			if (err == nil) != c.ok {
+				t.Errorf("%s: release commit %q: err %v, want ok=%v\n%s", name, c.sha, err, c.ok, out)
+				continue
+			}
+			if c.ok {
+				head, err := exec.Command("git", "-C", tree, "rev-parse", "HEAD").Output()
+				if err != nil || strings.TrimSpace(string(head)) != released {
+					t.Errorf("%s: the tree is at %q (%v), want %s", name, head, err, released)
+				}
+			} else if _, err := os.Stat(tree); !os.IsNotExist(err) {
+				t.Errorf("%s: a tree was added for %q", name, c.sha)
+			}
 		}
 	}
 }

@@ -133,23 +133,28 @@ printf '%s\n' '{"Action":"pass","Package":"p","Test":"TestA"}' '{"Action":"pass"
 echo "mode: set" > "$out/coverage.out"
 `,
 		"go": `#!/usr/bin/env bash
-[ "$1 $2 $3" = "tool cover -func=$MERGED/coverage.out" ] || { echo "go $*" >&2; exit 2; }
+[ "$1 $2 $3" = "tool cover -func=$MERGED/coverage.out" ] && [ "$PWD" = "$TREE" ] || { echo "go $* in $PWD" >&2; exit 2; }
 printf 'p/a.go:1:\tf\t100.0%%\ntotal:\t\t\t(statements)\t91.6%%\n'
 `,
-		"git": "#!/usr/bin/env bash\n[ \"$*\" = \"ls-files *.go\" ] || exit 2\necho a.go\n",
+		// git and go answer only in the release tree.
+		"git": "#!/usr/bin/env bash\n[ \"$*\" = \"ls-files *.go\" ] && [ \"$PWD\" = \"$TREE\" ] || exit 2\necho a.go\n",
 	}
 	for name, body := range fakes {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n\nfunc f() {}\n"), 0o600); err != nil {
+	tree := filepath.Join(dir, "tree")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "a.go"), []byte("package a\n\nfunc f() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(dir, "output")
 	env := validate.Steps[at].Env
 	out, err := stepscript.Run(dir, script, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_OUTPUT="+output,
-		"ROOT="+dir, "SHARDS="+env["SHARDS"], "FROM="+filepath.Join(dir, "from"), "MERGED="+filepath.Join(dir, "merged"))
+		"ROOT="+dir, "TREE="+tree, "SHARDS="+env["SHARDS"], "FROM="+filepath.Join(dir, "from"), "MERGED="+filepath.Join(dir, "merged"))
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
