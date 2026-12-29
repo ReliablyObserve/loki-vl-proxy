@@ -25,9 +25,33 @@ func File(v any) []byte {
 	return b.Bytes()
 }
 
+// FileASCII is json.dumps(v, indent=1, sort_keys=True) and a newline: File with every character outside printable
+// ASCII escaped, as Python's default ensure_ascii does.
+func FileASCII(v any) []byte {
+	var b bytes.Buffer
+	write(&b, v, layout{item: ",", colon: ": ", indent: " ", sorted: true, ascii: true}, 0)
+	b.WriteByte('\n')
+	return b.Bytes()
+}
+
+// LineSortedASCII is json.dumps(v, sort_keys=True, separators=(",", ":")): one compact line with sorted keys and
+// ensure_ascii on. It ends without a newline.
+func LineSortedASCII(v any) []byte {
+	var b bytes.Buffer
+	write(&b, v, layout{item: ",", colon: ":", sorted: true, ascii: true}, 0)
+	return b.Bytes()
+}
+
 type layout struct {
 	item, colon, indent string
-	sorted              bool
+	sorted, ascii       bool
+}
+
+func (l layout) quote(s string) string {
+	if l.ascii {
+		return Quote(s)
+	}
+	return QuoteRaw(s)
 }
 
 func (l layout) line(b *bytes.Buffer, depth int) {
@@ -69,7 +93,7 @@ func write(b *bytes.Buffer, v any, l layout, depth int) {
 		l.line(b, depth)
 		b.WriteByte(']')
 	case string:
-		b.WriteString(QuoteRaw(x))
+		b.WriteString(l.quote(x))
 	case bool:
 		b.WriteString(strconv.FormatBool(x))
 	case nil:
@@ -97,7 +121,7 @@ func writeObject(b *bytes.Buffer, keys []string, m map[string]any, l layout, dep
 			b.WriteString(l.item)
 		}
 		l.line(b, depth+1)
-		b.WriteString(QuoteRaw(k))
+		b.WriteString(l.quote(k))
 		b.WriteString(l.colon)
 		write(b, m[k], l, depth+1)
 	}

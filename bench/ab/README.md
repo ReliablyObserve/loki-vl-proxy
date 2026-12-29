@@ -57,7 +57,7 @@ affected.
 | `cold.py` | The warm-up before a build's first measured request and the cold re-measure of a flagged row (below, "Cold cells that one sample cannot fail"). |
 | `daily.py` | The weekly run: last release vs `main` vs Loki, every set and range up to 24h. |
 | `history.py` | Appends the daily results to `history/<set>.jsonl` (`history/<set>.loki-defaults.jsonl` for the second profile) and renders `history/trend.md`. |
-| `perfhistory.py` | How `daily.py` and `smoke.py` call `go run ./test/perf/cmd/perfhistory`, the Go program that appends the runs' lines to the history, renders `history/trend.md`, `acceptance.json` and the alerts, and judges the smoke's cache reuse (`test/perf/history`). |
+| `test/perf/cmd/perfhistory` | The Go program `daily.py` calls (`go run`): `weekly-write` appends the weekly run's lines to the history and renders `history/trend.md`, `acceptance.json` and the alerts; `smoke-plan`, `smoke-write` and `smoke-judge` plan, judge and record the daily perf smoke (`test/perf/history`). |
 | `results/` | Saved summaries, `<date>-<label>.json` from pull requests and `daily-<set>.json` (`daily-<set>.loki-defaults.json` for the second profile) from the weekly run. Commit these; keep raw rows out of the repository. |
 | `history/` | Written by the weekly run only: append-only JSONL per set and the generated trend report. |
 
@@ -845,7 +845,7 @@ contract's expression and the measured expression identical.
 ### The daily report's perf smoke
 
 `.github/workflows/daily-report.yaml` runs `daily.py --smoke` once a day on
-`main` (`smoke.py`): the first two shapes of every set (each set lists its
+`main` (`perfhistory smoke-write`, `test/perf/history/smoke.go`): the first two shapes of every set (each set lists its
 headline shapes first) at 1h and 6h, three runs, cold and warm, under both Loki
 profiles, against the newest release and Loki, on a seeded window of about 6h.
 A set with neither range is left to the weekly run. Its history is kept apart:
@@ -853,10 +853,11 @@ A set with neither range is left to the weekly run. Its history is kept apart:
 day in the format below. The weekly run, its trend, ratchet and above-2x list,
 `perf_evidence.py` and the README never read it.
 
-The smoke is red when a row is above 2x Loki (cold or warm, either profile,
-`over2x.judge`) or a row of the weekly ratchet (`history/ratchet.json`, read
-only) lost it: a different result or a new error at once, a cold run slower
-than Loki's computed cold on two smoke days (`history.ratchet_loss`). It writes
+The smoke is red when a row is above 2x Loki (cold or warm, either profile)
+or a row of the weekly ratchet (`history/ratchet.json`, read only) lost it: a
+different result or a new error at once, a cold run slower than Loki's
+computed cold on two smoke days. A first ask above its absolute bound and a
+cache reuse that dropped against the previous smoke day turn it red too. It writes
 `smoke.json` and `smoke.md`, which the daily report folds into its summary and
 pull request.
 

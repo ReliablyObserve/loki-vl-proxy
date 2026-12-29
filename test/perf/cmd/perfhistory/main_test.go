@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -112,7 +114,7 @@ func TestReuseCommand(t *testing.T) {
 			t.Errorf("no %s in %s", want, got)
 		}
 	}
-	// bench/ab/smoke.py reads these keys of the answer (and bench/ab/tests/gostub.py stands in for them).
+	// SmokeJudge (test/perf/history) reads these keys of the answer.
 	var answer map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(call(t, 0, "reuse", "-dir", dir)), &answer); err != nil {
 		t.Fatal(err)
@@ -137,4 +139,136 @@ func TestReuseCommand(t *testing.T) {
 	}
 	call(t, 1, "reuse", "-dir", dir, filepath.Join(dir, "none.json"))
 	call(t, 1, "reuse", "-dir", dir, file(t, dir, "bad.json", "{"))
+}
+
+// day is a run summary of the set control on a date with the candidate's cold time.
+func day(date string, cold float64) string {
+	return strings.NewReplacer(`"2026-11-14"`, `"`+date+`"`, `"cold":{"main":0.3`, fmt.Sprintf(`"cold":{"main":%v`, cold)).Replace(summary)
+}
+
+// weekly-write is daily.py's history after a weekly run: lines, trend, acceptance and the alerts of the sets that gained a
+// line. An alerts failure is logged, and the day is still delivered.
+func TestWeeklyWrite(t *testing.T) {
+	for _, failing := range []bool{false, true} {
+		dir := t.TempDir()
+		hist, spec, registry := filepath.Join(dir, "h"), file(t, dir, "shapes.json", shapes), t.TempDir()
+		out := t.TempDir()
+		if failing {
+			out = file(t, dir, "not-a-directory", "")
+		}
+		write := func(commit string, days ...string) string {
+			list := file(t, dir, "summaries.json", "["+strings.Join(days, ",")+"]")
+			return call(t, 0, "weekly-write", "-dir", hist, "-shapes", spec, "-registry", registry, "-out", out, "-commit", commit, list)
+		}
+		if got := write("c1", day("2026-11-14", 0.3)); !strings.HasPrefix(got, "control\n") {
+			t.Errorf("the set that gained a line: %q", got)
+		}
+		// The same run again adds no line, and its alerts look at no set.
+		if got := write("c1", day("2026-11-14", 0.3)); strings.HasPrefix(got, "control") {
+			t.Errorf("a repeated run: %q", got)
+		}
+		got := write("c2", day("2026-11-15", 0.3), day("2026-11-15", 0.3))
+		if strings.Count(got, "control\n") != 1 {
+			t.Errorf("a set is named once: %q", got)
+		}
+		if failing != strings.Contains(got, "[stack] alerts failed, the day is delivered without them: ") ||
+			failing == strings.Contains(got, "[stack] alerts: 0 regressions, 0 improvements, 0 ratchet losses, 0 Loki failures, ratchet 1 rows") {
+			t.Errorf("failing %v: %s", failing, got)
+		}
+		// The history is written either way; the ratchet is kept before the alerts' own files are written.
+		for _, f := range []string{"control.jsonl", "trend.md", "acceptance.json", "ratchet.json"} {
+			if _, err := os.Stat(filepath.Join(hist, f)); err != nil {
+				t.Errorf("failing %v: %v", failing, err)
+			}
+		}
+		if !failing {
+			for _, f := range []string{"alerts.json", "alerts.md", "alerts-body.md"} {
+				if _, err := os.Stat(filepath.Join(out, f)); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+	}
+}
+
+func TestSmokeCommands(t *testing.T) {
+	dir := t.TempDir()
+	spec := file(t, dir, "shapes.json", shapes)
+	if got := call(t, 0, "smoke-plan", "-shapes", spec); got != `{"max_range":"6h","runs":3,"sets":{"control":[["A"],["1h"]]}}`+"\n" {
+		t.Errorf("%q", got)
+	}
+	// The weekly run's judge of saved summaries: no history, the ratchet of -ratchet-dir.
+	slow := file(t, dir, "slow.json", day("2026-11-16", 3.0))
+	file(t, dir, "ratchet.json", `[{"set":"control","shape":"A","range":"1h"},{"set":"control"}]`)
+	verdict := filepath.Join(dir, "verdict.json")
+	if got := call(t, 0, "smoke-judge", "-out", verdict, "-ratchet-dir", dir, "-shapes", spec, slow); got !=
+		"1 rows, 1 above 2x Loki, 0 ratchet rows lost\nwarning: 1 entries of ratchet.json lack set, shape or range; skipped (and dropped when the file is next written)\n" {
+		t.Errorf("%q", got)
+	}
+	var v struct {
+		Rows    int
+		Red     bool
+		Problem *string `json:"ratchet_problem"`
+		Over    []any   `json:"over_2x"`
+	}
+	data, err := os.ReadFile(verdict)
+	if err := errors.Join(err, json.Unmarshal(data, &v)); err != nil || v.Rows != 1 || !v.Red || v.Problem == nil || *v.Problem != "" || len(v.Over) != 1 {
+		t.Errorf("%v %s", err, data)
+	}
+	// A ratchet that cannot be read is named, not fatal.
+	file(t, dir, "ratchet.json", `{`)
+	call(t, 0, "smoke-judge", "-out", verdict, "-ratchet-dir", dir, "-shapes", spec, slow)
+	if data, err := os.ReadFile(verdict); err != nil || !strings.Contains(string(data), `"ratchet_problem": "ratchet.json cannot be read (`) {
+		t.Errorf("%v %s", err, data)
+	}
+	// The daily smoke: judged against its history, which it then extends, and its report.
+	smokeDir, out := filepath.Join(dir, "smoke"), t.TempDir()
+	write := func(date, path string) string {
+		return call(t, 0, "smoke-write", "-dir", smokeDir, "-ratchet-dir", t.TempDir(), "-shapes", spec, "-out", out, "-date", date,
+			"-commit", "0123456789abcdef", path)
+	}
+	if got := write("2026-11-16", slow); got != "[stack] smoke: 1 rows, 1 above 2x Loki, 0 ratchet rows lost; history in "+smokeDir+"\n" {
+		t.Errorf("%q", got)
+	}
+	for _, f := range []string{filepath.Join(smokeDir, "control.jsonl"), filepath.Join(out, "smoke.json"), filepath.Join(out, "smoke.md")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestWriteCommandsUsageAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	spec := file(t, dir, "shapes.json", shapes)
+	for _, args := range [][]string{{"weekly-write"}, {"smoke-judge"}, {"smoke-write", "-out", dir}, {"smoke-write", "-date", "2026-11-16"},
+		{"smoke-plan", "x"}} {
+		if got := call(t, 2, args...); !strings.Contains(got, "usage: perfhistory") {
+			t.Errorf("%v: %s", args, got)
+		}
+	}
+	bad := file(t, dir, "bad.json", "{")
+	// A ratchet file that is a directory cannot be read at all: that is an error, not a problem to name.
+	ratchetDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(ratchetDir, "ratchet.json"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"smoke-plan", "-shapes", filepath.Join(dir, "none")},
+		{"smoke-judge", "-out", filepath.Join(dir, "v.json"), "-shapes", spec, bad},
+		{"smoke-judge", "-out", filepath.Join(dir, "v.json"), "-shapes", filepath.Join(dir, "none")},
+		{"smoke-write", "-out", dir, "-date", "2026-11-16", "-shapes", spec, filepath.Join(dir, "gone.json")},
+		{"weekly-write", "-dir", filepath.Join(dir, "h"), "-out", dir, "-shapes", spec, bad},
+		{"weekly-write", "-dir", filepath.Join(spec, "h"), "-out", dir, "-shapes", spec, file(t, dir, "one.json", summary)},
+		{"smoke-judge", "-out", filepath.Join(dir, "v.json"), "-shapes", spec, filepath.Join(dir, "gone.json")},
+		{"smoke-judge", "-out", filepath.Join(dir, "v.json"), "-ratchet-dir", ratchetDir, "-shapes", spec, file(t, dir, "two.json", summary)},
+		{"smoke-judge", "-out", filepath.Join(spec, "v.json"), "-shapes", spec, file(t, dir, "three.json", summary)},
+		{"smoke-write", "-out", dir, "-date", "2026-11-16", "-shapes", spec, "-ratchet-dir", ratchetDir, file(t, dir, "four.json", summary)},
+		{"smoke-write", "-out", dir, "-date", "2026-11-16", "-shapes", spec, "-dir", filepath.Join(dir, "smoke"), "-ratchet-dir", dir,
+			file(t, dir, "five.json", `{"set":"control"}`)},
+		{"weekly-write", "-dir", filepath.Join(dir, "h"), "-out", dir, "-shapes", filepath.Join(dir, "none"), file(t, dir, "s.json", summary)},
+	} {
+		if got := call(t, 1, args...); !strings.HasPrefix(got, "perfhistory: ") {
+			t.Errorf("%v: %s", args, got)
+		}
+	}
 }

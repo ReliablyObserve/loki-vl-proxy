@@ -1,0 +1,47 @@
+[
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP1 patterns of a plain-text service",
+  "range": "1h"
+ },
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP1 patterns of a plain-text service",
+  "range": "6h"
+ },
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP1 patterns of a plain-text service",
+  "range": "24h"
+ },
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP2 patterns of an environment",
+  "range": "1h"
+ },
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP2 patterns of an environment",
+  "range": "6h"
+ },
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP2 patterns of an environment",
+  "range": "24h"
+ },
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP3 patterns on a broad level selector",
+  "range": "1h"
+ },
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP3 patterns on a broad level selector",
+  "range": "6h"
+ },
+ {
+  "set": "drilldown-patterns",
+  "shape": "DP3 patterns on a broad level selector",
+  "range": "24h"
+ }
+]

@@ -1,0 +1,371 @@
+{
+ "commit": "c2",
+ "comparable": 10,
+ "date": "2026-12-31",
+ "distribution": {
+  "cold": {
+   "above": 0,
+   "below": 1,
+   "between": 0,
+   "close": 0,
+   "green": 1,
+   "rows": 1,
+   "share_below": 100.0,
+   "share_green": 100.0
+  },
+  "warm": {
+   "above": 1,
+   "below": 6,
+   "between": 0,
+   "close": 2,
+   "green": 8,
+   "rows": 9,
+   "share_below": 66.7,
+   "share_green": 88.9
+  }
+ },
+ "exact_repeat_called": [
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service"
+  },
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "24h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service"
+  },
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "6h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service"
+  },
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP2 patterns of an environment"
+  },
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "24h",
+   "set": "drilldown-patterns",
+   "shape": "DP2 patterns of an environment"
+  },
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "6h",
+   "set": "drilldown-patterns",
+   "shape": "DP2 patterns of an environment"
+  },
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP3 patterns on a broad level selector"
+  },
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "24h",
+   "set": "drilldown-patterns",
+   "shape": "DP3 patterns on a broad level selector"
+  },
+  {
+   "bytes": 0.0,
+   "calls": 2,
+   "profile": "loki-defaults",
+   "range": "6h",
+   "set": "drilldown-patterns",
+   "shape": "DP3 patterns on a broad level selector"
+  }
+ ],
+ "first_ask": [
+  {
+   "loki_s": 0.012,
+   "max_s": 0.35,
+   "profile": "loki-defaults",
+   "proxy_s": 0.54,
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service",
+   "state": "above_bound"
+  },
+  {
+   "loki_s": 0.015,
+   "max_s": 0.3,
+   "profile": "loki-defaults",
+   "proxy_s": 0.012,
+   "range": "6h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service",
+   "state": "within"
+  },
+  {
+   "loki_s": 0.013,
+   "max_s": 0.3,
+   "profile": "loki-defaults",
+   "proxy_s": 0.009000000000000001,
+   "range": "24h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service",
+   "state": "within"
+  },
+  {
+   "loki_s": 0.14,
+   "max_s": 0.35,
+   "profile": "loki-defaults",
+   "proxy_s": 4.338,
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP2 patterns of an environment",
+   "state": "above_bound"
+  },
+  {
+   "loki_s": 0.153,
+   "max_s": 3.5,
+   "profile": "loki-defaults",
+   "proxy_s": 0.129,
+   "range": "6h",
+   "set": "drilldown-patterns",
+   "shape": "DP2 patterns of an environment",
+   "state": "within"
+  },
+  {
+   "loki_s": 0.104,
+   "max_s": 0.35,
+   "profile": "loki-defaults",
+   "proxy_s": 2.598,
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP3 patterns on a broad level selector",
+   "state": "above_bound"
+  },
+  {
+   "loki_s": 0.128,
+   "max_s": 2.5,
+   "profile": "loki-defaults",
+   "proxy_s": 0.08700000000000001,
+   "range": "6h",
+   "set": "drilldown-patterns",
+   "shape": "DP3 patterns on a broad level selector",
+   "state": "within"
+  },
+  {
+   "loki_s": 0.131,
+   "max_s": 0.95,
+   "profile": "loki-defaults",
+   "proxy_s": 0.07500000000000001,
+   "range": "24h",
+   "set": "drilldown-patterns",
+   "shape": "DP3 patterns on a broad level selector",
+   "state": "within"
+  }
+ ],
+ "first_ask_over": [
+  {
+   "loki_s": 0.012,
+   "max_s": 0.35,
+   "profile": "loki-defaults",
+   "proxy_s": 0.54,
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service",
+   "state": "above_bound"
+  },
+  {
+   "loki_s": 0.14,
+   "max_s": 0.35,
+   "profile": "loki-defaults",
+   "proxy_s": 4.338,
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP2 patterns of an environment",
+   "state": "above_bound"
+  },
+  {
+   "loki_s": 0.104,
+   "max_s": 0.35,
+   "profile": "loki-defaults",
+   "proxy_s": 2.598,
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP3 patterns on a broad level selector",
+   "state": "above_bound"
+  }
+ ],
+ "loki_failed": 0,
+ "over_2x": [
+  {
+   "loki_s": 0.015,
+   "mode": "warm",
+   "profile": "loki-defaults",
+   "proxy_s": 0.275,
+   "range": "6h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service"
+  }
+ ],
+ "ratchet_lost": [
+  {
+   "detail": "result differs from Loki",
+   "profile": "loki-defaults",
+   "range": "1h",
+   "set": "drilldown-patterns",
+   "shape": "DP1 patterns of a plain-text service"
+  }
+ ],
+ "ratchet_problem": "",
+ "red": true,
+ "reuse": {
+  "cold_vl_bytes": 140726066.0,
+  "cold_vl_calls": 9.0,
+  "exact_problems": 0,
+  "exact_repeat_vl_calls": 18.0,
+  "exact_rows": 9,
+  "exact_without_vl_calls": 0,
+  "repeat_vl_bytes": 0.0,
+  "repeat_vl_calls": 0.0,
+  "repeat_without_vl_calls": 9,
+  "rows": 9
+ },
+ "reuse_lost": [],
+ "reuse_rows": {
+  "drilldown-patterns|DP1 patterns of a plain-text service|1h|loki-defaults": {
+   "cold_vl_bytes": 9782951.0,
+   "cold_vl_calls": 3.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  },
+  "drilldown-patterns|DP1 patterns of a plain-text service|24h|loki-defaults": {
+   "cold_vl_bytes": 0.0,
+   "cold_vl_calls": 0.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  },
+  "drilldown-patterns|DP1 patterns of a plain-text service|6h|loki-defaults": {
+   "cold_vl_bytes": 0.0,
+   "cold_vl_calls": 0.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  },
+  "drilldown-patterns|DP2 patterns of an environment|1h|loki-defaults": {
+   "cold_vl_bytes": 78978466.0,
+   "cold_vl_calls": 3.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  },
+  "drilldown-patterns|DP2 patterns of an environment|24h|loki-defaults": {
+   "cold_vl_bytes": 0.0,
+   "cold_vl_calls": 0.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  },
+  "drilldown-patterns|DP2 patterns of an environment|6h|loki-defaults": {
+   "cold_vl_bytes": 0.0,
+   "cold_vl_calls": 0.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  },
+  "drilldown-patterns|DP3 patterns on a broad level selector|1h|loki-defaults": {
+   "cold_vl_bytes": 51964649.0,
+   "cold_vl_calls": 3.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  },
+  "drilldown-patterns|DP3 patterns on a broad level selector|24h|loki-defaults": {
+   "cold_vl_bytes": 0.0,
+   "cold_vl_calls": 0.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  },
+  "drilldown-patterns|DP3 patterns on a broad level selector|6h|loki-defaults": {
+   "cold_vl_bytes": 0.0,
+   "cold_vl_calls": 0.0,
+   "exact_fill_vl_calls": 0.0,
+   "exact_repeat_vl_bytes": 0.0,
+   "exact_repeat_vl_calls": 2,
+   "refresh_vl_calls": 0.0,
+   "repeat_hits": {
+    "loki:l1_memory": 0.2
+   },
+   "repeat_vl_bytes": 0.0,
+   "repeat_vl_calls": 0.0
+  }
+ },
+ "rows": 9
+}
