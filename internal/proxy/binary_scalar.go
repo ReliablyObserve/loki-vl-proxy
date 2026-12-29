@@ -106,16 +106,18 @@ func constantSeriesResponse(r *http.Request, value float64, resultType string, l
 		return nil, err
 	}
 	ctx := binaryEvaluationContext(r.Context())
-	count := int(evaluations)
-	if budget := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget; count > budget.outputSamples {
-		return nil, binaryOutputSamplesExceeded(budget, count)
+	budget := binaryOutputBudget(ctx)
+	if int(evaluations) > budget.outputSamples {
+		return nil, binaryOutputSamplesExceeded(budget, int(evaluations))
 	}
-	points := make([]metricPoint, 0, count)
-	for i := int64(0); i < evaluations; i++ {
-		if err := checkBinaryOutputSample(ctx); err != nil {
-			return nil, err
-		}
-		points = append(points, metricPoint{ts: lokiSampleSeconds(start + i*int64(step)), v: value})
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return encodeBinarySeriesContext(ctx, map[string]*binaryMatchedSeries{"{}": {labels: labels, points: points}}, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
+	// The range is known in full. Charge it before encoding as for materialized points.
+	budget.outputSamples -= int(evaluations)
+	grid := constantMatrix{start: start, step: int64(step), count: int(evaluations), value: encoded}
+	stream, _ := ctx.Value(binaryAnswerStreamKey{}).(*answerStream)
+	series := map[string]*binaryMatchedSeries{"{}": {labels: labels}}
+	body, err := encodeBinarySeriesBody(ctx, series, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes, stream, &grid)
+	return body, heldWholeError(ctx, err, evaluations)
 }

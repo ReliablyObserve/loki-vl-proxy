@@ -1,12 +1,16 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -140,5 +144,39 @@ func TestConstantSeriesBoundedExpansion(t *testing.T) {
 	fold := singletonFold{remaining: 64}
 	if _, _, ok := fold.series(repeated); ok || !fold.exceeded {
 		t.Fatal("unbounded intermediate expansion")
+	}
+}
+
+// conformance: semantics/label-replace-around-vector, loki_api_v1_query_range
+func TestConstantSeriesGridEncoding(t *testing.T) {
+	labels := map[string]string{"app": "雪<&", "zone": "east"}
+	for _, tc := range []struct {
+		start, step int64
+		count       int
+		v           float64
+	}{
+		{-1000001, 333333, 12, math.Copysign(0, -1)},
+		{1700000000000000000, 1000000000, 2001, 2.5},
+		{1700000000123456789, 1000100, 4, math.SmallestNonzeroFloat64},
+		{0, 1000000, 1, math.Inf(1)},
+		{0, 1000000, 2, math.NaN()},
+	} {
+		points := make([]metricPoint, tc.count)
+		for i := range points {
+			points[i] = metricPoint{ts: lokiSampleSeconds(tc.start + int64(i)*tc.step), v: tc.v}
+		}
+		series := map[string]*binaryMatchedSeries{"{}": {labels: labels, points: points}}
+		grid := constantMatrix{start: tc.start, step: tc.step, count: tc.count, value: strconv.FormatFloat(tc.v, 'f', -1, 64)}
+		single := map[string]*binaryMatchedSeries{"{}": {labels: labels}}
+		for _, bounds := range [][2]int{{1 << 20, 1 << 20}, {110, 150}, {150, 110}, {119, 119}, {1, 1}} {
+			ref, ctx := binaryEvaluationContext(t.Context()), binaryEvaluationContext(t.Context())
+			binaryOutputBudget(ref).bytes = bounds[1]
+			binaryOutputBudget(ctx).bytes = bounds[1]
+			want, wantErr := encodeBinarySeriesBody(ref, series, "matrix", bounds[0], nil, nil)
+			got, err := encodeBinarySeriesBody(ctx, single, "matrix", bounds[0], nil, &grid)
+			if !bytes.Equal(got, want) || fmt.Sprint(err) != fmt.Sprint(wantErr) || binaryOutputBudget(ctx).bytes != binaryOutputBudget(ref).bytes {
+				t.Fatalf("grid %+v, bounds %v: got %d bytes, %v, want %d bytes, %v", grid, bounds, len(got), err, len(want), wantErr)
+			}
+		}
 	}
 }

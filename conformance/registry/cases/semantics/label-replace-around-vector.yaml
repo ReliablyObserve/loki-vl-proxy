@@ -28,13 +28,13 @@ compare:
     One series, the value 1 at every step, as Loki answers.
 gap:
   status: fixed
-  fixed_by: 'this branch (fix/singleton-range-fold)'
+  fixed_by: 'this branch (fix/root-vector-range)'
   impact: edge
   effort: S
   area: internal/proxy/constant_series.go
   loki: 'One series after label replacement on a vector literal.'
   proxy: 'The same labels and samples, with no backend read.'
-  planned_test: 'TestConstantSeriesAnswers, TestConstantSeriesCache and TestQuerySemanticsMatrixConstantSeries'
+  planned_test: 'TestConstantSeriesAnswers, TestConstantSeriesCache, TestConstantSeriesGridEncoding and TestQuerySemanticsMatrixConstantSeries'
   visual: explore-constant-label-replace
   clusters: []
 perf:
