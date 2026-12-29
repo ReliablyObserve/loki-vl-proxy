@@ -344,3 +344,53 @@ func TestSmokeModesAndLikeForLike(t *testing.T) {
 		t.Errorf("%v", v)
 	}
 }
+
+// testdata/smoke holds two days of the daily smoke of the drilldown-patterns set (a recorded weekly summary; the second
+// day with slower cold runs, more exact-repeat calls, a result that differs and a warm row above 2x Loki) and what
+// bench/ab/smoke.py, the Python this replaces, wrote for them on 2026-12-29: smoke.json and smoke.md per day, and the
+// smoke history with its reuse lines. The Go writes the same bytes.
+func TestSmokeWriteReplaysThePythonByteForByte(t *testing.T) {
+	const data = "testdata/smoke"
+	ratchet, problem, err := ReadRatchet(data, os.Stderr)
+	if err != nil || problem != "" {
+		t.Fatal(err, problem)
+	}
+	bounds, err := FirstAskBounds("../../../bench/ab/shapes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for n, date := range []string{"2026-12-30", "2026-12-31"} {
+		day := fmt.Sprintf("day%d", n+1)
+		summary, err := os.ReadFile(filepath.Join(data, day+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := t.TempDir()
+		in := SmokeInputs{Ratchet: ratchet, Dir: filepath.Join(dir, "daily-smoke"), FirstAsk: bounds}
+		if _, err := SmokeWrite([][]byte{summary}, in, "", out, date, fmt.Sprintf("c%d", n+1)); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{"smoke.json", "smoke.md"} {
+			sameBytes(t, filepath.Join(data, "want", day, f), filepath.Join(out, f))
+		}
+	}
+	for _, f := range []string{"drilldown-patterns.loki-defaults.jsonl", ReuseName} {
+		sameBytes(t, filepath.Join(data, "want", "daily-smoke", f), filepath.Join(dir, "daily-smoke", f))
+	}
+}
+
+func sameBytes(t *testing.T, want, got string) {
+	t.Helper()
+	w, err := os.ReadFile(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := os.ReadFile(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(w, g) {
+		t.Errorf("%s differs from what the Python wrote:\n%s", filepath.Base(want), g)
+	}
+}
