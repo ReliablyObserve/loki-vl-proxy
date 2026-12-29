@@ -79,7 +79,7 @@ gap:
   effort: M
   area: 'internal/proxy unwrap conversion check (unwrap_conversion_error.go): which unconvertible row of the window the error names'
   loki: 'the error names a failing line of the window, chosen by its own order of evaluation'
-  proxy: 'Instant and 60s name another series on both recordings. On the second recording 300s and 900s name a line outside the first failing window (#2215).'
+  proxy: 'Instant and 60s name another series on both recordings. On the second recording 300s names Loki''s line and 900s another line of the first failing window (the first-window defect of #2215 is fixed: semantics/unwrap-conversion-error-first-failing-window).'
   planned_test: 'TestExtractionListIdentityMatchLoki (internal/querycorpus) pins the exact pairs in both recordings; TestQuerySemanticsMatrix, TestQuerySemanticsMatrixUnwrapSingleInvalidLine and TestVLCapability_UnwrapSingleInvalidLine (test/e2e-compat) hold the four typed unwrap_single_invalid_line_* controls through parser_runtime_error and the logfmt depth-three operation path'
   note: 'Found while proving that the maximum of maxima keeps its error answers (decision max-of-max-reads-group-rows); related semantics/unwrap-conversion-error and semantics/pipeline-error-text-parity.'
   clusters: []
