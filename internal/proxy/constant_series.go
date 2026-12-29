@@ -159,6 +159,27 @@ func (f *singletonFold) series(node queryplan.Node) (map[string]string, float64,
 	return nil, 0, false
 }
 
+// A local constant never reaches the first backend call's budget check.
+// Charge its plan and fold on the same request, including validation work
+// already done before a memo hit. Leave the backend check open on fallback.
+func (p *Proxy) planConstantSeries(r *http.Request, query string, limit int) (map[string]string, float64, bool, error) {
+	seg := p.beginPlan(r.Context(), p.limits())
+	defer seg.end(true)
+	plan := resolvedPlan(query)
+	if plan == nil {
+		return nil, 0, false, nil
+	}
+	fold := singletonFold{remaining: limit}
+	labels, value, ok := fold.series(plan.Root)
+	if fold.exceeded {
+		return nil, 0, false, binaryOutputLabelsExceeded(r.Context())
+	}
+	if ok && seg.Exhausted() {
+		return nil, 0, false, p.planTrip(r.Context(), "constant series", seg)
+	}
+	return labels, value, ok, nil
+}
+
 func (p *Proxy) answerConstantSeries(w http.ResponseWriter, r *http.Request, endpoint, query string, start time.Time, kind dataFreeAnswer) bool {
 	// A literal in a binary expression is a scalar operand. Only a
 	// top-level range request expands a number into a matrix.
@@ -167,15 +188,10 @@ func (p *Proxy) answerConstantSeries(w http.ResponseWriter, r *http.Request, end
 			return false
 		}
 	}
-	plan := resolvedPlan(query)
-	if plan == nil {
-		return false
-	}
 	limit := executionLimitsFrom(r.Context()).BufferedBackendBodyBytes
-	fold := singletonFold{remaining: limit}
-	labels, value, ok := fold.series(plan.Root)
-	if fold.exceeded {
-		status := p.writeErr(w, r.Context(), newBufferLimitError(flagBackendMaxBufferedResponseBytes, int64(limit)+1, int64(limit), causeBinaryOutputLabels))
+	labels, value, ok, foldErr := p.planConstantSeries(r, query, limit)
+	if foldErr != nil {
+		status := p.writeErr(w, r.Context(), foldErr)
 		p.metrics.RecordRequest(endpoint, status, time.Since(start))
 		return true
 	}

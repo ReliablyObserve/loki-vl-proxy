@@ -34,7 +34,7 @@ gap:
   area: internal/proxy/constant_series.go
   loki: 'One series after label replacement on a vector literal.'
   proxy: 'The same labels and samples, with no backend read.'
-  planned_test: 'TestConstantSeriesAnswers, TestConstantSeriesCache, TestConstantSeriesGridEncoding and TestQuerySemanticsMatrixConstantSeries'
+  planned_test: 'TestConstantSeriesAnswers, TestConstantSeriesCache, TestConstantSeriesGridEncoding, TestConstantSeriesPlanningBudget and TestQuerySemanticsMatrixConstantSeries'
   visual: explore-constant-label-replace
   clusters: []
 perf:

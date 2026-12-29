@@ -58,6 +58,13 @@ func binaryJSONStringSize(ctx context.Context, value string) (int, error) {
 	return size, nil
 }
 
+// Intermediate label expansion and final JSON labels share the same
+// request-scoped byte ceiling and the same typed refusal.
+func binaryOutputLabelsExceeded(ctx context.Context) error {
+	limit := int64(executionLimitsFrom(ctx).BufferedBackendBodyBytes)
+	return newBufferLimitError(flagBackendMaxBufferedResponseBytes, limit+1, limit, causeBinaryOutputLabels)
+}
+
 func checkBinaryOutputLabels(ctx context.Context, labels map[string]string) error {
 	state := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
 	for key, value := range labels {
@@ -67,8 +74,7 @@ func checkBinaryOutputLabels(ctx context.Context, labels map[string]string) erro
 				return err
 			}
 			if size > state.budget.outputLabels {
-				limit := int64(executionLimitsFrom(ctx).BufferedBackendBodyBytes)
-				return newBufferLimitError(flagBackendMaxBufferedResponseBytes, limit+1, limit, causeBinaryOutputLabels)
+				return binaryOutputLabelsExceeded(ctx)
 			}
 			state.budget.outputLabels -= size
 		}

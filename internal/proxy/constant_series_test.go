@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 )
@@ -176,6 +177,28 @@ func TestConstantSeriesGridEncoding(t *testing.T) {
 			got, err := encodeBinarySeriesBody(ctx, single, "matrix", bounds[0], nil, &grid)
 			if !bytes.Equal(got, want) || fmt.Sprint(err) != fmt.Sprint(wantErr) || binaryOutputBudget(ctx).bytes != binaryOutputBudget(ref).bytes {
 				t.Fatalf("grid %+v, bounds %v: got %d bytes, %v, want %d bytes, %v", grid, bounds, len(got), err, len(want), wantErr)
+			}
+		}
+	}
+}
+
+// conformance: query-complexity-limits, semantics/sum-vector-literal
+func TestConstantSeriesPlanningBudget(t *testing.T) {
+	rig := newComplexityRig(t, ExecutionLimitsConfig{MaxQueryPlanTime: time.Second}, nil)
+	for _, query := range []string{"1", "sum(vector(1))", `label_replace(vector(1),"zone","east","src","(.*)")`} {
+		if resolvedPlan(query) == nil {
+			t.Fatalf("no plan for %s", query)
+		}
+		for _, endpoint := range []string{"query", "query_range"} {
+			ctx, rt := requestContext()
+			rt.plan = &planBudget{validateDur: 2 * time.Second}
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/loki/api/v1/"+endpoint+"?query="+url.QueryEscape(query), nil)
+			rec := httptest.NewRecorder()
+			if !rig.p.answerEmptyResult(rec, req, endpoint, query, time.Now()) || rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "query planning took longer than the limit") {
+				t.Fatalf("%s %s: %d %q", endpoint, query, rec.Code, rec.Body.String())
+			}
+			if rt.planChecked {
+				t.Fatal("local evaluation consumed the backend check")
 			}
 		}
 	}
