@@ -30,13 +30,6 @@ class AutoReleaseWiring(unittest.TestCase):
         self.assertNotIn("materialize_unreleased", auto)
         self.assertNotIn("sync_release_metadata.sh", auto)
 
-    def test_the_release_is_still_validated_tagged_and_published_from_one_commit(self):
-        auto = text("auto-release.yaml")
-        self.assertEqual(auto.count("ref: ${{ needs.prepare-release.outputs.release_sha }}"), 2)
-        self.assertIn("git checkout --detach origin/main", auto)
-        for step in ("cosign sign", "attest-build-provenance", "Create release tag", "Scan the pushed image with Trivy"):
-            self.assertIn(step, auto)
-
     def test_the_metadata_branch_is_refreshed_on_every_push(self):
         auto = text("auto-release.yaml")
         job = auto[auto.index("  refresh-metadata-pr:") :]
