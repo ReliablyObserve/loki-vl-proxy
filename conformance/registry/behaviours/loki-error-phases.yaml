@@ -33,6 +33,7 @@ cases:
   - semantics/loki-pipeline-error-rules
   - semantics/loki-build-phase-window
   - semantics/loki-error-phase-order
+  - semantics/sum-vector-literal
 
 decisions:
   - id: error-phases-loki-order

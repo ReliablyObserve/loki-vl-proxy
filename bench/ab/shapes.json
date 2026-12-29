@@ -71,6 +71,13 @@
      "covers": [
       "semantics/label-replace-around-vector"
      ]
+    },
+    {
+     "name": "RV3 sum over vector literal",
+     "query": "sum(vector(1))",
+     "covers": [
+      "semantics/sum-vector-literal"
+     ]
     }
    ]
   },

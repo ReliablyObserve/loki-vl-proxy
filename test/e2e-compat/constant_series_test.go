@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// conformance: semantics/label-replace-around-vector, semantics/vector-aggregation-over-scalar-rejected, loki_api_v1_query, loki_api_v1_query_range
+// conformance: semantics/sum-vector-literal, semantics/label-replace-around-vector, semantics/vector-aggregation-over-scalar-rejected, loki_api_v1_query, loki_api_v1_query_range
 func TestQuerySemanticsMatrixConstantSeries(t *testing.T) {
 	tenant := isolatedNumericTenantID(t)
 	_, target := newQuerySemanticsNativeProxy(t, tenant, false)

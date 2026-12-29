@@ -18,7 +18,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 )
 
-// conformance: semantics/label-replace-around-vector, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/sum-vector-literal, semantics/label-replace-around-vector, loki_api_v1_query_range, loki_api_v1_query
 func TestConstantSeriesAnswers(t *testing.T) {
 	var calls atomic.Int32
 	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); w.WriteHeader(502) }))

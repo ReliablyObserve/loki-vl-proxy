@@ -162996,6 +162996,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/sum-vector-literal": [],
   "semantics/template-function-parsers-and-unwrap": [
     {
       "baseline": "release",

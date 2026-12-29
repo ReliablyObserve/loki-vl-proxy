@@ -1726,6 +1726,21 @@
    ]
   },
   {
+   "id": "explore-sum-vector-literal",
+   "kind": "explore",
+   "query": "sum(vector(1))",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/sum-vector-literal",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/sum-vector-literal"
+   ]
+  },
+  {
    "id": "explore-constant-label-replace",
    "kind": "explore",
    "query": "label_replace(vector(2.5), \"zone\", \"east\", \"src\", \"(.*)\")",
