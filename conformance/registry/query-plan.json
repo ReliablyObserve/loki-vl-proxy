@@ -271,14 +271,14 @@
     }
   },
   "loki_metric_differential": {
-    "queries": 2681,
+    "queries": 2686,
     "entries": 111689,
     "excluded": {
-      "the query selects no line, so its fixture compares nothing": 15
+      "the query selects no line, so its fixture compares nothing": 14
     },
-    "compared": 2681,
+    "compared": 2686,
     "plan_routed": 1218,
-    "plan_delegated": 1463,
+    "plan_delegated": 1468,
     "plan_delegated_by_reason": {
       "BinOp bool": 7,
       "BinOp operand BinOp": 14,
@@ -302,6 +302,7 @@
       "LabelReplace operand VectorAgg route pipeline": 6,
       "LabelReplace operand VectorAgg route unwrap pipeline": 1,
       "LabelReplace operand VectorAgg route unwrap rate": 19,
+      "LabelReplace operand VectorLit": 2,
       "LabelReplace service_name grouping": 4,
       "RangeAgg LogSelect level filter unwrap": 1,
       "RangeAgg LogSelect line format function": 1,
@@ -342,7 +343,7 @@
       "VectorAgg LogSelect unpack parser": 2,
       "VectorAgg grouping": 3,
       "VectorAgg nested unwrap": 4,
-      "VectorAgg operand": 23,
+      "VectorAgg operand": 24,
       "VectorAgg parser extracted label": 5,
       "VectorAgg parser label filter": 8,
       "VectorAgg route absent operand": 9,
@@ -358,20 +359,21 @@
       "VectorAgg route unwrap rate_counter": 3,
       "VectorAgg route unwrap stdvar": 5,
       "VectorAgg stddev parsed label operand": 2,
-      "VectorAgg without empty": 2
+      "VectorAgg without empty": 2,
+      "VectorLit": 2
     },
     "delegated_differ_rows": 116,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
-          "runs": 2681,
+          "runs": 2686,
           "plan_runs": 1218,
           "not_plan": {
-            "the route rule delegates the request": 1463
+            "the route rule delegates the request": 1468
           },
           "plan_matches_loki": 1218,
           "plan_matches_loki_empty": 589,
-          "translator_matches_loki": 2634,
+          "translator_matches_loki": 2639,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 21
@@ -395,14 +397,14 @@
           }
         },
         "step\u003crange": {
-          "runs": 2681,
+          "runs": 2686,
           "plan_runs": 1161,
           "not_plan": {
-            "the route rule delegates the request": 1520
+            "the route rule delegates the request": 1525
           },
           "plan_matches_loki": 1161,
           "plan_matches_loki_empty": 389,
-          "translator_matches_loki": 2577,
+          "translator_matches_loki": 2582,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 3,
@@ -431,14 +433,14 @@
           }
         },
         "step=range": {
-          "runs": 2681,
+          "runs": 2686,
           "plan_runs": 1207,
           "not_plan": {
-            "the route rule delegates the request": 1474
+            "the route rule delegates the request": 1479
           },
           "plan_matches_loki": 1207,
           "plan_matches_loki_empty": 416,
-          "translator_matches_loki": 2582,
+          "translator_matches_loki": 2587,
           "float_tolerance": 3,
           "loki_choices": {
             "error series": 7,
@@ -467,14 +469,14 @@
           }
         },
         "step\u003erange": {
-          "runs": 2681,
+          "runs": 2686,
           "plan_runs": 1063,
           "not_plan": {
-            "the route rule delegates the request": 1618
+            "the route rule delegates the request": 1623
           },
           "plan_matches_loki": 1063,
           "plan_matches_loki_empty": 318,
-          "translator_matches_loki": 2612,
+          "translator_matches_loki": 2617,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 10,
@@ -504,14 +506,14 @@
       },
       "v1.56 loki profile": {
         "instant": {
-          "runs": 2681,
+          "runs": 2686,
           "plan_runs": 1218,
           "not_plan": {
-            "the route rule delegates the request": 1463
+            "the route rule delegates the request": 1468
           },
           "plan_matches_loki": 1218,
           "plan_matches_loki_empty": 589,
-          "translator_matches_loki": 2634,
+          "translator_matches_loki": 2639,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 21
@@ -535,14 +537,14 @@
           }
         },
         "step\u003crange": {
-          "runs": 2681,
+          "runs": 2686,
           "plan_runs": 1161,
           "not_plan": {
-            "the route rule delegates the request": 1520
+            "the route rule delegates the request": 1525
           },
           "plan_matches_loki": 1161,
           "plan_matches_loki_empty": 389,
-          "translator_matches_loki": 2577,
+          "translator_matches_loki": 2582,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 3,
@@ -571,14 +573,14 @@
           }
         },
         "step=range": {
-          "runs": 2681,
+          "runs": 2686,
           "plan_runs": 1207,
           "not_plan": {
-            "the route rule delegates the request": 1474
+            "the route rule delegates the request": 1479
           },
           "plan_matches_loki": 1207,
           "plan_matches_loki_empty": 416,
-          "translator_matches_loki": 2582,
+          "translator_matches_loki": 2587,
           "float_tolerance": 3,
           "loki_choices": {
             "error series": 7,
@@ -607,14 +609,14 @@
           }
         },
         "step\u003erange": {
-          "runs": 2681,
+          "runs": 2686,
           "plan_runs": 1063,
           "not_plan": {
-            "the route rule delegates the request": 1618
+            "the route rule delegates the request": 1623
           },
           "plan_matches_loki": 1063,
           "plan_matches_loki_empty": 318,
-          "translator_matches_loki": 2612,
+          "translator_matches_loki": 2617,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 10,
