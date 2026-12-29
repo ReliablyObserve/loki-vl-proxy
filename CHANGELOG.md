@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.502.0] - 2026-12-29
+
 ### Fixed
 
 - After an upgrade, log range queries now ignore earlier cached answers and windows that could
