@@ -41,4 +41,4 @@ gap:
   proxy: 'parsers ["json"] for a stored field of a non-JSON line'
   planned_test: 'TestCompat_DetectedFieldsMetadataParsers (test/e2e-compat, group drilldown)'
   clusters:
-    - 79b6d220
+    - b7ec482f

@@ -34,9 +34,9 @@ gap:
   proxy: The categorized zone_code value or its presence differs after filtering, formatting or projecting the parsed row.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - 'a8ab098e'
-    - '3c411ff4'
-    - 'f9360fb9'
-    - '13bbfa8a'
-    - '8934aa01'
-    - '90f23323'
+    - '7081d9ee'
+    - '06aa8e37'
+    - '03936ccb'
+    - '7ad90de9'
+    - 'b4ad50b9'
+    - '1c0e3c91'

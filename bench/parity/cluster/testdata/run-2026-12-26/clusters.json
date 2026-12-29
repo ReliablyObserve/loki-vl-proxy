@@ -16,7 +16,7 @@
      "query": "label_replace({a=\"b\"}, \"d\", \"$1\", \"a\", \"(.*)\")"
     }
    ],
-   "id": "8a9cc948",
+   "id": "f7d0a11b",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -53,7 +53,7 @@
      "query": "{namespace=\"prod\"} | label_format a=\"{{ .b | substr 0 3 }}\" | label_format a=\"{{ .b | trim }}\" |> \"\""
     }
    ],
-   "id": "41437fb1",
+   "id": "caad84c9",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -90,7 +90,7 @@
      "query": "{service_name=\"nginx-ingress\"} |> \"<_> x <_>\" | regexp \"(?P<a>x)\" !~ \"a\" or \"b\""
     }
    ],
-   "id": "38abbb68",
+   "id": "1d99327c",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -127,7 +127,7 @@
      "query": "{namespace=\"prod\"} | line_format \"{{ .a | add 1 }}\" |~ \"a\" or \"b\" or \"c\" |= ip(\"1.2.3.4\")"
     }
    ],
-   "id": "e6715d1c",
+   "id": "98fe56a4",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -164,7 +164,7 @@
      "query": "{service_name=\"api-gateway\"} | line_format \"{{ .a | unixEpoch }}\" |> \"<_>x\" | unpack"
     }
    ],
-   "id": "5a6a6799",
+   "id": "4d7e97b5",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -201,7 +201,7 @@
      "query": "sum (rate_counter({namespace=\"prod\"} | unwrap c [5m]))"
     }
    ],
-   "id": "b116cb87",
+   "id": "9d744489",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -238,7 +238,7 @@
      "query": "{service_name=\"nginx-ingress\"} | label_format a=\"{{ .b | trunc 3 }}\" | pattern `<ip> - <_>` |> \"<_>x\""
     }
    ],
-   "id": "e6b084e0",
+   "id": "2df54c71",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -275,7 +275,7 @@
      "query": "{service_name=\"nginx-ingress\"} | line_format \"{{ .a | b64dec }}\" |= ip(\"1.2.3.4\") | regexp `(?P<a>\\d+)`"
     }
    ],
-   "id": "7a5b98ab",
+   "id": "d86a8b56",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -312,7 +312,7 @@
      "query": "{service_name=\"api-gateway\"} | pattern `<ip> - <_>` | json a, b != \"a\" or \"b\""
     }
    ],
-   "id": "d70a89be",
+   "id": "a7338fa3",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -349,7 +349,7 @@
      "query": "{namespace=\"prod\"} | drop a!=\"b\" | label_format a=\"{{ .b | title }}\" !> \"<_>x\""
     }
    ],
-   "id": "40136feb",
+   "id": "41366635",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -386,7 +386,7 @@
      "query": "{namespace=\"prod\"} | label_format a=\"{{ .b | repeat 2 }}\" |> \"x\" |= \"a\" or \"b\""
     }
    ],
-   "id": "d63894f7",
+   "id": "0c5da800",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -423,7 +423,7 @@
      "query": "{service_name=\"api-gateway\"} | unpack | label_format a=\"{{ .b | trim }}\" !> \"<_> <_>\""
     }
    ],
-   "id": "320fe25c",
+   "id": "9eacd7a6",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -460,7 +460,7 @@
      "query": "{service_name=\"nginx-ingress\"} | regexp `(?P<a>\\d+)` !~ \"x\" | label_format a=\"{{ .b | upper }}\""
     }
    ],
-   "id": "47ddd1a4",
+   "id": "4e771a5b",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -497,7 +497,7 @@
      "query": "{service_name=\"payment-service\"} | logfmt --strict --keep-empty a | label_format a=\"{{ .b | upper }}\" !> \"<_>x\""
     }
    ],
-   "id": "34b55115",
+   "id": "e5c98562",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -534,7 +534,7 @@
      "query": "quantile_over_time(.5, {namespace=\"prod\"} | unwrap duration_seconds(x) | __error__=\"\"[5m])"
     }
    ],
-   "id": "2414e31b",
+   "id": "59a178ee",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -571,7 +571,7 @@
      "query": "topk(+Inf, rate({a=\"b\"}[5m]))"
     }
    ],
-   "id": "d5738ed0",
+   "id": "34f8c4a9",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -608,7 +608,7 @@
      "query": "{namespace=\"prod\"} | line_format \"{{ .a | duration_seconds }}\" |> \"<_>x\" | drop a!=\"b\""
     }
    ],
-   "id": "134226c8",
+   "id": "1a9a89b2",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -645,7 +645,7 @@
      "query": "+ sum_over_time({a=\"b\"} | unwrap c [5m])"
     }
    ],
-   "id": "58289f91",
+   "id": "496a9d94",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -682,7 +682,7 @@
      "query": "{service_name=\"payment-service\"} | line_format \"{{ .a | b64enc }}\" |> \"x\" | logfmt --strict --keep-empty a"
     }
    ],
-   "id": "f1a6f5f8",
+   "id": "35211d5d",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -719,7 +719,7 @@
      "query": "{a==\"b\"} | logfmt --strict"
     }
    ],
-   "id": "1534bc34",
+   "id": "0983db02",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -756,7 +756,7 @@
      "query": "bytes_rate({service_name=\"nginx-ingress\"} | pattern \"<x>\" | x>5[1h])"
     }
    ],
-   "id": "6def276a",
+   "id": "f002a6ea",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -793,7 +793,7 @@
      "query": "{service_name=\"nginx-ingress\"} | regexp `(?P<a>\\d+)` != \"a\" or \"b\" | detected_level=\"error\""
     }
    ],
-   "id": "bfe8f6cc",
+   "id": "257460e2",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -830,7 +830,7 @@
      "query": "+ count_over_time({a=\"b\"} | json [1h])"
     }
    ],
-   "id": "cd3b52ba",
+   "id": "8a94e407",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -867,7 +867,7 @@
      "query": "{a=\"b\"} | foo |> \"\""
     }
    ],
-   "id": "bfba1ae7",
+   "id": "8428d2fc",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -904,7 +904,7 @@
      "query": "max(rate_counter({namespace=\"prod\"} | unwrap c [5m])) by ()"
     }
    ],
-   "id": "595c93e8",
+   "id": "cfbd9391",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -941,7 +941,7 @@
      "query": "rate({service_name=\"nginx-ingress\"} | pattern \"<x>\" | x>5[5m])"
     }
    ],
-   "id": "67bcbdad",
+   "id": "f00d1682",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -978,7 +978,7 @@
      "query": "{namespace=\"prod\"} | line_format \"{{ .a | b64dec }}\" | detected_level=\"error\" |> \"x\""
     }
    ],
-   "id": "565a0356",
+   "id": "4c2eb6ab",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1015,7 +1015,7 @@
      "query": "avg without () (rate_counter({namespace=\"prod\"} | unwrap c [5m]))"
     }
    ],
-   "id": "8c0d3840",
+   "id": "85627295",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1052,7 +1052,7 @@
      "query": "sum_over_time by () (rate({a=\"b\"}[5m]))"
     }
    ],
-   "id": "65c38ba5",
+   "id": "bd1c993f",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1089,7 +1089,7 @@
      "query": "sort(quantile_over_time(0.9, {namespace=\"prod\"} | a != 1KB | drop a!=\"b\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "45e1994b",
+   "id": "af53e052",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1126,7 +1126,7 @@
      "query": "max by (level) (count_over_time({service_name=\"api-gateway\"} | json a, b | a>1.5h | a == 1KB [5m]))"
     }
    ],
-   "id": "687cfc78",
+   "id": "0d5d33f0",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1163,7 +1163,7 @@
      "query": "count by (level) (count_over_time({service_name=\"api-gateway\"} | drop __error__ | line_format \"{{ .a | mod 2 }}\" | json a [5m]))"
     }
    ],
-   "id": "ca6651a9",
+   "id": "8e6b7be1",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1200,7 +1200,7 @@
      "query": "count by (level) (count_over_time({service_name=\"api-gateway\"} | drop __error__, __error_details__ | pattern \"<a> <_> <b>\" | json a [5m]))"
     }
    ],
-   "id": "0d101aa6",
+   "id": "557d7096",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1237,7 +1237,7 @@
      "query": "max by (level) (count_over_time({service_name=\"api-gateway\"} | unpack | json a | pattern \"<a> <_> <b>\" [5m]))"
     }
    ],
-   "id": "4e85d5a9",
+   "id": "d3dba5d8",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1274,7 +1274,7 @@
      "query": "count by (level) (first_over_time({service_name=\"api-gateway\"} | pattern `<ip> - <_>` | json a, b != \"a\" or \"b\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "d202e336",
+   "id": "61dcf21e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1311,7 +1311,7 @@
      "query": "count by (level) (min_over_time({namespace=\"prod\"} | line_format \"{{ .a | b64dec }}\" | detected_level=\"error\" |> \"x\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "045fc096",
+   "id": "7c9fc31e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1348,7 +1348,7 @@
      "query": "sum by (level) (count_over_time({namespace=\"prod\"} | line_format \"{{ .a | duration_seconds }}\" |> \"<_>x\" | drop a!=\"b\" [5m]))"
     }
    ],
-   "id": "ae292732",
+   "id": "505fe0b3",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1385,7 +1385,7 @@
      "query": "max by (level) (quantile_over_time(0.9, {service_name=\"payment-service\"} | line_format \"{{ .a | b64enc }}\" |> \"x\" | logfmt --strict --keep-empty a | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "68505e30",
+   "id": "096a81c6",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1422,7 +1422,7 @@
      "query": "stddev by (level) (count_over_time({service_name=\"payment-service\"} | logfmt | unpack | drop a=\"b\" [5m]))"
     }
    ],
-   "id": "8451a546",
+   "id": "c62b98ff",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1459,7 +1459,7 @@
      "query": "max by (level) (count_over_time({service_name=\"payment-service\"} |~ \"(?i)x\" | unpack | logfmt a=\"b\" [5m]))"
     }
    ],
-   "id": "b5342a53",
+   "id": "c878e851",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1496,7 +1496,7 @@
      "query": "stddev by (level) (count_over_time({service_name=\"nginx-ingress\"} | unpack | pattern \"<a> <_> <b>\" | decolorize [5m]))"
     }
    ],
-   "id": "b0f82dc6",
+   "id": "b4bb2ffb",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1533,7 +1533,7 @@
      "query": "max by (level) (count_over_time({service_name=\"nginx-ingress\"} | unpack != \"x\" != \"y\" | pattern `<ip> - <_>` [5m]))"
     }
    ],
-   "id": "623e34e9",
+   "id": "cae01007",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1570,7 +1570,7 @@
      "query": "count by (level) (avg_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | unpack | label_format a=b, c=d, e=f | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "be903d08",
+   "id": "aacd19e7",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1607,7 +1607,7 @@
      "query": "sort(count_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | line_format \"{{ .a | float64 }}\" | unpack [5m]))"
     }
    ],
-   "id": "5b73721f",
+   "id": "48f87d46",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1644,7 +1644,7 @@
      "query": "sort(first_over_time({service_name=\"nginx-ingress\"} | regexp `(?P<a>\\d+)` != \"a\" or \"b\" | detected_level=\"error\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "f3fa789c",
+   "id": "0e0ebe4e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1681,7 +1681,7 @@
      "query": "max by (level) (count_over_time({service_name=\"nginx-ingress\"} |> \"<_> x <_>\" | regexp \"(?P<a>x)\" !~ \"a\" or \"b\" [5m]))"
     }
    ],
-   "id": "7f90d3f2",
+   "id": "e2f9b853",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1718,7 +1718,7 @@
      "query": "sum by (level) (count_over_time({service_name=\"nginx-ingress\"} | line_format \"{{ .a | b64dec }}\" |= ip(\"1.2.3.4\") | regexp `(?P<a>\\d+)` [5m]))"
     }
    ],
-   "id": "f863c8a6",
+   "id": "76e6e574",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1755,7 +1755,7 @@
      "query": "count by (level) (count_over_time({service_name=\"nginx-ingress\"} | unpack | decolorize | regexp `(?P<a>\\d+)` [5m]))"
     }
    ],
-   "id": "aa28f086",
+   "id": "d586e845",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1792,7 +1792,7 @@
      "query": "stddev by (level) (count_over_time({service_name=\"nginx-ingress\"} | regexp \"(?P<a>x)(?P<b>y)\" | unpack != \"x\" != \"y\" [5m]))"
     }
    ],
-   "id": "002a7567",
+   "id": "df5c5932",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1829,7 +1829,7 @@
      "query": "max by (level) (count_over_time({service_name=\"nginx-ingress\"} | unpack | regexp \"(?P<a>x)\" | line_format \"{{ printf \\\"%s\\\" .a }}\" [5m]))"
     }
    ],
-   "id": "06b6d661",
+   "id": "a5f27f55",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1866,7 +1866,7 @@
      "query": "sort(min_over_time({service_name=\"api-gateway\"} | unpack | label_format a=\"{{ .b | trim }}\" !> \"<_> <_>\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "2ff967ae",
+   "id": "4d9b4ec3",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1903,7 +1903,7 @@
      "query": "sort(count_over_time({service_name=\"api-gateway\"} | line_format \"{{ .a | unixEpoch }}\" |> \"<_>x\" | unpack [5m]))"
     }
    ],
-   "id": "c4849941",
+   "id": "6c84c0b0",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1940,7 +1940,7 @@
      "query": "quantile_over_time(0.9, {namespace=\"prod\"} | unwrap duration_ms [5m])"
     }
    ],
-   "id": "0fa8b6ae",
+   "id": "d8705c8c",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1977,7 +1977,7 @@
      "query": "stddev by (level) (quantile_over_time(0.9, {namespace=\"prod\"} | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "18c865c5",
+   "id": "ed9ef342",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2014,7 +2014,7 @@
      "query": "max by(app)(quantile_over_time(0.99, {env=\"production\"} | json | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "14bc3949",
+   "id": "f04b8b35",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2051,7 +2051,7 @@
      "query": "rate({env=\"production\"} | json | __error__!=\"\" [5m])"
     }
    ],
-   "id": "1d9fb292",
+   "id": "1a4102af",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2088,7 +2088,7 @@
      "query": "sum by (level) (count_over_time({namespace=\"prod\"}|json|level!=\"\"[2m]))"
     }
    ],
-   "id": "4dd03dc7",
+   "id": "936a3fe2",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2125,7 +2125,7 @@
      "query": "topk(3, rate({cluster=\"us-east-1\"} | json [5m]))"
     }
    ],
-   "id": "05edff89",
+   "id": "7344f86f",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2162,7 +2162,7 @@
      "query": "topk(3, rate({cluster=\"us-east-1\"} | json | __error__=\"\" [5m]))"
     }
    ],
-   "id": "60fdab25",
+   "id": "895024c2",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2199,7 +2199,7 @@
      "query": "rate({app=\"payment-service\",env=\"production\"} | json [5m])"
     }
    ],
-   "id": "c8511849",
+   "id": "900a50fc",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2236,7 +2236,7 @@
      "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 1s [1m]))"
     }
    ],
-   "id": "bc2d63b9",
+   "id": "85e0a19f",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2273,7 +2273,7 @@
      "query": "sum by (level) (rate({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "e4e397d6",
+   "id": "1c71e900",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2310,7 +2310,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))"
     }
    ],
-   "id": "cb3477ef",
+   "id": "c29981bd",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2347,7 +2347,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
     }
    ],
-   "id": "018b8e6e",
+   "id": "06f5590e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2384,7 +2384,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
     }
    ],
-   "id": "e5cc5246",
+   "id": "694332b8",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2421,7 +2421,7 @@
      "query": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))"
     }
    ],
-   "id": "45028ac5",
+   "id": "52548258",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2458,7 +2458,7 @@
      "query": "sum by (x) (bytes_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" [5m]))"
     }
    ],
-   "id": "b7e9b25f",
+   "id": "3cbc8e0c",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2495,7 +2495,7 @@
      "query": "stddev(count_over_time({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "635ef618",
+   "id": "85bd3d20",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2532,7 +2532,7 @@
      "query": "sort(rate({service_name=\"payment-service\"} | json [1m]))"
     }
    ],
-   "id": "f213757e",
+   "id": "cf93efd2",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2569,7 +2569,7 @@
      "query": "sum by (x) (count_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" | x=\"db-postgres\" [5m]))"
     }
    ],
-   "id": "3d77fea7",
+   "id": "511c91cb",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2606,7 +2606,7 @@
      "query": "{app=\"nginx\"} | pattern \"<_> <a><b\""
     }
    ],
-   "id": "04cce19e",
+   "id": "33021b31",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2643,7 +2643,7 @@
      "query": "{namespace=\"prod\"} |~ ip(\"127.0.0.1\") or \"foo\""
     }
    ],
-   "id": "9be7d291",
+   "id": "2e1d75c3",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2680,7 +2680,7 @@
      "query": "count_over_time({app=\"x\"}[1m] offset -2562047h)"
     }
    ],
-   "id": "ea10cfb1",
+   "id": "5bed9321",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2717,7 +2717,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
     }
    ],
-   "id": "c42055d6",
+   "id": "6a15e250",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2754,7 +2754,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg [5m])"
     }
    ],
-   "id": "58612108",
+   "id": "4d127eea",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2791,7 +2791,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | detected_level=\"error\" | unwrap msg | __error__!=\"\" [5m])"
     }
    ],
-   "id": "e1cbb956",
+   "id": "bfc14072",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2828,7 +2828,7 @@
      "query": "sum by (level) (count_over_time({service_name=\"visual-extraction-list\"} | json | level!=\"\" [5m]))"
     }
    ],
-   "id": "e53ed882",
+   "id": "cc70de21",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2864,7 +2864,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
     }
    ],
-   "id": "b52e32a4",
+   "id": "0d15cd0e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2900,7 +2900,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
     }
    ],
-   "id": "4b286b36",
+   "id": "3186e90d",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2938,7 +2938,7 @@
      "query": "count_over_time({namespace=\"prod\"}[5m])"
     }
    ],
-   "id": "13c8bdcd",
+   "id": "60bf76ab",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -2976,7 +2976,7 @@
      "query": "label_replace(rate({namespace=\"prod\"} |= \"err\" [1m]), \"foo\", \"$1\", \"service\", \"(.*):.*\")"
     }
    ],
-   "id": "05582624",
+   "id": "b9f187ba",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3015,7 +3015,7 @@
      "query": "{service_name=\"payment-service\"} | label_format a=\"x\" | logfmt a=\"b\" | unpack"
     }
    ],
-   "id": "4c86400f",
+   "id": "483dfe0e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3054,7 +3054,7 @@
      "query": "{service_name=\"nginx-ingress\"} | regexp `(?P<a>\\d+)` | regexp \"(?P<a>x)(?P<b>y)\" | regexp \"(?P<a>x)\""
     }
    ],
-   "id": "f60e1e58",
+   "id": "5bf3834c",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3092,7 +3092,7 @@
      "query": "{service_name=\"api-gateway\"} | json a, b | label_format a=b, c=d, e=f"
     }
    ],
-   "id": "e208d0eb",
+   "id": "580a62f5",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3130,7 +3130,7 @@
      "query": "{service_name=\"api-gateway\"} | unpack | label_format a=b, c=\"{{.d}}\" | drop a, b"
     }
    ],
-   "id": "448e174d",
+   "id": "11efccdd",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3168,7 +3168,7 @@
      "query": "{service_name=\"api-gateway\"} | json a=\"b\" | json c=\"d\" | line_format \"\""
     }
    ],
-   "id": "8c96e500",
+   "id": "c1721c64",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3206,7 +3206,7 @@
      "query": "{service_name=\"nginx-ingress\"} | decolorize | drop a!~\"b\", c!=\"d\" | regexp \"(?P<a>x)\""
     }
    ],
-   "id": "c67f3b76",
+   "id": "1004e9e7",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3242,7 +3242,7 @@
      "query": "{service_name=\"api-gateway\"} | regexp `(?P<a>\\d+)` | decolorize | json a=\"b\""
     }
    ],
-   "id": "c2f780f6",
+   "id": "c7231ff3",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3282,7 +3282,7 @@
      "query": "{service_name=\"api-gateway\"} | drop a!=\"b\" | json a=\"b.c\", d=\"e[0]\" | label_format a=b, c=d, e=f"
     }
    ],
-   "id": "f3a0eb76",
+   "id": "96d53750",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3320,7 +3320,7 @@
      "query": "{service_name=\"payment-service\"} | unpack | pattern `<ip> - <_>` | logfmt"
     }
    ],
-   "id": "eb05c15d",
+   "id": "f81317b5",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3356,7 +3356,7 @@
      "query": "{service_name=\"api-gateway\"} | pattern `<ip> - <_>` | decolorize | json a=\"b\" | json c=\"d\""
     }
    ],
-   "id": "ca8a9fc3",
+   "id": "e2f8a669",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3394,7 +3394,7 @@
      "query": "{service_name=\"nginx-ingress\"} | regexp \"(?P<a>x)\" | line_format \"x\" | label_format a=\"{{.b}}\""
     }
    ],
-   "id": "cee54e98",
+   "id": "27f0d4cd",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3432,7 +3432,7 @@
      "query": "{service_name=\"payment-service\"} | keep a, b | unpack | logfmt a, b=\"c\""
     }
    ],
-   "id": "54575383",
+   "id": "dc0f4e88",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3470,7 +3470,7 @@
      "query": "{service_name=\"nginx-ingress\"} | regexp \"(?P<a>x)(?P<b>y)\" | unpack != \"x\" != \"y\""
     }
    ],
-   "id": "a568294b",
+   "id": "78572fb3",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3508,7 +3508,7 @@
      "query": "count_over_time({namespace=\"prod\"} | keep x | drop y[5m])"
     }
    ],
-   "id": "de670e13",
+   "id": "a3ec587d",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3546,7 +3546,7 @@
      "query": "stddev by (level) (max_over_time({service_name=\"api-gateway\"} | decolorize | drop a!=\"b\" | json a=\"b[\\\"c\\\"]\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "7fa06635",
+   "id": "b981669d",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3582,7 +3582,7 @@
      "query": "sort(count_over_time({service_name=\"api-gateway\"} | json a=\"b.c\", d=\"e[0]\" | keep a | label_format a=\"{{ .b | repeat 2 }}\" [5m]))"
     }
    ],
-   "id": "22db3006",
+   "id": "dc5bbcf8",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3620,7 +3620,7 @@
      "query": "sum by (level) (stddev_over_time({service_name=\"api-gateway\"} | json a=\"b\" | json c=\"d\" | line_format \"\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "ea2af38c",
+   "id": "39cce4c4",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3658,7 +3658,7 @@
      "query": "max by (level) (min_over_time({service_name=\"api-gateway\"} | json a=\"b\" | regexp \"(?P<a>x)(?P<b>y)\" | line_format \"{{ .a | lower }}\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "98e13ab6",
+   "id": "6ac1f55d",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3694,7 +3694,7 @@
      "query": "sort(count_over_time({service_name=\"api-gateway\"} | json a=\"b.c\", d=\"e[0]\" [5m]))"
     }
    ],
-   "id": "bf7d2804",
+   "id": "1af3a288",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3732,7 +3732,7 @@
      "query": "sum by (level) (count_over_time({service_name=\"payment-service\"} | keep a=\"b\" | logfmt --keep-empty | logfmt a, b=\"c\" [5m]))"
     }
    ],
-   "id": "673be6b2",
+   "id": "3506b40f",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3768,7 +3768,7 @@
      "query": "count by (level) (count_over_time({service_name=\"payment-service\"} | pattern `<ip> - <_>` | logfmt | decolorize [5m]))"
     }
    ],
-   "id": "0bd564b3",
+   "id": "7741f379",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3804,7 +3804,7 @@
      "query": "sort(count_over_time({service_name=\"payment-service\"} | logfmt --strict --keep-empty a [5m]))"
     }
    ],
-   "id": "2cb775a8",
+   "id": "4290bd24",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3842,7 +3842,7 @@
      "query": "topk(3, rate({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "596dcb02",
+   "id": "b83b9c06",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3880,7 +3880,7 @@
      "query": "sort_desc(quantile_over_time(0.9, {service_name=\"api-gateway\"} | json | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "e460776c",
+   "id": "173cd458",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3916,7 +3916,7 @@
      "query": "min by (level) (bytes_rate({service_name=\"payment-service\"} | logfmt [5m]))"
     }
    ],
-   "id": "306c53e8",
+   "id": "9a6a360e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3954,7 +3954,7 @@
      "query": "topk(3, bytes_rate({service_name=\"payment-service\"} | logfmt [5m]))"
     }
    ],
-   "id": "fd6371f8",
+   "id": "6cceaf55",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -3992,7 +3992,7 @@
      "query": "label_replace(bytes_rate({service_name=\"payment-service\"} | logfmt [5m]), \"svc\", \"$1\", \"service_name\", \"(.*)\")"
     }
    ],
-   "id": "97ce897a",
+   "id": "da12981e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4028,7 +4028,7 @@
      "query": "avg by (level) (bytes_over_time({namespace=\"prod\"} |= \"error\" [5m]))"
     }
    ],
-   "id": "158d3469",
+   "id": "c7af5a0d",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4064,7 +4064,7 @@
      "query": "stddev by (level) (bytes_rate({namespace=\"prod\"} |= \"error\" [5m]))"
     }
    ],
-   "id": "bb050a39",
+   "id": "625f7fe3",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4100,7 +4100,7 @@
      "query": "avg by (level) (bytes_rate({service_name=\"api-gateway\"} | json |= \"error\" [5m]))"
     }
    ],
-   "id": "af7ff82e",
+   "id": "e6ad1d72",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4139,7 +4139,7 @@
      "query": "topk(3, sum_over_time({service_name=\"api-gateway\"} | json |= \"error\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "f237de88",
+   "id": "5cd53da3",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4178,7 +4178,7 @@
      "query": "sort_desc(max_over_time({service_name=\"api-gateway\"} | json |= \"error\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "74800445",
+   "id": "6de8e3fe",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4214,7 +4214,7 @@
      "query": "avg by (level) (rate({service_name=\"api-gateway\"} | json | status >= 500 [5m]))"
     }
    ],
-   "id": "1b9477a1",
+   "id": "7c3b5258",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4250,7 +4250,7 @@
      "query": "stddev by (level) (count_over_time({service_name=\"api-gateway\"} | json |= \"error\" | status >= 500 [5m]))"
     }
    ],
-   "id": "e4df1418",
+   "id": "8d4ded97",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4286,7 +4286,7 @@
      "query": "count by (level) (last_over_time({service_name=\"api-gateway\"} | json | label_format code=\"{{.status}}\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "1ce6dac5",
+   "id": "ed3bc483",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4324,7 +4324,7 @@
      "query": "stdvar without (app) (count_over_time({namespace=\"prod\"}[1m]))"
     }
    ],
-   "id": "a1cec76c",
+   "id": "9a86cd41",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4360,7 +4360,7 @@
      "query": "sum by (service_name) (rate({env=\"production\"}[5m]) / count_over_time({env=\"production\"}[5m]))"
     }
    ],
-   "id": "ab0331ba",
+   "id": "8a40204f",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4396,7 +4396,7 @@
      "query": "count_over_time({service_name=\"api-gateway\"} | json nokey=\"nokey\" [5m])"
     }
    ],
-   "id": "3eddbf61",
+   "id": "caaf35b4",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4434,7 +4434,7 @@
      "query": "first_over_time({app=\"api-gateway\"} | json duration_ms | drop pod | unwrap duration_ms [5m])"
     }
    ],
-   "id": "c5ea00ad",
+   "id": "e52705b0",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4470,7 +4470,7 @@
      "query": "sum by (app) (quantile_over_time(0.9, {app=\"api-gateway\"} | keep app | json | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "2b4a20be",
+   "id": "63aea1bd",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4506,7 +4506,7 @@
      "query": "count(sum_over_time({service_name=\"payment-service\"} | logfmt currency, amount | unwrap amount [5m]))"
     }
    ],
-   "id": "a36451dd",
+   "id": "c7a124b2",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4542,7 +4542,7 @@
      "query": "{service_name=\"api\"} | logfmt | drop status"
     }
    ],
-   "id": "3c411ff4",
+   "id": "06aa8e37",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4578,7 +4578,7 @@
      "query": "sum by (level) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap size_bytes | __error__=\"\" [5m]))"
     }
    ],
-   "id": "5bd75aed",
+   "id": "9c3137df",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4617,7 +4617,7 @@
      "query": "{service_name=\"cache-redis-shadow\"} | logfmt level_extracted"
     }
    ],
-   "id": "b4bdc647",
+   "id": "624ad2f8",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4655,7 +4655,7 @@
      "query": "{service_name=\"visual-extraction-list\"} | drop detected_level"
     }
    ],
-   "id": "0b3c6a0b",
+   "id": "4b7be1cf",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4691,7 +4691,7 @@
      "query": "sum by (level) (max_over_time({service_name=\"worker-service\"} | logfmt | unwrap backoff_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "35e2a101",
+   "id": "7bb483ee",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 1
@@ -4729,7 +4729,7 @@
      "query": "{service_name=\"visual-detected-level-stage\"}"
     }
    ],
-   "id": "da56b69d",
+   "id": "3df87f8f",
    "impact": "drilldown-visible",
    "impacts": {
     "drilldown-visible": 1
@@ -4768,7 +4768,7 @@
      "query": "patterns?end=2026-12-26T13%3A46%3A00.000Z&query=%7Bservice_name%3D%22cache-redis%22%7D&start=2026-12-26T13%3A31%3A00.000Z&step=2s"
     }
    ],
-   "id": "52dcf85a",
+   "id": "7657c66f",
    "impact": "drilldown-visible",
    "impacts": {
     "drilldown-visible": 1
@@ -4805,7 +4805,7 @@
      "query": "label_replace({a=\"b\"}, \"d\", \"$1\", \"a\", \"(.*)\")"
     }
    ],
-   "id": "d35a7ea0",
+   "id": "4d953089",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -4842,7 +4842,7 @@
      "query": "topk(+Inf, rate({a=\"b\"}[5m]))"
     }
    ],
-   "id": "ffab2f98",
+   "id": "1ebfdb32",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -4879,7 +4879,7 @@
      "query": "+ sum_over_time({a=\"b\"} | unwrap c [5m])"
     }
    ],
-   "id": "f9346b45",
+   "id": "3f942305",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -4916,7 +4916,7 @@
      "query": "bytes_rate({service_name=\"nginx-ingress\"} | pattern \"<x>\" | x>5[1h])"
     }
    ],
-   "id": "09c0093e",
+   "id": "69600f2d",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -4953,7 +4953,7 @@
      "query": "+ count_over_time({a=\"b\"} | json [1h])"
     }
    ],
-   "id": "32040d1c",
+   "id": "21c2ccf2",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -4990,7 +4990,7 @@
      "query": "rate({service_name=\"nginx-ingress\"} | pattern \"<x>\" | x>5[5m])"
     }
    ],
-   "id": "005c9db4",
+   "id": "a01fb2ed",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5027,7 +5027,7 @@
      "query": "sum_over_time by () (rate({a=\"b\"}[5m]))"
     }
    ],
-   "id": "76cc4a0b",
+   "id": "d73606c7",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5064,7 +5064,7 @@
      "query": "max by (level) (count_over_time({service_name=\"api-gateway\"} | json a, b | a>1.5h | a == 1KB [5m]))"
     }
    ],
-   "id": "5daa1859",
+   "id": "be9654ee",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5101,7 +5101,7 @@
      "query": "count by (level) (count_over_time({service_name=\"api-gateway\"} | drop __error__ | line_format \"{{ .a | mod 2 }}\" | json a [5m]))"
     }
    ],
-   "id": "4faf37b9",
+   "id": "1bc3e17d",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5138,7 +5138,7 @@
      "query": "count by (level) (first_over_time({service_name=\"api-gateway\"} | pattern `<ip> - <_>` | json a, b != \"a\" or \"b\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "8263c1bd",
+   "id": "b8a14cc5",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5175,7 +5175,7 @@
      "query": "count by (level) (min_over_time({namespace=\"prod\"} | line_format \"{{ .a | b64dec }}\" | detected_level=\"error\" |> \"x\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "62b9a032",
+   "id": "3a2eab27",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5212,7 +5212,7 @@
      "query": "sum by (level) (count_over_time({namespace=\"prod\"} | line_format \"{{ .a | duration_seconds }}\" |> \"<_>x\" | drop a!=\"b\" [5m]))"
     }
    ],
-   "id": "08523409",
+   "id": "d37a0799",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5249,7 +5249,7 @@
      "query": "max by (level) (quantile_over_time(0.9, {service_name=\"payment-service\"} | line_format \"{{ .a | b64enc }}\" |> \"x\" | logfmt --strict --keep-empty a | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "e3fe89b3",
+   "id": "37c529c6",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5286,7 +5286,7 @@
      "query": "stddev by (level) (count_over_time({service_name=\"payment-service\"} | logfmt | unpack | drop a=\"b\" [5m]))"
     }
    ],
-   "id": "aad12f92",
+   "id": "a007fe78",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5323,7 +5323,7 @@
      "query": "max by (level) (count_over_time({service_name=\"payment-service\"} |~ \"(?i)x\" | unpack | logfmt a=\"b\" [5m]))"
     }
    ],
-   "id": "be9d7d01",
+   "id": "ada66711",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5360,7 +5360,7 @@
      "query": "stddev by (level) (count_over_time({service_name=\"nginx-ingress\"} | unpack | pattern \"<a> <_> <b>\" | decolorize [5m]))"
     }
    ],
-   "id": "5716ddcd",
+   "id": "d460b364",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5397,7 +5397,7 @@
      "query": "max by (level) (count_over_time({service_name=\"nginx-ingress\"} | unpack != \"x\" != \"y\" | pattern `<ip> - <_>` [5m]))"
     }
    ],
-   "id": "f85704ad",
+   "id": "b8908f80",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5434,7 +5434,7 @@
      "query": "count by (level) (avg_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | unpack | label_format a=b, c=d, e=f | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "649a8d0f",
+   "id": "aa2e05bc",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5471,7 +5471,7 @@
      "query": "sort(count_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | line_format \"{{ .a | float64 }}\" | unpack [5m]))"
     }
    ],
-   "id": "bdfa90bc",
+   "id": "f0d43291",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5508,7 +5508,7 @@
      "query": "sort(first_over_time({service_name=\"nginx-ingress\"} | regexp `(?P<a>\\d+)` != \"a\" or \"b\" | detected_level=\"error\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "d94ea09d",
+   "id": "47eee992",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5545,7 +5545,7 @@
      "query": "max by (level) (count_over_time({service_name=\"nginx-ingress\"} |> \"<_> x <_>\" | regexp \"(?P<a>x)\" !~ \"a\" or \"b\" [5m]))"
     }
    ],
-   "id": "8a50ef36",
+   "id": "0c4d9688",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5582,7 +5582,7 @@
      "query": "sum by (level) (count_over_time({service_name=\"nginx-ingress\"} | line_format \"{{ .a | b64dec }}\" |= ip(\"1.2.3.4\") | regexp `(?P<a>\\d+)` [5m]))"
     }
    ],
-   "id": "a1a19e1b",
+   "id": "cb54060d",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5619,7 +5619,7 @@
      "query": "count by (level) (count_over_time({service_name=\"nginx-ingress\"} | unpack | decolorize | regexp `(?P<a>\\d+)` [5m]))"
     }
    ],
-   "id": "23b88a62",
+   "id": "31c4bd85",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5656,7 +5656,7 @@
      "query": "stddev by (level) (count_over_time({service_name=\"nginx-ingress\"} | regexp \"(?P<a>x)(?P<b>y)\" | unpack != \"x\" != \"y\" [5m]))"
     }
    ],
-   "id": "9a451dff",
+   "id": "1fd832a5",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5693,7 +5693,7 @@
      "query": "max by (level) (count_over_time({service_name=\"nginx-ingress\"} | unpack | regexp \"(?P<a>x)\" | line_format \"{{ printf \\\"%s\\\" .a }}\" [5m]))"
     }
    ],
-   "id": "e8c5bf3f",
+   "id": "eddcf377",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5730,7 +5730,7 @@
      "query": "sort(min_over_time({service_name=\"api-gateway\"} | unpack | label_format a=\"{{ .b | trim }}\" !> \"<_> <_>\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "d82b86f6",
+   "id": "1414db86",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5767,7 +5767,7 @@
      "query": "sort(count_over_time({service_name=\"api-gateway\"} | line_format \"{{ .a | unixEpoch }}\" |> \"<_>x\" | unpack [5m]))"
     }
    ],
-   "id": "9ef723c5",
+   "id": "41a4f2be",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5804,7 +5804,7 @@
      "query": "rate({env=\"production\"} | json | __error__!=\"\" [5m])"
     }
    ],
-   "id": "5771cf4d",
+   "id": "95a5df46",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5841,7 +5841,7 @@
      "query": "sum by (level) (count_over_time({namespace=\"prod\"}|json|level!=\"\"[2m]))"
     }
    ],
-   "id": "7685e76f",
+   "id": "fee14b54",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5878,7 +5878,7 @@
      "query": "topk(3, rate({cluster=\"us-east-1\"} | json [5m]))"
     }
    ],
-   "id": "09882861",
+   "id": "23a27892",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5915,7 +5915,7 @@
      "query": "rate({app=\"payment-service\",env=\"production\"} | json [5m])"
     }
    ],
-   "id": "ce0663e5",
+   "id": "ad94ab5d",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5952,7 +5952,7 @@
      "query": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 1s [1m]))"
     }
    ],
-   "id": "9c8d0b47",
+   "id": "78489175",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -5989,7 +5989,7 @@
      "query": "sum by (level) (rate({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "21ae399e",
+   "id": "fe4ffffb",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6026,7 +6026,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))"
     }
    ],
-   "id": "6990d80c",
+   "id": "9ab9224c",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6063,7 +6063,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
     }
    ],
-   "id": "789ba698",
+   "id": "b2086e93",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6100,7 +6100,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
     }
    ],
-   "id": "e0d23d40",
+   "id": "a500fcd4",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6137,7 +6137,7 @@
      "query": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))"
     }
    ],
-   "id": "8e85461b",
+   "id": "9f4aa8aa",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6174,7 +6174,7 @@
      "query": "sum by (x) (bytes_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" [5m]))"
     }
    ],
-   "id": "eed805c3",
+   "id": "9fea01c7",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6211,7 +6211,7 @@
      "query": "stddev(count_over_time({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "3f97656a",
+   "id": "55cae17d",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6248,7 +6248,7 @@
      "query": "sort(rate({service_name=\"payment-service\"} | json [1m]))"
     }
    ],
-   "id": "7f8ea6f4",
+   "id": "9ba30467",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6285,7 +6285,7 @@
      "query": "sum by (x) (count_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" | x=\"db-postgres\" [5m]))"
     }
    ],
-   "id": "4af67d5b",
+   "id": "9161f671",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6322,7 +6322,7 @@
      "query": "count_over_time({app=\"x\"}[1m] offset -2562047h)"
     }
    ],
-   "id": "f4da3005",
+   "id": "585250bb",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6359,7 +6359,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
     }
    ],
-   "id": "a6cc2b83",
+   "id": "1480dd9f",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6396,7 +6396,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg [5m])"
     }
    ],
-   "id": "c2284cfe",
+   "id": "3dfc6b46",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6433,7 +6433,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | detected_level=\"error\" | unwrap msg | __error__!=\"\" [5m])"
     }
    ],
-   "id": "7c326424",
+   "id": "5b903f13",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6470,7 +6470,7 @@
      "query": "sum by (level) (count_over_time({service_name=\"visual-extraction-list\"} | json | level!=\"\" [5m]))"
     }
    ],
-   "id": "56ea1b44",
+   "id": "a301abd6",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
@@ -6508,7 +6508,7 @@
      "query": "bytes_rate({namespace=\"prod\"}[1h5m3s] offset 5m)"
     }
    ],
-   "id": "6d606bf1",
+   "id": "7417dd9f",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6544,7 +6544,7 @@
      "query": "count (rate({namespace=\"prod\"}[5m]))"
     }
    ],
-   "id": "7af0e9f0",
+   "id": "e39f0499",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6582,7 +6582,7 @@
      "query": "count_over_time({namespace=\"prod\"} | label_format x=y[5m])"
     }
    ],
-   "id": "ddd5297d",
+   "id": "bda801b5",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6618,7 +6618,7 @@
      "query": "sum by (level) (count_over_time({service_name=\"nginx-ingress\"} | pattern \"<a> <_> <b>\" | keep a=~\"x\" | regexp `(?P<a>\\d+)` [5m]))"
     }
    ],
-   "id": "38bb3a8b",
+   "id": "20cb21db",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6656,7 +6656,7 @@
      "query": "sort_desc(bytes_rate({namespace=\"prod\"} [5m]))"
     }
    ],
-   "id": "f8a4827d",
+   "id": "74a3c4ba",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6692,7 +6692,7 @@
      "query": "max by (level) (bytes_rate({service_name=\"api-gateway\"} | json [5m]))"
     }
    ],
-   "id": "bbbe4006",
+   "id": "33bcce1e",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6728,7 +6728,7 @@
      "query": "min by (level) (bytes_over_time({service_name=\"payment-service\"} | logfmt |= \"error\" [5m]))"
     }
    ],
-   "id": "1bcf3eda",
+   "id": "8bcea885",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6766,7 +6766,7 @@
      "query": "topk(3, bytes_over_time({service_name=\"payment-service\"} | logfmt |= \"error\" [5m]))"
     }
    ],
-   "id": "accbb013",
+   "id": "3f28c91d",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6804,7 +6804,7 @@
      "query": "label_replace(bytes_over_time({service_name=\"payment-service\"} | logfmt |= \"error\" [5m]), \"svc\", \"$1\", \"service_name\", \"(.*)\")"
     }
    ],
-   "id": "f30fada1",
+   "id": "63284fbf",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6842,7 +6842,7 @@
      "query": "topk(3, bytes_rate({service_name=\"api-gateway\"} | json | status >= 500 [5m]))"
     }
    ],
-   "id": "7aed7e34",
+   "id": "ba10efe3",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6880,7 +6880,7 @@
      "query": "sort_desc(first_over_time({service_name=\"api-gateway\"} | json | status >= 500 | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "55efb743",
+   "id": "b3d61f7a",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6918,7 +6918,7 @@
      "query": "label_replace(rate({service_name=\"api-gateway\"} | json | status >= 500 | unwrap duration_ms [5m]), \"svc\", \"$1\", \"service_name\", \"(.*)\")"
     }
    ],
-   "id": "c7091162",
+   "id": "6165cad5",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6954,7 +6954,7 @@
      "query": "count by (level) (bytes_rate({service_name=\"payment-service\"} | logfmt | level=\"error\" [5m]))"
     }
    ],
-   "id": "37ae7e6f",
+   "id": "7b75074b",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -6990,7 +6990,7 @@
      "query": "stddev by (level) (bytes_rate({service_name=\"payment-service\"} | logfmt | level=\"error\" [5m]))"
     }
    ],
-   "id": "9011fc40",
+   "id": "4b0239b5",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7026,7 +7026,7 @@
      "query": "max by (level) (bytes_over_time({service_name=\"api-gateway\"} | json |= \"error\" | status >= 500 [5m]))"
     }
    ],
-   "id": "fac0c9b6",
+   "id": "81c72c5a",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7064,7 +7064,7 @@
      "query": "topk(3, first_over_time({service_name=\"api-gateway\"} | json |= \"error\" | status >= 500 | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "5ae27437",
+   "id": "f9b0a89f",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7100,7 +7100,7 @@
      "query": "min by (level) (bytes_over_time({service_name=\"payment-service\"} | logfmt |= \"error\" | level=\"error\" [5m]))"
     }
    ],
-   "id": "7c35cef5",
+   "id": "e1b78615",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7138,7 +7138,7 @@
      "query": "topk(3, bytes_over_time({service_name=\"payment-service\"} | logfmt |= \"error\" | level=\"error\" [5m]))"
     }
    ],
-   "id": "10842821",
+   "id": "e89d3eaf",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7176,7 +7176,7 @@
      "query": "label_replace(bytes_over_time({service_name=\"payment-service\"} | logfmt |= \"error\" | level=\"error\" [5m]), \"svc\", \"$1\", \"service_name\", \"(.*)\")"
     }
    ],
-   "id": "be6ef64a",
+   "id": "00937100",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7212,7 +7212,7 @@
      "query": "max by (level) (count_over_time({service_name=\"api-gateway\"} | json | label_format code=\"{{.status}}\" [5m]))"
     }
    ],
-   "id": "472453d0",
+   "id": "b3ca1dfa",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7248,7 +7248,7 @@
      "query": "avg by (level) (bytes_over_time({service_name=\"payment-service\"} | logfmt | label_format lvl=\"{{.level}}\" [5m]))"
     }
    ],
-   "id": "ba8bb765",
+   "id": "150b8ed5",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7284,7 +7284,7 @@
      "query": "rate({service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" [5m])"
     }
    ],
-   "id": "d1ebac06",
+   "id": "a8f542e9",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7320,7 +7320,7 @@
      "query": "avg_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" | unwrap duration_ms [5m])"
     }
    ],
-   "id": "87b2003b",
+   "id": "7d686894",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7356,7 +7356,7 @@
      "query": "last_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" | unwrap duration_ms [5m])"
     }
    ],
-   "id": "eb32424e",
+   "id": "f5678b87",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7392,7 +7392,7 @@
      "query": "sum by (level) (min_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "39889db4",
+   "id": "d9db6717",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7428,7 +7428,7 @@
      "query": "avg by (level) (rate({service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "909944d5",
+   "id": "7d6b2caf",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7466,7 +7466,7 @@
      "query": "topk(3, quantile_over_time(0.9, {service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "eab55107",
+   "id": "fb96f5d7",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7504,7 +7504,7 @@
      "query": "sort_desc(avg_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" | unwrap duration_ms [5m]))"
     }
    ],
-   "id": "dfdb5cfc",
+   "id": "945f05f1",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7542,7 +7542,7 @@
      "query": "label_replace(min_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" | unwrap duration_ms [5m]), \"svc\", \"$1\", \"service_name\", \"(.*)\")"
     }
    ],
-   "id": "377c2a49",
+   "id": "cd3fa2b6",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7578,7 +7578,7 @@
      "query": "max by (level) (rate({service_name=\"api-gateway\"} | json | status >= 500 |= \"error\" | label_format code=\"{{.status}}\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "76c41903",
+   "id": "dafe0b86",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7614,7 +7614,7 @@
      "query": "count by (level) (quantile_over_time(0.9, {service_name=\"api-gateway\"} | json | status >= 500 |= \"error\" | label_format code=\"{{.status}}\" | unwrap duration_ms | __error__=\"\" [5m]))"
     }
    ],
-   "id": "8b1f0d03",
+   "id": "358d7fc8",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7652,7 +7652,7 @@
      "query": "avg without (level, env) (count_over_time({env=\"production\"}[5m]))"
     }
    ],
-   "id": "f1aa2f22",
+   "id": "2c721f8e",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7688,7 +7688,7 @@
      "query": "sum by (level) (count_over_time({env=\"production\"} | logfmt | level_extracted!=\"\" [1m]))"
     }
    ],
-   "id": "45b19b82",
+   "id": "00cb694c",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7726,7 +7726,7 @@
      "query": "sum by (service_name_extracted) (count_over_time({service_name=\"checkout-svc\"} | service_name_extracted!=\"\" [5m]))"
     }
    ],
-   "id": "265b2418",
+   "id": "d2af496b",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 1
@@ -7762,7 +7762,7 @@
      "query": "{env=\"production\"}"
     }
    ],
-   "id": "cbd9c560",
+   "id": "ef8d06f3",
    "impact": "drilldown-visible",
    "impacts": {
     "drilldown-visible": 1

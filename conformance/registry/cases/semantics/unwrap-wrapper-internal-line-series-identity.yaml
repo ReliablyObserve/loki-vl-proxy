@@ -81,9 +81,9 @@ gap:
   planned_test: Extend the existing recorded metric and query-semantics matrix controls with exact operand-versus-wrapper
     label and point comparisons
   clusters:
-    - 0e042c19
-    - 436c775c
-    - '50312684'
-    - '74800445'
-    - ba60302b
-    - f8752d11
+    - f34a2178
+    - 4014eb5b
+    - '7ea8337d'
+    - '6de8e3fe'
+    - a1ef267a
+    - c297d7d4

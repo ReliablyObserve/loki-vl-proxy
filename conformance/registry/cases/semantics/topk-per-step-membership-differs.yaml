@@ -53,5 +53,5 @@ gap:
   proxy: 'other members at some steps'
   planned_test: 'TestCompat_TopkPerStepMembership (test/e2e-compat, group semantics): compare the operand per step, then the ranking'
   clusters:
-    - 0423ae21
-    - 9ec18584
+    - 69c80cdf
+    - c40be1cf

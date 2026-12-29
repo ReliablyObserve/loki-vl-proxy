@@ -34,5 +34,5 @@ gap:
   proxy: One filter returns extra entries and the other loses matching entries.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - 'ce40a9c8'
-    - '5c7b5351'
+    - 'a32ce809'
+    - '4c117fd9'

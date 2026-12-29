@@ -34,5 +34,5 @@ gap:
   proxy: The proxy returns HTTP 200 where Loki returns HTTP 400 SampleExtractionErr.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
   clusters:
-    - 'e1cbb956'
-    - '7c326424'
+    - 'bfc14072'
+    - '5b903f13'

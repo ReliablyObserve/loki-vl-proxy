@@ -37,4 +37,4 @@ gap:
   proxy: The info group has a lower sample after JSON parsing and label formatting.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - 'a27408af'
+    - '9331b527'

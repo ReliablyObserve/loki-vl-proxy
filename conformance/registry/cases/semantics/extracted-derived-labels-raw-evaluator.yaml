@@ -43,5 +43,5 @@ gap:
   planned_test: 'TestCompat_ExtractedLabelMetricPushdown rows for service_name_extracted (test/e2e-compat, group core)'
   note: 'Related: profiles/parsed-key-colliding-with-structured-metadata.'
   clusters:
-    - 928f96ae
-    - edd843c3
+    - 02b692ad
+    - 23f48a2a

@@ -31,9 +31,9 @@ gap:
   proxy: 'key missing'
   planned_test: 'TestCompat_JSONExtractionListMissingKey (test/e2e-compat, group semantics)'
   clusters:
-    - "3eddbf61"
-    - "4e8464eb"
-    - "bf7d2804"
-    - "d8d9de32"
-    - "fcc4cda7"
-    - "ffb450ac"
+    - "caaf35b4"
+    - "4905623e"
+    - "1af3a288"
+    - "af1e2fcc"
+    - "559d538e"
+    - "cc599e2d"

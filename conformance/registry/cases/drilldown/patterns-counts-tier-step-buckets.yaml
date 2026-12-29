@@ -39,7 +39,7 @@ gap:
   proxy: 'line into its sample, then the sample into its step'
   planned_test: 'TestPatternsRangeEndingInsideASampleCountsItWhole and TestPatternsOverCapMatchesLokiHour (internal/proxy)'
   clusters:
-    - '0e11fef0'
+    - '5b835679'
 perf:
   max_ratio: 2.0
   target_ratio: 1.0

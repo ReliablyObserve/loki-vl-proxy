@@ -46,15 +46,15 @@ gap:
   planned_test: Extend the existing typed query matrix, recorded Loki oracle and bench/parity comparison for these
     exact source-controlled facets; no separate catalog.
   clusters:
-    - 145e676b
-    - 15d3c56b
-    - 287aca29
-    - 3bbe04d2
-    - 448e174d
-    - 617a3782
-    - 81b2d1f9
-    - 8f7860de
-    - cee54e98
-    - e2cedc35
-    - f24e5aaf
-    - f480b645
+    - b0f6d3c3
+    - d1aa9d7f
+    - acea6842
+    - 127d4f33
+    - 11efccdd
+    - a1b6d836
+    - a95e02a5
+    - 9806cb5f
+    - 27f0d4cd
+    - '49747735'
+    - 2b230d84
+    - d623187c

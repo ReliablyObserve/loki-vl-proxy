@@ -212,8 +212,8 @@ gap:
   planned_test: 'TestSeriesFoldMatchLoki, TestSeriesFoldBoundsMatchStatsQueryRange, TestUnwrapDynamicIdentityMatchLoki, TestKeepUnwrapIdentityMatchLoki, TestStddevStdvarMatchLoki (internal/querycorpus, Loki engine and VictoriaLogs oracles); TestDynamicUnwrapIdentity, TestDynamicUnwrapIdentityLowering, FuzzDynamicUnwrapIdentity (internal/queryplan/lower); TestDynamicIdentityServedFromPlan, TestDynamicIdentityHandlersReadThePlan, TestDynamicIdentityBinaryOperandsReadTheHash, TestDynamicIdentityBinaryOperandContext, TestDynamicIdentityCacheKeysFenced, FuzzDynamicIdentityFenceMatchesPlan (internal/proxy); e2e: TestCompat_UnwrapPerSeriesIdentity (test/e2e-compat, group core, binary rows and the sliding, longer and non-multiple ranges included; the sliding rows written, not yet run on a stack); TestDynamicIdentityWindowsMatchLokiReference, FuzzSeriesFold, TestSeriesFoldSpanningChunks, TestSeriesFoldMemoryBound, TestDynamicIdentityWindowsKeepExtremes, TestDynamicIdentityWindowsFoldBeyondSeriesLimit, TestDynamicIdentityWindowCacheReuse (internal/proxy), TestDynamicUnwrapIdentityAhead, TestSeriesFoldPipes, TestSeriesFoldBase, TestSeriesFoldKeepsFlag (internal/queryplan/lower), TestSeriesFoldCountingForm, TestSeriesFoldQueryParams, TestSeriesFoldMatrix (internal/proxy), TestEmulatorSeriesFold (internal/testutil/vlemu)'
   note: 'Found while fixing semantics/unwrap-rate-ungrouped-sum-per-stream, on origin/main e173e40b. VictoriaLogs stats group by named fields only: the lowering names the parsed labels by a hash of the line unpacked under a prefix.'
   clusters:
-    - 0e2f0a0c
-    - 4bec4ad3
-    - c254b66a
-    - c733db50
-    - db7a21cd
+    - 70cc0130
+    - 25dc02c9
+    - 6c6be1a0
+    - 259d9fb9
+    - 28c13404
