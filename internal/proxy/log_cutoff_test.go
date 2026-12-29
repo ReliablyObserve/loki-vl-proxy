@@ -429,3 +429,43 @@ func TestLogCutoffOldCacheEntry(t *testing.T) {
 		t.Error("a metric cache entry was invalidated")
 	}
 }
+
+// conformance: semantics/log-cutoff-stream-order, cache-restart-handover
+func TestLogCutoffRestoredKeys(t *testing.T) {
+	a, b := newPeerRestorePair(t)
+	peers := []string{a.addr(), b.addr()}
+	// The backend address is part of the routing scope of both keys.
+	backend := healthyBackend(t).URL
+	a.open(t, peers, "peer-secret", Config{BackendURL: backend})
+	b.open(t, peers, "peer-secret", Config{BackendURL: backend,
+		CacheStartupWarmBytes: 1 << 20, CacheStartupWarmTimeout: 10 * time.Second, CacheStartupPeerRestore: true,
+	})
+	key := func(p *Proxy, query string) string {
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+url.Values{
+			"query": {query}, "start": {"1700000000"}, "end": {"1700003600"}, "limit": {"2"},
+		}.Encode(), nil)
+		r.Header.Set("X-Scope-OrgID", "team-a")
+		return p.queryRangeCacheKey(r, query)
+	}
+	const query = `{app="api"} | drop pod`
+	current := key(b.p, query)
+	old := strings.Replace(key(a.p, query), "@log-cutoff-v1:", "", 1)
+	if current == old || current != key(a.p, query) {
+		t.Fatal("only replicas with cutoff selection may share log response keys")
+	}
+	// The old key is still a valid disk record. Even if a peer restores it,
+	// it must stay unreachable to a reader that selects across streams.
+	a.c.SetLocalAndDiskWithTTL(old, []byte("before-cutoff"), time.Minute)
+	a.dc.Flush()
+	if _, ok := a.dc.Get(old); !ok {
+		t.Fatal("old entry was not persisted")
+	}
+	b.p.Init()
+	waitWarmDone(t, b.p)
+	if v, ok := b.c.Peek(old); !ok || string(v) != "before-cutoff" {
+		t.Fatalf("old entry did not reach the cold replica: %+v", b.c.HandoverStats().PeerRestore)
+	}
+	if _, ok := b.c.Get(current); ok {
+		t.Fatal("current lookup accepted a restored old selection")
+	}
+}
