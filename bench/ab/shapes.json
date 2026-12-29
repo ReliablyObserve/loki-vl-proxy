@@ -892,6 +892,11 @@
     {
      "name": "DP1 patterns of a plain-text service",
      "path": "/loki/api/v1/patterns",
+     "pre_flush_loki_ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
      "query": "{service_name=\"cache-redis\"}",
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",
@@ -913,6 +918,11 @@
     {
      "name": "DP2 patterns of an environment",
      "path": "/loki/api/v1/patterns",
+     "pre_flush_loki_ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
      "query": "{env=\"production\"}",
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",
@@ -935,6 +945,11 @@
     {
      "name": "DP3 patterns on a broad level selector",
      "path": "/loki/api/v1/patterns",
+     "pre_flush_loki_ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
      "query": "{level=\"info\"}",
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",

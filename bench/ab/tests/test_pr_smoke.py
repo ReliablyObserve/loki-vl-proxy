@@ -772,7 +772,10 @@ class PreFlushLokiPlanTest(unittest.TestCase):
         spec = pr_smoke.selection.load_shapes()
         declared = [(name, s["name"], s["pre_flush_loki_ranges"]) for name, group in spec["sets"].items()
                     for s in group["shapes"] if s.get("pre_flush_loki_ranges")]
-        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"]),
+        self.assertEqual(declared, [("drilldown-patterns", "DP1 patterns of a plain-text service", ["1h", "6h", "24h"]),
+                                    ("drilldown-patterns", "DP2 patterns of an environment", ["1h", "6h", "24h"]),
+                                    ("drilldown-patterns", "DP3 patterns on a broad level selector", ["1h", "6h", "24h"]),
+                                    ("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"]),
                                     ("stream-label-names", "SN7 detected labels", ["1h", "6h", "24h"])])
         sel = selection("control", "metadata-inventory")
         sel["runtime_proof"] = {"required": True, "cells": {"metadata-inventory/drilldown detected labels": ["1h", "6h", "24h"]}}
@@ -799,6 +802,38 @@ class PreFlushLokiPlanTest(unittest.TestCase):
         self.assertEqual(len(aligned), len(got))
         self.assertFalse({u for u, _ in aligned} & {u for u, _ in got})
         self.assertEqual(pr_smoke.pre_flush_loki_requests(plans, runs[:1], sel, spec, a, "loki-defaults", "http://loki"), [])
+
+    def test_pattern_replies_require_the_exact_seeded_request(self):
+        import base64
+
+        spec = pr_smoke.selection.load_shapes()
+        group = "drilldown-patterns"
+        sel = selection(group)
+        windows = ["1h", "6h", "24h"]
+        sel["runtime_proof"] = {"required": True, "cells": {
+            f"{group}/{name}": windows for name in sel["sets"][group]}}
+        a = args(ranges=windows, refresh_s=60)
+        runs = [("loki-defaults", group, sel["sets"][group])]
+        plans, _ = pr_smoke.window_plan(a, sel, END, runs)
+        requests = pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "loki-defaults", "http://loki")
+        self.assertEqual(len(requests), 9 * (a.runs + a.confirm_runs + a.refresh_runs))
+        self.assertEqual(len({url for url, _ in requests}), len(requests))
+        self.assertEqual(pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "aligned", "http://loki"), [])
+        body = b'{"status":"success","data":[{"pattern":"GET <_>","level":"info","samples":[[17,3]]}]}'
+        for shape in spec["sets"][group]["shapes"]:
+            headers = perf_matrix.request_headers(shape)
+            for rng in windows:
+                secs, step = spec["ranges"][rng]
+                url = perf_matrix.request_url("http://loki", shape, shape["query"], secs, step, plans[0]["end"])
+                self.assertIn((url, headers), requests)
+                record = dict(headers=headers, status=200, at=1, seconds=0.1, body_b64=base64.b64encode(body).decode())
+                saved = {url: record}
+                self.assertEqual(perf_matrix.pre_flush_reply(saved, shape, rng, url, headers), (200, body, 0.1, 1, None))
+                self.assertIsNone(perf_matrix.pre_flush_reply(saved, shape, rng, url, {}))
+                self.assertIsNone(perf_matrix.pre_flush_reply(saved, shape, rng, url + "&step=1", headers))
+                self.assertIsNone(perf_matrix.pre_flush_reply(saved, shape, "48h", url, headers))
+                record["body_b64"] = base64.b64encode(b'{"status":"success","data":[]}').decode()
+                self.assertIsNone(perf_matrix.pre_flush_reply(saved, shape, rng, url, headers))
 
     def test_captured_replies_are_kept_as_they_came(self):
         replies = iter([(200, b'{"detectedLabels":[]}', 0.01, 5.0, None), (0, b"connection refused", 0.0, 6.0, None)])

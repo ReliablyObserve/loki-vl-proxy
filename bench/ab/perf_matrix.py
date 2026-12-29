@@ -1114,7 +1114,7 @@ def pre_flush_reply(recorded, shape, rname, url, headers):
     if not reply or reply.get("headers") != headers or reply.get("status") != 200:
         return None
     body = base64.b64decode(reply.get("body_b64", ""))
-    if answer_proof(200, body, shape) != "answer":
+    if answer_proof(200, body, shape) != "answer" or empty_metadata_answer(200, body, shape):
         return None
     return 200, body, reply["seconds"], reply["at"], None
 
