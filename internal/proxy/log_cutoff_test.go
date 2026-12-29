@@ -201,7 +201,11 @@ func TestLogCutoffFallback(t *testing.T) {
 	defer backend.Close()
 	c := cache.New(time.Minute, 1000)
 	t.Cleanup(c.Close)
-	p, err := New(Config{BackendURL: backend.URL, Cache: c, LogLevel: "error"})
+	p, err := New(Config{
+		BackendURL: backend.URL, Cache: c, LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
+		EmitStructuredMetadata: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
