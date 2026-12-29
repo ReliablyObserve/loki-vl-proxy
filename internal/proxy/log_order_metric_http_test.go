@@ -446,3 +446,42 @@ func TestLogOrderMetricPublicationIsolation(t *testing.T) {
 		}
 	}
 }
+
+// Four Loki 3.7.10 pushes of the same registry rows in different orders
+// agreed on these projections. Remove the writer position, put all rows
+// at one timestamp and give each lane its own constant sample.
+//
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricLaneHTTP(t *testing.T) {
+	raw, err := os.ReadFile("testdata/log_order_metric_wide_vl.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := positionBatch{at: time.Unix(1798524000, 1).UTC()}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var row map[string]string
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(row["_msg"]), &fields); err != nil {
+			t.Fatal(err)
+		}
+		delete(fields, "seq")
+		lane, ok := fields["lane"].(string)
+		if !ok || len(lane) != 1 || lane[0] < '0' || lane[0] > '3' {
+			t.Fatalf("invalid lane %q", lane)
+		}
+		fields["ms"] = 10 + int(lane[0]-'0')
+		msg, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch.lines = append(batch.lines, fmt.Sprintf(`{"_time":"%s","_stream":"{app=\"wideLane\"}","_stream_id":"stream-1","_msg":%q,"key":"fixed"}`, batch.at.Format(time.RFC3339Nano), string(msg)))
+	}
+	if len(batch.lines) != 16 {
+		t.Fatal(len(batch.lines))
+	}
+	slices.Reverse(batch.lines)
+	replayPositionHTTP(t, "log_order_metric_lane_http.json", 8, 65, []positionBatch{batch})
+}

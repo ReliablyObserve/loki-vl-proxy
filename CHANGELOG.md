@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Reuse a complete tied page without writer positions when each projected JSON series has a single numeric value.
+
 - Check writer positions before grouping large JSON first and last samples by a parsed label, without aggregating each position separately.
 
 - Avoid repeated raw reads for oversized JSON first and last groups while checking current values and writer positions on every uncached request.

@@ -391,13 +391,17 @@ func (m orderMetric) projectWindow(groups []*orderMetricGroup, budget int) *veri
 }
 
 func (m orderMetric) projectAbsent(ctx context.Context, p *Proxy, g *orderMetricGroup, budget int, absenceKey string, ttl time.Duration) *verifiedMetricSamples {
-	if m.group != "" && len(g.rows) > 0 {
-		return m.projectTimes([]*orderMetricGroup{g}, budget)
-	}
-	if absenceKey != "" && ctx.Err() == nil {
+	// Preserve the shared negative hint for an unordered page with
+	// different numbers. It only skips another probe, never supplies
+	// a winner. This caller can still prove its own projection.
+	different := slices.ContainsFunc(g.numbers, func(n uint64) bool { return n != g.numbers[0] })
+	if different && absenceKey != "" && ctx.Err() == nil {
 		p.setLocalReadCacheWithTTL(absenceKey, []byte{1}, ttl)
 	}
-	return nil
+	if m.group == "" || len(g.rows) == 0 || different && m.group == m.source {
+		return nil
+	}
+	return m.projectTimes([]*orderMetricGroup{g}, budget)
 }
 
 type orderMetricGroup struct {
@@ -688,13 +692,10 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 		}
 	}
 	if m.discover && !o.multipleTimes && archive == nil && positionsAbsent(rows, o.index.evidence.field) {
-		// The shared reader does not know which projection a waiter needs.
-		// Preserve a complete, validated tie only if every permutation has
-		// the same numeric winner. Never assign positions to these rows.
-		if !slices.ContainsFunc(numbers, func(n uint64) bool { return n != numbers[0] }) {
-			return &orderMetricGroup{absent: true, stamp: m.hint.stamp, labels: labels, rows: rows, numbers: numbers}
-		}
-		return &orderMetricGroup{absent: true}
+		// The shared reader cannot decide whether a tie matters. Two
+		// projections of this page can have different sets of winners.
+		// Leave positions empty and check every projected series below.
+		return &orderMetricGroup{absent: true, stamp: m.hint.stamp, labels: labels, rows: rows, numbers: numbers}
 	}
 	pos := o.metricPositions(p, r, rows, archive, ranks)
 	if len(pos) != len(rows) && (!o.multipleTimes || archive != nil) {

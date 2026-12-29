@@ -1289,3 +1289,24 @@ func TestLogOrderMetricUniformWithoutPositions(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricLaneConflict(t *testing.T) {
+	a := orderFixture("fixed", `{"ms":8,"lane":"a"}`)
+	b := orderFixture("fixed", `{"ms":9,"lane":"b"}`)
+	conflict := orderFixture("fixed", `{"ms":10,"lane":"a"}`)
+	for _, raw := range []string{a + b + conflict, conflict + b + a} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, raw) }))
+		t.Cleanup(server.Close)
+		p := newGuardTestProxy(t, Config{BackendURL: server.URL, LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 4, EmitStructuredMetadata: true})
+		for _, fn := range []string{"first", "last"} {
+			r := tiedMetricRequest(fn)
+			r.Header.Set("Cache-Control", "no-cache")
+			q := strings.Replace(r.FormValue("query"), "(app)", "(lane)", 1)
+			w := httptest.NewRecorder()
+			if p.serveOrderMetric(w, r, q, true) || w.Body.Len() != 0 {
+				t.Fatalf("%s served a partial or ambiguous tie: %s", fn, w.Body.String())
+			}
+		}
+	}
+}

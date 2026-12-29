@@ -894,7 +894,9 @@ labels or incomplete results leave evaluation to the ordinary path.
 This feature cannot recover missing writer positions.
 For grouped JSON first and last queries, a complete read of a single tied
 timestamp can still give an exact sample when every validated numeric value
-is identical. The proxy does not infer a write order or reuse this observation
+within each output series is identical. For example, a query grouped by
+`lane` can return 10 for one lane and 11 for another when all rows of
+each lane agree. Conflicting values in any one lane require fallback. The proxy does not infer a write order or reuse this observation
 to order log lines.
 
 For grouped JSON queries with writer positions and a two-part read budget,
