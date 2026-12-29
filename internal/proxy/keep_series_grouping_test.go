@@ -396,11 +396,17 @@ func TestKeepSeriesGrouping_CacheKeysFenced(t *testing.T) {
 	if newLogQueryShape(query).fingerprint == logQueryShapeFingerprint(strings.Join(stages, "\n")) {
 		t.Fatal("the window fragments of a keep query share the pre-fix fingerprint")
 	}
-	// A plain `| json` now carries the json line error fence (semantics/json-error-labels-on-log-rows): logfmt has no
-	// such fence, so it shows that a query without keep keeps its fingerprint.
+	// Both pipelines carry the log cutoff fence. Only the keep pipeline
+	// also needs the metadata projection fence, ahead of the common one.
 	const plain = `{namespace="prod"} | logfmt`
-	if newLogQueryShape(plain).fingerprint != logQueryShapeFingerprint("| logfmt") {
-		t.Fatal("the window fingerprint of a query without keep changed")
+	const cutoff = "@log-cutoff-v1:"
+	if got, want := newLogQueryShape(plain).fingerprint, logQueryShapeFingerprint(cutoff+"| logfmt"); got != want {
+		t.Fatalf("plain logfmt window fingerprint %q, want %q", got, want)
+	}
+	withKeep := plain + " | keep pod"
+	want := logQueryShapeFingerprint("@keep-metadata-projection-v3:" + cutoff + "| logfmt\n| keep pod")
+	if got := newLogQueryShape(withKeep).fingerprint; got != want {
+		t.Fatalf("logfmt with keep window fingerprint %q, want %q", got, want)
 	}
 }
 

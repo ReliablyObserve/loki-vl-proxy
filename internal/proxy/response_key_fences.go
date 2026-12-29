@@ -69,6 +69,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 		b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, containsWord(query, "logfmt", spelledOtherwise(query))))
 		b.add(storedSpellingResponseKeyVersion(query))
 		b.add(regexpExactResponseKeyVersion(query))
+		b.add(logCutoffFence(query, site))
 		return b.String()
 	}
 	other := spelledOtherwise(query)
@@ -158,8 +159,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
-	// A log query's range answer read in windows (semantics/query-range-window-last-nanosecond): the range sites.
-	b.add(windowBoundsSiteFence(r, query, site))
+	b.add(logRangeAnswerFence(r, query, site))
 	return b.String()
 }
 
