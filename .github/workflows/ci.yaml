@@ -1581,7 +1581,7 @@ jobs:
       - name: Preserve failed core stack diagnostics
         if: (failure() || cancelled()) && matrix.group.name == 'core'
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: 3
         working-directory: test/e2e-compat
         run: |
           out="$RUNNER_TEMP/e2e-compat-core-diagnostics"
@@ -1597,6 +1597,9 @@ jobs:
               printf '{"missing":true}\n' > "$out/$service-state.json"
             fi
             docker compose logs --no-color --timestamps --tail=500 "$service" > "$out/$service.log" 2>&1 || true
+            # The whole log, compressed: a failing test's time (a tail test prints the time of its wait) is
+            # usually minutes before the last 500 lines.
+            { docker compose logs --no-color --timestamps "$service" 2>&1 || true; } | gzip -6 > "$out/$service-full.log.gz" || true
           done
 
       - name: Upload failed core stack diagnostics

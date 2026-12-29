@@ -2,11 +2,12 @@ package proxy
 
 import (
 	"fmt"
-	"math"
+	"maps"
 	"math/rand"
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -538,23 +539,34 @@ func exposureScalingShapes(n int) map[string]string {
 	}
 }
 
-// exposureAllocated is the fewest bytes the exposure walk allocates for a
-// pipeline over a few runs: a goroutine of the test binary that allocates
-// while one run is measured adds to that run only.
+// exposureAllocated is the median of the bytes the exposure walk allocates for
+// a pipeline over 15 runs.
+//
+// Under -race, as in CI, a sync.Pool drops a quarter of what is put back at
+// random, so a run allocates again what the pools of regexp, fmt and
+// text/template would have kept: the bytes of one run vary with the drops, and
+// the fewest of five runs of the short pipeline could be a low outlier that
+// made the long one look x6.3 (1,265,280 bytes against a median near
+// 1,850,000). The median holds the ratio within about x3.7 to x4.3.
+//
+// TotalAlloc counts every goroutine of the process, and other tests of the
+// package leave goroutines behind. As testing.AllocsPerRun does, the runs are
+// measured with GOMAXPROCS at 1, so no other goroutine runs beside the walk.
 func exposureAllocated(pipeline []logqlpkg.Stage) uint64 {
-	fewest := uint64(math.MaxUint64)
-	for run := 0; run < 5; run++ {
+	const runs = 15
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	measured := make([]uint64, 0, runs)
+	for run := 0; run < runs; run++ {
 		var before, after runtime.MemStats
 		runtime.GC()
 		runtime.ReadMemStats(&before)
 		exposure := pipelineAddsLabels(pipeline)
 		runtime.ReadMemStats(&after)
 		runtime.KeepAlive(exposure)
-		if got := after.TotalAlloc - before.TotalAlloc; got < fewest {
-			fewest = got
-		}
+		measured = append(measured, after.TotalAlloc-before.TotalAlloc)
 	}
-	return fewest
+	slices.Sort(measured)
+	return measured[runs/2]
 }
 
 // The memory the exposure walk allocates is proportional to the number of
@@ -566,7 +578,7 @@ func exposureAllocated(pipeline []logqlpkg.Stage) uint64 {
 func TestPipelineAddsLabels_AllocationIsProportionalToStages(t *testing.T) {
 	const small, large = 100, 400
 	smallShapes, largeShapes := exposureScalingShapes(small), exposureScalingShapes(large)
-	for name := range smallShapes {
+	for _, name := range slices.Sorted(maps.Keys(smallShapes)) {
 		a := exposureAllocated(mustPipeline(t, smallShapes[name]))
 		b := exposureAllocated(mustPipeline(t, largeShapes[name]))
 		ratio := float64(b) / float64(a)
