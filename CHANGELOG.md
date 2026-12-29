@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Account for repeated deliveries when verifying archived first and last samples within the configured read limits.
+
 - Check the older part of a grouped JSON first or last query for oversized ties when a later write moves the newest timestamp.
 - Verify grouped first and last JSON samples across large timestamp ties when a trusted writer position is configured.
 

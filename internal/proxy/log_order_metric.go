@@ -217,8 +217,19 @@ func (p *Proxy) serveVerifiedSamples(w http.ResponseWriter, r *http.Request, m o
 	if o == nil || o.parsed || o.drop != "" || err != nil || limit > budget || limit > p.logOrder.historyPages || limit > o.rowsAllowed+1 {
 		return false
 	}
-	if k := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery; k > 0 && limit > k {
+	tenantLimit := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery
+	if tenantLimit > 0 && limit > tenantLimit {
 		return false
+	}
+	if !m.discover {
+		// The manifest counts distinct entries. Identical deliveries can
+		// fill that many physical rows before the last distinct entry.
+		// Allow one bounded page including the completeness sentinel.
+		// The decoder only compacts complete pages before verification.
+		o.limit = min(o.rowsAllowed+1, min(p.logOrder.historyPages, budget))
+		if tenantLimit > 0 {
+			o.limit = min(o.limit, tenantLimit)
+		}
 	}
 	key, ttl := m.pairKey(p, r)
 	var pair *verifiedMetricSamples

@@ -28,11 +28,15 @@ import (
 // conformance: log-order-observation, semantics/verified-first-last
 func TestLogOrderMetricHTTP(t *testing.T) {
 	for _, aligned := range []bool{false, true} {
-		t.Run(fmt.Sprintf("aligned=%v", aligned), func(t *testing.T) { checkLogOrderMetricHTTP(t, aligned) })
+		for _, repeated := range []bool{false, true} {
+			t.Run(fmt.Sprintf("aligned=%v/repeated=%v", aligned, repeated), func(t *testing.T) {
+				checkLogOrderMetricHTTP(t, aligned, repeated)
+			})
+		}
 	}
 }
 
-func checkLogOrderMetricHTTP(t *testing.T, aligned bool) {
+func checkLogOrderMetricHTTP(t *testing.T, aligned, repeated bool) {
 	pathName := "testdata/log_order_metric_http.json"
 	if aligned {
 		pathName = "testdata/log_order_metric_aligned_http.json"
@@ -50,6 +54,13 @@ func checkLogOrderMetricHTTP(t *testing.T, aligned bool) {
 		t.Fatalf("recordings: %d %v", len(cases), err)
 	}
 	archive, rows := orderMetricHTTPInputs(t)
+	limit := 6
+	if repeated {
+		// Redeliver all five lines. Keep the original Loki responses
+		// and archive. Only the physical page needs more room.
+		rows += rows
+		limit = 11
+	}
 	path := filepath.Join(t.TempDir(), "archive.jsonl")
 	if err = os.WriteFile(path, archive, 0600); err != nil {
 		t.Fatal(err)
@@ -59,7 +70,7 @@ func checkLogOrderMetricHTTP(t *testing.T, aligned bool) {
 			var reads atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				reads.Add(1)
-				if r.URL.Path != "/select/logsql/query" || r.FormValue("limit") != "6" {
+				if r.URL.Path != "/select/logsql/query" || r.FormValue("limit") != fmt.Sprint(limit) {
 					t.Errorf("unexpected read %s limit=%s", r.URL.Path, r.FormValue("limit"))
 				}
 				_, _ = w.Write([]byte(rows))
@@ -69,7 +80,7 @@ func checkLogOrderMetricHTTP(t *testing.T, aligned bool) {
 				CompatCache: cache.New(time.Minute, 128),
 				BackendURL:  server.URL, StreamFields: []string{"app"}, EmitStructuredMetadata: true,
 				DisableQueryPlanLowering: off, AlignQueriesWithStep: aligned,
-				LogOrderHistory: true, LogOrderHistoryMaxPages: 6,
+				LogOrderHistory: true, LogOrderHistoryMaxPages: limit,
 				LogOrderArchive: path, LogOrderArchiveSHA256: fmt.Sprintf("%x", sha256.Sum256(archive)),
 			})
 			p.backendHeavyQueryMinRange = 24 * time.Hour

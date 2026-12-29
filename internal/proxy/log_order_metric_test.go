@@ -1142,7 +1142,7 @@ func TestLogOrderMetricLateWriteTTL(t *testing.T) {
 	}
 	key, ttl, cacheable, settled, _ := p.compatAnswerKey("query", r)
 	pair, pairTTL := m.pairKey(p, r)
-	if !cacheable || settled || !strings.HasSuffix(key, "@order-burst-v1") || ttl <= 0 || ttl > time.Second || pair == "" || pairTTL != ttl {
+	if !cacheable || settled || !strings.HasSuffix(key, "@order-burst-v2") || ttl <= 0 || ttl > time.Second || pair == "" || pairTTL != ttl {
 		t.Fatalf("answer=%q ttl=%s pair=%q ttl=%s", key, ttl, pair, pairTTL)
 	}
 	p.logOrder.evidence = nil
@@ -1308,5 +1308,42 @@ func TestLogOrderMetricLaneConflict(t *testing.T) {
 				t.Fatalf("%s served a partial or ambiguous tie: %s", fn, w.Body.String())
 			}
 		}
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-first-last
+func TestLogOrderMetricDeliveryLimit(t *testing.T) {
+	a := orderFixture("fixed", `{"ms":2}`)
+	b := orderFixture("fixed", `{"ms":9}`)
+	for _, tc := range []struct {
+		name, rows    string
+		tenant, limit int
+		verified      bool
+	}{
+		{"complete", a + a + b, 4, 4, true},
+		{"no sentinel", a + a + b, 3, 3, false},
+		{"missing entry", a + a, 4, 4, false},
+		{"different metadata", a + orderFixture("other", `{"ms":2}`) + b, 4, 4, false},
+		{"physical cap", a + b, 200, 65, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := tiedMetricProxy(t, http.StatusOK)
+			p.logOrder.historyPages = 129
+			p.tenantDefaultLimits = map[string]any{limitMaxEntriesLimitPerQuery: tc.tenant}
+			var calls atomic.Int32
+			p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls.Add(1)
+				if r.FormValue("limit") != fmt.Sprint(tc.limit) {
+					return nil, fmt.Errorf("read limit %s, want %d", r.FormValue("limit"), tc.limit)
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.rows)), Header: make(http.Header)}, nil
+			})
+			r := tiedMetricRequest("last")
+			w := httptest.NewRecorder()
+			ok := p.serveOrderMetric(w, r, r.FormValue("query"), true)
+			if ok != tc.verified || calls.Load() != 1 || ok && (w.Code != 200 || !strings.Contains(w.Body.String(), `[1798090260,"2"]`)) || !ok && w.Body.Len() != 0 {
+				t.Fatalf("verified=%v reads=%d body=%s", ok, calls.Load(), w.Body.String())
+			}
+		})
 	}
 }

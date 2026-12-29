@@ -949,7 +949,8 @@ func (p *Proxy) compatAnswerKey(endpoint string, r *http.Request) (cacheKey stri
 	cacheKey += p.compatAnswerTTLKeyFence(endpoint)
 	if p.logOrder != nil && p.logOrder.evidence != nil && (endpoint == "query" || endpoint == "query_range") {
 		if _, ok := p.eligibleOrderMetric(r, r.FormValue("query"), endpoint == "query"); ok {
-			return cacheKey + "@order-burst-v1", p.orderResultTTL(endpoint), true, false, false
+			// Older replicas can cache fallback samples after a redelivery.
+			return cacheKey + "@order-burst-v2", p.orderResultTTL(endpoint), true, false, false
 		}
 	}
 	if settled, ok := p.settledAnswerFor(endpoint, r); ok {

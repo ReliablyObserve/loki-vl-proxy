@@ -810,7 +810,12 @@ do not qualify. Other label changes remain outside this path.
 For example, `first_over_time({app="api"} | json | unwrap ms [5m]) by (app)`
 and the equivalent `last_over_time` can use a pinned archive to resolve a
 tie. This requires a single exact stream label matcher, one timestamp
-and a distinct verified publication. With one grouping label, each distinct
+and a distinct verified publication. The archive lists each distinct entry
+once. If a sender retries a batch, leave room for every physical row and
+one extra row in the read budget. For example, five entries delivered twice
+need a budget of at least eleven. The proxy removes identical rows only
+on a complete page and verifies the remaining entries against the archive.
+Tenant and request limits still apply. With one grouping label, each distinct
 value has its own first and last sample. A missing label contributes an
 empty label set. Without grouping, the remaining stream labels, metadata
 and parsed fields identify each series after removing the unwrapped field. Literal line
