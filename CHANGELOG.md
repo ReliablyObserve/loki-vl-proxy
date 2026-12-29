@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.503.0] - 2026-12-29
+
 ### Fixed
 
 - Successful JSON responses from `query`, `query_range`, `volume` and `volume_range` now include Loki’s UTF-8 charset on fresh and cached reads.
