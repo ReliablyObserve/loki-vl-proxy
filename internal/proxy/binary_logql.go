@@ -193,12 +193,12 @@ func (p *Proxy) evaluateBinaryLogQLOperandFiltered(r *http.Request, expr logqlpk
 		p.writeErr(w, r.Context(), err)
 		return w
 	}
-	// The operand's printed LogQL is the child's query and the text a vector(n) is read from: printed once.
+	// Print the child query once, including for the untyped operand fallback.
 	text := expr.String()
 	child = cloneMetricQueryRequest(child, text)
 	w.ctx = child.Context()
 	w.budget = child.Context().Value(binaryEvaluationKey{}).(binaryEvaluationState).budget
-	if value, ok := binaryVectorLiteral(text); ok {
+	if value, ok := binaryVectorOperand(expr, text); ok {
 		body, err := binaryConstantVectorResponse(child, value, resultType)
 		if err != nil {
 			p.writeErr(w, child.Context(), err)

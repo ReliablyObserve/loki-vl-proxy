@@ -143,9 +143,16 @@ const (
 	rootVector
 )
 
+func typedVectorValue(expr logqlpkg.Expr) (float64, bool) {
+	if o, ok := expr.(*logqlpkg.OpaqueMetricExpr); ok && o.Typed && o.Func == "vector" {
+		return o.Value, true
+	}
+	return 0, false
+}
+
 // dataFreeAnswerOf is the data-free answer of a metric expression.
 func dataFreeAnswerOf(expr logqlpkg.Expr) dataFreeAnswer {
-	if o, ok := expr.(*logqlpkg.OpaqueMetricExpr); ok && o.Typed && o.Func == "vector" {
+	if _, ok := typedVectorValue(expr); ok {
 		return rootVector
 	}
 	switch {
