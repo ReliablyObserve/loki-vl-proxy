@@ -16,6 +16,18 @@ import (
 	"github.com/grafana/jsonparser"
 )
 
+const logCutoffVersion = "@log-cutoff-v1:"
+
+// A peer or a disk entry from before the cutoff check can omit a winning
+// stream. A window can also hold lines merged by drop in a different order.
+// Keep metric keys intact, even when their inner selector uses drop.
+func logCutoffFence(query string, site responseKeySite) string {
+	if site != responseKeyCompatQuery && isLogQueryRoot(query) {
+		return logCutoffVersion
+	}
+	return ""
+}
+
 // A limited log read can stop halfway through a timestamp. Probe a few
 // more rows before deciding whether the last timestamp needs its own read.
 const logCutoffLookahead = 8
