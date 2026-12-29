@@ -101,7 +101,12 @@ func (sw *scalarValueWriter) WriteHeader(status int) {
 	}
 	sw.started, sw.status = true, status
 	sw.Header().Del("Content-Length") // a rewritten value may change the length
-	setReplayContentType(sw.ResponseWriter, status)
+	if status == http.StatusOK {
+		sw.Header().Set("Content-Type", lokiJSONUTF8)
+		sw.Header().Set("X-Content-Type-Options", "nosniff")
+	} else {
+		setReplayContentType(sw.ResponseWriter, status)
+	}
 	sw.ResponseWriter.WriteHeader(status)
 }
 
@@ -111,7 +116,9 @@ func (sw *scalarValueWriter) Write(data []byte) (int, error) {
 	}
 	// The answer's type, as WriteHeader sent it (the same values again: an error's plain text, or JSON), never
 	// sniffed.
-	if sw.status >= http.StatusBadRequest {
+	if sw.status == http.StatusOK {
+		sw.Header().Set("Content-Type", lokiJSONUTF8)
+	} else if sw.status >= http.StatusBadRequest {
 		sw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	} else {
 		sw.Header().Set("Content-Type", "application/json")
@@ -214,7 +221,7 @@ func (sw *scalarValueWriter) top() *scalarJSONFrame {
 // finish writes what an unfinished string held (an answer cut inside a string: it goes out as it came).
 func (sw *scalarValueWriter) finish() {
 	if sw.inStr && len(sw.str) > 0 {
-		sw.Header().Set("Content-Type", "application/json") // a string is cut only in a 2xx JSON answer
+		sw.Header().Set("Content-Type", lokiJSONUTF8) // a string is cut only in a 2xx JSON answer
 		sw.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = sw.ResponseWriter.Write(append([]byte{'"'}, sw.str...)) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; the rest of the range metric's own JSON
 		sw.inStr, sw.str = false, nil

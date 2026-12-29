@@ -292,6 +292,12 @@ func TestScalarValueWriter(t *testing.T) {
 			}
 		}
 		sw.finish()
+		res := rec.Result()
+		_ = res.Body.Close()
+		const contentType = "application/json; charset=UTF-8"
+		if res.Header.Get("Content-Type") != contentType || rec.Header().Get("Content-Type") != contentType {
+			t.Fatalf("chunk %d: unexpected initial or final JSON header: %v, %v", chunk, res.Header, rec.Header())
+		}
 		if rec.Body.String() != want {
 			t.Fatalf("chunk %d:\n%s\nwant\n%s", chunk, rec.Body.String(), want)
 		}

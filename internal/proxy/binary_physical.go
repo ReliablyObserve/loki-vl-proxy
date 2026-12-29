@@ -71,8 +71,9 @@ func binaryRoutePhysical(bin *logqlpkg.BinOpExpr, translate func(string) (string
 			sides[i] = b
 			continue
 		}
-		text := emptyWithoutOperand(side).String()
-		if v, vector := binaryVectorLiteral(text); vector {
+		side = emptyWithoutOperand(side)
+		text := side.String()
+		if v, vector := binaryVectorOperand(side, text); vector {
 			sides[i] = physical.VectorOp{V: v}
 			appendLeaf(leaves, "")
 			continue
@@ -95,9 +96,16 @@ func appendLeaf(leaves *[]string, text string) {
 	}
 }
 
-// binaryVectorLiteral is the number of an operand's printed LogQL that evaluateBinaryLogQLOperand answers from a
-// constant, a vector(n): one series without labels with n at every step, not sent to VictoriaLogs. An operand it does
-// not recognise (the call spelled with a blank before its parenthesis, a number Go cannot read) is a query to it.
+// binaryVectorOperand reads the typed call even when the operand reached us
+// without HTTP canonicalisation. Keep the text screen for untyped operands.
+func binaryVectorOperand(expr logqlpkg.Expr, text string) (float64, bool) {
+	if v, ok := typedVectorValue(expr); ok {
+		return v, true
+	}
+	return binaryVectorLiteral(text)
+}
+
+// binaryVectorLiteral screens canonical operand text as lower.VectorLiteral does.
 // The cheap prefix test keeps the expression off the regexp for every other operand.
 func binaryVectorLiteral(text string) (float64, bool) {
 	i := 0

@@ -121,6 +121,8 @@ const (
 	MsgUnauthorized
 	// MsgBackendMemory: a fixed memory refusal relayed by a gateway.
 	MsgBackendMemory
+	// MsgLiteralEvaluation: a scalar passed to a step evaluator expecting a vector.
+	MsgLiteralEvaluation
 	msgCount
 )
 
@@ -137,6 +139,7 @@ type message struct {
 }
 
 var messages = [msgCount]message{
+	MsgLiteralEvaluation: {"literal-evaluation", KindRoute, http.StatusInternalServerError, ShapeRoute},
 	msgNone:              {"none", KindInternal, http.StatusInternalServerError, ShapeRoute},
 	MsgParse:             {"parse", KindParse, http.StatusBadRequest, ShapeRoute},
 	MsgInputTooLong:      {"parse-input-size", KindParse, http.StatusBadRequest, ShapeRoute},
@@ -467,6 +470,12 @@ func BackendMemoryLimit(cause error) *Error {
 // BackendFailed is a failed storage call: cause is the backend's failure,
 // for the log only.
 func BackendFailed(cause error) *Error { return newError(MsgBackendFailed, textInternal, cause) }
+
+// LiteralEvaluation reproduces the fixed frontend response, including the
+// final space. No query, backend diagnostic or runtime type is interpolated.
+func LiteralEvaluation() *Error {
+	return newError(MsgLiteralEvaluation, "unexpected expr type (*syntax.LiteralExpr) for Evaluator type (*logql.DefaultEvaluator) ", nil)
+}
 
 // Internal is a failure of the proxy's own work on a request.
 func Internal(cause error) *Error { return newError(MsgInternal, textInternal, cause) }

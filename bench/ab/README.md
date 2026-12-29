@@ -1208,6 +1208,15 @@ request built), keep the 2× bound. A bound is set from measured runs of the
 shape on the stack, and only for a request whose speed rests on a structure
 Loki builds at ingest.
 
+The pattern ingester builds its state from incoming logs. Recreating Loki on
+the same storage after the seed leaves the new pattern ingester empty.
+For DP1, DP2 and DP3 at 1h, 6h and 24h, the seeding profile records each
+Loki request before the flush using the same mechanism as detected labels.
+Only a nonempty successful response for that URL and headers can supply
+the reference. The raw row records `loki_source: "pre-flush"` and the
+latency measured during recording. Both proxies still run on the measured
+stack. The fresh-process line count check still runs for every profile.
+
 For the first multi-range `drilldown-patterns` runtime matrix, both builds
 must finish the same preparation before the next range starts. After the
 first 1h request, `--settle-pattern-history` waits for the selector build.

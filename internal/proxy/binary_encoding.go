@@ -58,6 +58,13 @@ func binaryJSONStringSize(ctx context.Context, value string) (int, error) {
 	return size, nil
 }
 
+// Intermediate label expansion and final JSON labels share the same
+// request-scoped byte ceiling and the same typed refusal.
+func binaryOutputLabelsExceeded(ctx context.Context) error {
+	limit := int64(executionLimitsFrom(ctx).BufferedBackendBodyBytes)
+	return newBufferLimitError(flagBackendMaxBufferedResponseBytes, limit+1, limit, causeBinaryOutputLabels)
+}
+
 func checkBinaryOutputLabels(ctx context.Context, labels map[string]string) error {
 	state := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
 	for key, value := range labels {
@@ -67,8 +74,7 @@ func checkBinaryOutputLabels(ctx context.Context, labels map[string]string) erro
 				return err
 			}
 			if size > state.budget.outputLabels {
-				limit := int64(executionLimitsFrom(ctx).BufferedBackendBodyBytes)
-				return newBufferLimitError(flagBackendMaxBufferedResponseBytes, limit+1, limit, causeBinaryOutputLabels)
+				return binaryOutputLabelsExceeded(ctx)
 			}
 			state.budget.outputLabels -= size
 		}
@@ -182,6 +188,10 @@ func (e *binaryJSONEncoder) point(point metricPoint) {
 		e.w.err = err
 		return
 	}
+	e.writePoint()
+}
+
+func (e *binaryJSONEncoder) writePoint() {
 	if n := len(e.scratch); n <= e.w.limit-e.w.body.Len() && (e.w.budget == nil || n <= e.w.budget.bytes) {
 		_, _ = e.w.Write(e.scratch)
 		return
@@ -258,7 +268,7 @@ func encodeBinarySeries(ctx context.Context, series map[string]*binaryMatchedSer
 	for _, s := range series {
 		samples += int64(s.samples())
 	}
-	body, err := encodeBinarySeriesBody(ctx, series, resultType, limit, stream)
+	body, err := encodeBinarySeriesBody(ctx, series, resultType, limit, stream, nil)
 	return body, heldWholeError(ctx, err, samples)
 }
 
@@ -278,8 +288,37 @@ func heldWholeError(ctx context.Context, err error, samples int64) error {
 	return err
 }
 
+// A constantMatrix supplies the samples of a single series without allocating
+// a point slice. Timestamps on this grid have millisecond precision just as
+// in the materialized matrix, and the formatted value is the same at every step.
+type constantMatrix struct {
+	start, step int64
+	count       int
+	value       string
+}
+
+func (g *constantMatrix) write(e *binaryJSONEncoder) error {
+	for i := range g.count {
+		if e.w.err != nil {
+			return e.w.err
+		}
+		if err := e.ctx.Err(); err != nil {
+			return err
+		}
+		if i > 0 {
+			e.raw(",")
+		}
+		e.scratch = appendLokiSampleTime(append(e.scratch[:0], '['), g.start+int64(i)*g.step)
+		e.scratch = append(e.scratch, ',', '"')
+		e.scratch = append(e.scratch, g.value...)
+		e.scratch = append(e.scratch, '"', ']')
+		e.writePoint()
+	}
+	return e.w.err
+}
+
 // encodeBinarySeriesBody is encodeBinarySeries before heldWholeError.
-func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatchedSeries, resultType string, limit int, stream *answerStream) ([]byte, error) {
+func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatchedSeries, resultType string, limit int, stream *answerStream, grid *constantMatrix) ([]byte, error) {
 	ctx = binaryEvaluationContext(ctx)
 	state := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
 	if resultType != "matrix" {
@@ -307,8 +346,16 @@ func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatche
 			samples++ // a vector writes a series' first sample
 		}
 	}
+	if grid != nil {
+		samples = grid.count
+	}
 	if err := requestBoundsFrom(ctx).Check(limitspec.BinaryOutputSamples, int64(samples)); err != nil {
 		return nil, err
+	}
+	if grid != nil {
+		// Cap the initial reservation for large, streamed and tightly bounded answers.
+		hint := 96 + min(samples, 4096)*(16+len(grid.value))
+		w.body.Grow(max(0, min(min(hint, 64<<10), min(w.limit, w.budget.bytes))))
 	}
 	sort.Strings(keys)
 	e.raw(`{"status":"success","data":{"resultType":`)
@@ -325,7 +372,7 @@ func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatche
 			e.raw(",")
 		}
 		s := series[key]
-		if err := writeBinarySeries(&e, w, s, resultType); err != nil {
+		if err := writeBinarySeries(&e, w, s, resultType, grid); err != nil {
 			return nil, err
 		}
 		if w.err != nil || stream == nil {
@@ -355,7 +402,7 @@ func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatche
 
 // writeBinarySeries writes one series of an answer of resultType: its metric, then every sample of a matrix or the
 // first sample of a vector. A write error stops it at the next sample.
-func writeBinarySeries(e *binaryJSONEncoder, w *binaryOperandResponse, s *binaryMatchedSeries, resultType string) error {
+func writeBinarySeries(e *binaryJSONEncoder, w *binaryOperandResponse, s *binaryMatchedSeries, resultType string, grid *constantMatrix) error {
 	e.raw(`{"metric":`)
 	e.metric(s.labels)
 	if resultType != "matrix" {
@@ -373,6 +420,11 @@ func writeBinarySeries(e *binaryJSONEncoder, w *binaryOperandResponse, s *binary
 		return nil
 	}
 	e.raw(`,"values":[`)
+	if grid != nil {
+		if err := grid.write(e); err != nil {
+			return err
+		}
+	}
 	for j, point := range s.points {
 		if w.err != nil {
 			return w.err

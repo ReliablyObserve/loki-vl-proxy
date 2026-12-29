@@ -209,10 +209,25 @@ func alignDown(t time.Time, step time.Duration) time.Time {
 	return time.UnixMilli(t.UnixMilli() / ms * ms).UTC()
 }
 
+func singletonMetricRoot(n queryplan.Node) bool {
+	for {
+		switch v := n.(type) {
+		case *queryplan.VectorAgg:
+			n = v.In
+		case *queryplan.LabelReplace:
+			n = v.In
+		case *queryplan.VectorLit:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
 // metricRoot is whether a plan root is a metric query.
 func metricRoot(n queryplan.Node) bool {
 	switch n.(type) {
-	case *queryplan.RangeAgg, *queryplan.VectorAgg, *queryplan.BinOp, *queryplan.LabelReplace, *queryplan.Rank:
+	case *queryplan.RangeAgg, *queryplan.VectorAgg, *queryplan.BinOp, *queryplan.LabelReplace, *queryplan.Rank, *queryplan.VectorLit:
 		return true
 	}
 	return false
@@ -287,7 +302,10 @@ func metricDiffQueries(t *testing.T) metricScope {
 			}
 		}
 		mq.fix = buildMetricFixture(p)
-		if mq.fix.Selected == 0 {
+		// A vector literal, even under an aggregation or label_replace,
+		// has a non-empty answer on an empty tenant. Replay it on the
+		// same grids as a selector with data.
+		if mq.fix.Selected == 0 && !singletonMetricRoot(p.Root) {
 			sc.excluded["the query selects no line, so its fixture compares nothing"]++
 			continue
 		}
@@ -1478,7 +1496,7 @@ type metricSection struct {
 // TestPlanMatchesLokiOnMetricQueries runs the metric differential over the recorded answers (LVP_RUN_ORACLES=1
 // records them first) and holds its counts to the loki_metric_differential section of query-plan.json.
 //
-// conformance: architecture-syntax-package-layering, semantics/raw-metric-detected-level-stored-value
+// conformance: architecture-syntax-package-layering, semantics/raw-metric-detected-level-stored-value, quality/vector-literal-delegation
 func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("the metric differential runs every routed metric row on a fresh proxy; run without -short")
@@ -1664,6 +1682,15 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 		if rec == nil || rec.Inputs != mq.inputsHash() {
 			stale = append(stale, "inputs of "+mq.q)
 			continue
+		}
+		// Even a freshly recorded answer must not hide a backend read
+		// for a literal whose entire input is the request itself.
+		if singletonMetricRoot(mq.plan.Root) {
+			for version, reads := range rec.VL {
+				if len(reads) != 0 {
+					t.Errorf("%s: %s recorded %d unexpected backend reads for a constant", mq.q, version, len(reads))
+				}
+			}
 		}
 		sec.Entries += len(mq.fix.Entries)
 		for _, prof := range diffProfiles() {

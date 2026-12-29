@@ -2888,22 +2888,20 @@
         "r1561"
       ],
       "kind": "logql_validation",
-      "known_difference_ids": [
-        "r1561"
-      ],
-      "matching_rows": 10,
+      "known_difference_ids": [],
+      "matching_rows": 11,
       "messages": [
         "parse",
         "unmapped-evaluator-unexpected-expr",
         "unmapped-shard-aggregations-disabled"
       ],
       "modes": {},
-      "proxy_matches": false,
+      "proxy_matches": true,
       "reason": "",
       "recorded": true,
       "route": "query_range",
       "rows": 12,
-      "state": "differs",
+      "state": "match",
       "unit_gate": true
     },
     {
@@ -3961,8 +3959,8 @@
     }
   ],
   "known_differences": {
-    "ceiling": 6,
-    "rows": 6
+    "ceiling": 5,
+    "rows": 5
   },
   "messages": {
     "aggregate-by": {
@@ -4546,6 +4544,19 @@
       "stage": "execution",
       "state": "documented",
       "status": 400
+    },
+    "literal-evaluation": {
+      "comparable_rows": 0,
+      "e2e_rows": [],
+      "item": "msg-literal-evaluation",
+      "kind": "route",
+      "matching_rows": 0,
+      "routes": [],
+      "rows": [],
+      "source": "lokierr",
+      "stage": "execution",
+      "state": "documented",
+      "status": 500
     },
     "method-not-allowed": {
       "comparable_rows": 61,
@@ -5228,7 +5239,7 @@
       ],
       "item": "unmapped-evaluator-unexpected-expr",
       "kind": "unmapped",
-      "matching_rows": 0,
+      "matching_rows": 1,
       "routes": [
         "query_range"
       ],
@@ -5237,7 +5248,7 @@
       ],
       "source": "recorded",
       "stage": null,
-      "state": "differs",
+      "state": "matches",
       "status": 500
     },
     "unmapped-index-shards-target-bytes": {
@@ -5424,18 +5435,18 @@
   "summary": {
     "cells": 124,
     "cells_e2e": 73,
-    "cells_matching": 102,
+    "cells_matching": 103,
     "cells_recorded": 67,
     "check_order_rows": 33,
     "comparable_rows": 248,
     "coverage_ratio": 0.5887,
     "covered_cells": 73,
-    "differing_rows": 6,
+    "differing_rows": 5,
     "e2e_rows": 142,
-    "match_ratio": 0.9758,
-    "matching_rows": 242,
-    "messages": 50,
-    "messages_documented": 14,
+    "match_ratio": 0.9798,
+    "matching_rows": 243,
+    "messages": 51,
+    "messages_documented": 15,
     "messages_recorded": 36,
     "not_comparable_rows": 141,
     "recorded_loki": "3.7.10",

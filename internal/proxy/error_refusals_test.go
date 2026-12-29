@@ -85,11 +85,12 @@ func TestQueryRefusalAnswersAreLokisNotTheTranslators(t *testing.T) {
 		status int
 		body   string
 	}{
-		// Loki accepts these: its fixed 500 until the plan serves them.
-		{"vector aggregation over a literal", "query_range", `sum(1)`, 500, lokiInternalText},
-		{"vector aggregation over a literal, instant", "query", `sum(1)`, 500, lokiInternalText},
-		{"vector aggregation over vector()", "query_range", `sum(vector(1))`, 500, lokiInternalText},
-		{"count over a float literal", "query_range", `count(1.5) by ()`, 500, lokiInternalText},
+		// The frontend rejects the scalar forms. TestConstantSeriesAnswers checks the successful vector form.
+		{"vector aggregation over a literal", "query_range", `sum(1)`, 400, lokiEmptyCompatibleMsg},
+		{"vector aggregation over a literal, instant", "query", `sum(1)`, 400, lokiEmptyCompatibleMsg},
+		{"avg over a scalar", "query_range", `avg(2.5)`, 400, lokiEmptyCompatibleMsg},
+		{"count over a float literal, instant", "query", `count(1.5) by ()`, 400, lokiEmptyCompatibleMsg},
+		{"count over a float literal", "query_range", `count(1.5) by ()`, 400, lokiEmptyCompatibleMsg},
 		// Loki rejects these with a message the proxy builds from typed facts.
 		{"quantile without its parameter", "query_range", `quantile_over_time({a="b"} | unwrap c [5m])`, 400, lokiQuantileParameter},
 		{"quantile without its parameter, instant", "query", `quantile_over_time({a="b"} | unwrap c [5m])`, 400, lokiQuantileParameter},

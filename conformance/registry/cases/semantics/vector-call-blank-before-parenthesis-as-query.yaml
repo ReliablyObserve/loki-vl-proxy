@@ -10,10 +10,10 @@ why: |
   reads a VectorExpr for both (the Loki oracle `facts`, 2026-11-12, which also
   accepts `vector( 1 )`).
 
-  The proxy's parser reads both as vector(1) too, but the binary route
-  recognises the operand by its text: evaluateBinaryLogQLOperand matches
-  `vector(` followed by a number (vectorLiteralRE), answers that from the
-  constant, and sends any other operand through the query handlers as a query.
+  Before #1644 the proxy parsed both as vector(1), but the binary route
+  recognised the operand by its text. evaluateBinaryLogQLOperand matched
+  `vector(` followed by a number (vectorLiteralRE), answered that from the
+  constant, and sent any other operand through the query handlers as a query.
   `vector (1)` is the second kind: the handlers translate the text as a phrase
   search, which is not a metric query. With the route-parity harness's stub
   VictoriaLogs (internal/proxy runRoute, 2026-11-12) `rate(..) + vector(1)`
@@ -48,6 +48,10 @@ why: |
   without the blank (TestCanonicalSpelling_AnswersMatchLokiEngine,
   TestCanonicalSpelling_SameVictoriaLogsRequests). The string translator still
   misreads the spelling; it no longer receives it.
+  The physical route description and the operand evaluator also share the
+  parsed vector value when called directly, before request canonicalisation.
+  A typed literal needs no translation or backend request in either an instant
+  or a range expression. The text screen remains for untyped operands.
 corpus:
   size: 3
   dimensions:
@@ -80,8 +84,8 @@ gap:
   effort: S
   area: 'internal/logql canonical_spelling.go (CanonicalSpelling), applied by internal/proxy http_utils.go lowercaseQueryKeywords (requestQueryText) before any handler'
   loki: 'blanks between the tokens of a call do not change it'
-  proxy: 'the request rewrite writes vector(n) without the blanks before the binary route reads the operand, which it answers from the constant'
-  planned_test: 'TestPlanDelegatesVectorLiteralOperands (the screen, chains included) and TestBinaryOperandsPhysicalReadsVectorLiteralLikeTheHandler (the route); TestVectorOperandLoweringMatchesLoki records that Loki accepts the spelling; an e2e row against Loki when the plan serves binary operations; TestCanonicalSpelling and FuzzCanonicalSpelling (internal/logql), TestCanonicalSpellingMatchesLoki (internal/querycorpus, recorded Loki parser answers), TestCanonicalSpelling_AnswersMatchLokiEngine and TestCanonicalSpelling_SameVictoriaLogsRequests (internal/proxy, recorded Loki engine answers)'
+  proxy: 'the request rewrite canonicalises the spelling and both direct binary paths read the typed constant'
+  planned_test: 'TestPlanDelegatesVectorLiteralOperands (the screen, chains included) and TestBinaryOperandsPhysicalReadsVectorLiteralLikeTheHandler and TestBinaryOperandsPhysicalWithVectorLiterals (the route); TestVectorOperandLoweringMatchesLoki records that Loki accepts the spelling; an e2e row against Loki when the plan serves binary operations; TestCanonicalSpelling and FuzzCanonicalSpelling (internal/logql), TestCanonicalSpellingMatchesLoki (internal/querycorpus, recorded Loki parser answers), TestCanonicalSpelling_AnswersMatchLokiEngine and TestCanonicalSpelling_SameVictoriaLogsRequests (internal/proxy, recorded Loki engine answers)'
   visual: none
   visual_reason: 'Grafana writes no blank before a function parenthesis; hand-written queries can'
   clusters: []

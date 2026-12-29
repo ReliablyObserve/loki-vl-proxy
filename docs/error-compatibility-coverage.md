@@ -13,10 +13,10 @@ The answers are those of Grafana Loki 3.7.10, recorded over HTTP on 2026-11-18. 
 
 | Score | Value | Meaning |
 |---|---|---|
-| Errors that match Loki | 97.6% (242/248) | recorded Loki answers the proxy reproduces exactly, of the rows that can be compared |
+| Errors that match Loki | 98.0% (243/248) | recorded Loki answers the proxy reproduces exactly, of the rows that can be compared |
 | Matrix coverage | 58.9% (73/124) | route x error kind cells with a recorded or documented Loki answer, a unit gate and an end-to-end comparison |
-| Cells that match | 102/124 | cells where every comparable row matches and no known leak remains |
-| Messages recorded | 36/50 | typed Loki messages (`internal/lokierr`) with at least one recorded answer; the rest have a documented reason |
+| Cells that match | 103/124 | cells where every comparable row matches and no known leak remains |
+| Messages recorded | 36/51 | typed Loki messages (`internal/lokierr`) with at least one recorded answer; the rest have a documented reason |
 
 141 recorded rows are not comparable (the recorded Loki ran with authentication disabled, or its answer depends on its own configuration) and are replayed but not counted.
 
@@ -38,7 +38,7 @@ Each cell shows whether the proxy matches (`match` or `differs`), the matching a
 | `labels` | match 4/4 UE | match 1/1 UE | match 3/3 UE | match 1/1 UE | match gate UE | match 5/5 UE | not comparable (20) | match gate UE |
 | `patterns` | match 5/5 UE | match 2/2 UE | match 5/5 UE | match gate U | match gate U | match 5/5 UE | gap | match gate U |
 | `query` | match 4/4 UE | match 2/2 UE | match 8/8 UE | match gate U | match gate U | match 5/5 UE | not comparable (6) | match gate U |
-| `query_range` | match 16/16 UE | match 2/2 UE | differs 10/11 UE | match gate UE | match gate UE | match 5/5 UE | not comparable (20) | match gate UE |
+| `query_range` | match 16/16 UE | match 2/2 UE | match 11/11 UE | match gate UE | match gate UE | match 5/5 UE | not comparable (20) | match gate UE |
 | `rules` |  |  |  | match gate U | match gate U | gap | gap | match gate U |
 | `series` | match 2/2 UE | match 2/2 UE | match 1/1 UE | match 1/1 UE | match gate U | match 5/5 UE | not comparable (6) | match gate U |
 | `tail` | match 4/4 UE | match 2/2 UE | match 1/1 UE | match gate U | match gate U | match 5/5 UE | gap | match gate U |
@@ -100,6 +100,7 @@ The order was observed by sending 33 requests that carry two errors each to a re
 | `msg-limit-reached` | 400 | limit | 0 | - | documented | TestLimitAnswersAreLokisTextAndLogTheFlag, TestErrorLayer_NoVictoriaLogsLeak | - |
 | `msg-limit-response-size` | 500 | limit | 0 | - | documented | TestLimitAnswersAreLokisTextAndLogTheFlag, TestErrorLayer_NoVictoriaLogsLeak | - |
 | `msg-limit-series` | 400 | limit | 0 | - | documented | TestErrorLayer_LokiLimitTexts | - |
+| `msg-literal-evaluation` | 500 | route | 0 | - | documented | TestConstantSeriesLiteralFailure | - |
 | `msg-method-not-allowed` | 405 | route | 62 | 61/61 | matches | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |
 | `msg-no-org-id` | 401 | route | 0 | - | documented | TestTenantAuth_AnswersLikeLoki, TestDeleteAuth_TokenGatesTheHandler | - |
 | `msg-not-found` | 404 | route | 21 | 21/21 | matches | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |
@@ -118,7 +119,7 @@ The order was observed by sending 33 requests that carry two errors each to a re
 | `msg-step-too-many-points` | 400 | param | 3 | 3/3 | matches | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |
 | `msg-tail-not-websocket` | 400 | route | 2 | 2/2 | matches | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |
 | `msg-unauthorized` | 401 | route | 0 | - | documented | TestClientAuth_AnswersAndMetrics, TestClientAuth_EveryRegisteredRouteIsProtectedOrExempt, TestClientAuth_TenantPinAndCacheIsolation | - |
-| `unmapped-evaluator-unexpected-expr` | 500 | unmapped | 1 | 0/1 | differs | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |
+| `unmapped-evaluator-unexpected-expr` | 500 | unmapped | 1 | 1/1 | matches | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |
 | `unmapped-index-shards-target-bytes` | 400 | unmapped | 1 | 0/1 | differs | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |
 | `unmapped-path-cleaning-redirect` | 301 | unmapped | 7 | 7/7 | matches | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |
 | `unmapped-push-snappy-corrupt` | 400 | unmapped | 1 | 0/1 | differs | TestLokiErrorAnswersReplay | TestCompat_ErrorAnswersLikeLoki |

@@ -247,7 +247,6 @@ func (p *Proxy) serveCompatHitWithStats(w http.ResponseWriter, r *http.Request, 
 		// queryLengthServed); Loki's empty log answers report none.
 		sw.queryLength = requestWindowLength(r)
 	}
-	w.Header().Set("Content-Type", "application/json")
 	// A body the client compression threshold leaves uncompressed is
 	// served as before, with its stats added uncompressed.
 	if encoding, minBytes := p.compatCacheResponseEncoding(r); encoding == "gzip" && len(body) >= minBytes {
