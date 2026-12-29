@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -136,6 +137,12 @@ func (p *Proxy) runProxyEvaluatedShadow(s *loweringShadow, in evaluatedShadowInp
 		run.result(shadowKnownDivergence)
 	case physical.Equal(want, lowered) && physical.Encode(gotOperand) == operand:
 		run.result(shadowNativeProxyEvaluated)
+	case reflect.DeepEqual(wantLevels, gotLevels) && plansParsedEmptyLabelOperand(plan):
+		// The same levels over an operand whose plan carries the capture markers of a regexp group that can match
+		// nothing or of a pattern placeholder, which the route's text does not (semantics/regexp-empty-group-label,
+		// semantics/pattern-empty-capture-label, held to Loki by their differentials): the route is the one that
+		// differs.
+		run.result(shadowKnownDivergence)
 	default:
 		run.result(shadowMismatch)
 		if s.logAllowed(&s.lastLog) {
@@ -149,6 +156,13 @@ func (p *Proxy) runProxyEvaluatedShadow(s *loweringShadow, in evaluatedShadowInp
 				"lowering_operand", redactQuery(physical.Encode(gotOperand), p.debugLogRawQueries))
 		}
 	}
+}
+
+// plansParsedEmptyLabelOperand reports a plan whose text carries the capture markers of a regexp group that can
+// match nothing or of a pattern with a named placeholder (lower.WritesParsedEmptyLabels).
+func plansParsedEmptyLabelOperand(plan *queryplan.Plan) bool {
+	regexpMarker, patternMarker := lower.WritesParsedEmptyLabels(plan)
+	return regexpMarker || patternMarker
 }
 
 // levelsText writes the levels of an evaluation for a log line: operation, k, and the kind and number of labels of

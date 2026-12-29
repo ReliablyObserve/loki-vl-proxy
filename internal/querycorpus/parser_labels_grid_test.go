@@ -315,6 +315,12 @@ func parserLabelsShadow(t *testing.T, grid []string, lowerFn lowering) (rows, na
 				t.Fatalf("%s: DecodePhysical(%q): %v", prof.name, legacy, err)
 			}
 			if text := physical.Encode(got); text != legacy || !physical.Equal(want, got) {
+				if emptyRegexp, emptyPattern := lower.WritesParsedEmptyLabels(plan); (emptyRegexp || emptyPattern) && sameModuloMarkers(plan, got, legacy) {
+					// A regexp or pattern stage sent with its capture markers: the rest of the text is held, the
+					// markers are the lowering's own (gridShadow).
+					delegated["known divergence"]++
+					continue
+				}
 				problems = append(problems, fmt.Sprintf("%s: %q:\n lowered %s\n  string %s", prof.name, q, text, legacy))
 				continue
 			}

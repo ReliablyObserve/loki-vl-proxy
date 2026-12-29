@@ -21,6 +21,13 @@ func TestParserKeepsFields(t *testing.T) {
 		{`app:="a" | extract_regexp "(?P<ip>.+`, ``, false},
 		// A pipe character inside the pattern is not a pipe.
 		{`app:="a" | extract_regexp "(?P<ip>a|b)" | stats count()`, `app:="a" | extract_regexp "(?P<ip>a|b)" keep_original_fields | stats count()`, true},
+		// A pattern stage's capture markers and repair extracts belong to its one extract; the repair runs only on an
+		// empty capture, so the option lands on the extract alone.
+		{`app:="a" | extract "<plain:g> - <plain:h>" | format if (g:"" AND seq(" - ")) "1" as __lvp_rm_0a_1 | format if (g:"" AND seq(" - ", " ")) "1" as __lvp_rm_0a_1r | extract if (g:"" AND __lvp_rm_0a_1:="1" AND NOT __lvp_rm_0a_1r:="1") "<plain:g> - " | stats by (g) count()`,
+			`app:="a" | extract "<plain:g> - <plain:h>" keep_original_fields | format if (g:"" AND seq(" - ")) "1" as __lvp_rm_0a_1 | format if (g:"" AND seq(" - ", " ")) "1" as __lvp_rm_0a_1r | extract if (g:"" AND __lvp_rm_0a_1:="1" AND NOT __lvp_rm_0a_1r:="1") "<plain:g> - " | stats by (g) count()`, true},
+		// A conditioned extract that names no marker is a second parser; a repair before any parser is the parser.
+		{`app:="a" | extract "<g> - <h>" | extract if (g:"") "<g> - "`, ``, false},
+		{`app:="a" | extract if (__lvp_rm_0a_1:="1") "<g> - "`, `app:="a" | extract if (__lvp_rm_0a_1:="1") "<g> - " keep_original_fields`, true},
 	} {
 		got, ok := ParserKeepsFields(tc.in, false)
 		if ok != tc.ok || ok && got != tc.want || !ok && got != tc.in {
@@ -48,6 +55,7 @@ func FuzzParserKeepsFields(f *testing.F) {
 		`app:="a" | unpack_json | unpack_logfmt`,
 		`* | extract_regexp "(?P<x>.+)" skip_empty_results`,
 		"app:=\"a\" | extract_regexp `(?P<x>[^\"]+)`",
+		`app:="a" | extract "<plain:g> - <plain:h>" | format if (g:"" AND seq(" - ")) "1" as __lvp_rm_0a_1 | extract if (g:"" AND __lvp_rm_0a_1:="1") "<plain:g> - "`,
 	} {
 		f.Add(s)
 	}

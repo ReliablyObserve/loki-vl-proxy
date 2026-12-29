@@ -57,7 +57,7 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 			// No translation cache: every row is translated, not read back.
 			on.translationCache, off.translationCache = nil, nil
 			ctx := context.Background()
-			differs, keep, dynamic, countVariance, spelled, reserved, numeric, skipped, rejected := 0, 0, 0, 0, 0, 0, 0, 0, 0
+			differs, keep, dynamic, countVariance, spelled, reserved, numeric, skipped, rejected, emptyLabels := 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 			for _, row := range corpus {
 				if strings.HasPrefix(strings.TrimSpace(row), "{") {
 					continue
@@ -140,6 +140,14 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 					writesStoredDottedLabel(on, plan) || writesStoredSpellings(on, plan)) && gotErr == nil && got != want {
 					continue
 				}
+				// A regexp group that can match nothing or a pattern with a named placeholder: the plan writes the capture
+				// markers the translator does not, held to Loki by TestRegexpEmptyGroupLabelsMatchLoki and
+				// TestPatternEmptyCaptureLabelsMatchLoki (semantics/regexp-empty-group-label,
+				// semantics/pattern-empty-capture-label).
+				if plansParsedEmptyLabels(resolvedPlan(dynamicQuery(q))) && gotErr == nil && got != want {
+					emptyLabels++
+					continue
+				}
 				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && lower.ReadsReservedField(plan, lower.Profile{}) && gotErr == nil {
 					reserved++
 					if got == want {
@@ -203,6 +211,7 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 			total["numeric equality rows"] += numeric
 			total["skipped unpack rows"] += skipped
 			total["rejected-only filter rows"] += rejected
+			total["parsed empty label rows"] += emptyLabels
 			if rejected == 0 {
 				t.Error("no row with a filter after the unwrap that keeps only the rejected samples: the case tests nothing")
 			}
@@ -335,6 +344,11 @@ func FuzzMetricFlipGate(f *testing.F) {
 		}
 		// So is a keep whose rejected matcher values the plan blanks (semantics/keep-names-and-matchers).
 		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && lower.WritesKeepBlank(plan) {
+			return
+		}
+		// So is a regexp group that can match nothing or a pattern with a named placeholder, whose plan writes the
+		// capture markers (semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label).
+		if plansParsedEmptyLabels(resolvedPlan(dynamicQuery(q))) {
 			return
 		}
 		// An ungrouped sum whose parsers add nothing is served from the plan with no parser, where the translator writes

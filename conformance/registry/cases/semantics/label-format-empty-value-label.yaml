@@ -1,0 +1,72 @@
+id: semantics/label-format-empty-value-label
+title: A label_format template that renders nothing is an empty-valued label in Loki, no label on the proxy (fixed)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki's `label_format x="{{.platform}}"` writes x on every line, the empty
+  string where the template renders nothing (the platform key is absent, or
+  its value is empty): `sum by (x) (count_over_time({app="json-empty"} | json |
+  label_format x="{{.a}}" [5m]))` answers `{x=""}` for the lines whose `a` is
+  empty or absent, next to `{x="x"}`. A rename (`label_format x=a`) writes x
+  only where its source is, as before.
+
+  VictoriaLogs' format pipe writes the same empty value, which it leaves out of
+  its rows and groups as "" in a stats answer, and the proxy read every empty
+  value as no label: the lines were counted in `{}`.
+
+  Fixed: the labels a label_format's templates write are a capture set the
+  stage sets on every line (translate.CaptureSet Format, read from the query
+  and from the `| format "<template>" as <label>` pipes of the LogsQL), so the
+  ordered JSON evaluator, the raw-row and stats metric routes and the log
+  routes keep them with an empty value; a label_format whose template calls a
+  function was already answered so by the template pipeline evaluator.
+  Measured on a stack (Loki 3.7.10, VictoriaLogs v1.56.0): `{x="ios"}=2,
+  {x="web"}=2, {}=2` before the fix for a platform key two lines lack, Loki's
+  `{x=""}=2` after it.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum by (x) (count_over_time({app="json-empty"} | json | label_format x="{{.a}}" [5m]))'
+    time: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The stream holds lines `{"a":""}`, `{"a":"x"}` and `{"b":1}`.
+  verify:
+    met_by: stack
+    evidence: "test/casefixtures writes the stream {app=\"json-empty\"} (stream json-empty: the lines {\"a\":\"\"}, {\"a\":\"x\"} and {\"b\":1}) to Loki and VictoriaLogs before the verifier asks, in the daily report's seed step."
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum by (x) (count_over_time({app="json-empty"} | json | label_format x="{{.a}}" | x="" [5m]))'
+      - query: 'count_over_time({app="json-empty"} | json | label_format x="{{.b}}" [5m])'
+      - query: '{app="json-empty"} | json | label_format x="{{.b}}"'
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: |
+    The series {x=""} with the count of the lines whose a is empty or absent,
+    and {x="x"}, as Loki answers.
+gap:
+  status: fixed
+  fixed_by: "#2403"
+  impact: explore-visible
+  effort: S
+  area: 'the labels a label_format template writes (internal/proxy/parsed_empty_labels.go, internal/proxy/ordered_json_metric.go groupLabels, internal/translate/capture_set.go formatCaptureSets)'
+  loki: 'a label_format template writes its label on every line, empty where it renders nothing'
+  proxy: 'the empty value was read as no label: {x=""} merged into {} (fixed)'
+  planned_test: 'TestLabelFormatEmptyValueLabelsMatchLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.56.0 through the serve oracle; internal/proxy)'
+  visual: graph
+  visual_reason: 'explore-label-format-empty-value-by groups the seeded api-gateway lines by a label_format label whose template renders nothing on the lines without an error key: Loki and the PR name that series {kind=""}; main names it {}, no label'
+  clusters: []
+
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

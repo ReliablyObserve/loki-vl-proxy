@@ -1,5 +1,5 @@
 id: semantics/pattern-capture-label-residual
-title: Pattern ip and boundary captures differ through surrounding stages (open)
+title: Pattern ip and boundary captures differ through surrounding stages (fixed)
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -65,7 +65,8 @@ compare:
     sample identity and points when a targeted fixture is added; this observed record
     alone is not an exact full-response proof.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2403"
   impact: explore-visible
   effort: M
   area: Existing typed query planning, ordered stage execution and response label exposure; exact responsible route
@@ -75,9 +76,13 @@ gap:
     loki-only parsed <line-or-metadata-key>,__error__,__error_details__; category: proxy-only parsed <line-or-metadata-key>;
     labels: loki-only <line-or-metadata-key>; labels: loki-only <line-or-metadata-key>,__error__,__error_details__;
     labels: proxy-only <line-or-metadata-key>; labels: value differs <line-or-metadata-key>'
-  planned_test: Reuse bench/parity and the existing test/e2e-compat query-semantics matrix/source fixtures; add
-    the targeted full-response Loki oracle facet under this case when the paired row and route are isolated. Reuse
-    the existing visual harness only for a confirmed Grafana-visible fixture; do not create another catalog.
+  planned_test: 'TestPatternRegexp and TestExtractPatternStage (internal/translate: a pattern is sent as its regexp, each
+    literal after a placeholder in a tail marker group, so a line it matches only in part keeps the captures up to
+    where the match stops, as in Loki); TestPatternEmptyCaptureLabelsMatchLoki (internal/proxy); the rows that held
+    this case in TestPlanMatchesLokiOnLogQueries and TestRankedParserWindowMatchesLoki (internal/querycorpus) answer
+    Loki''s answer and left the known lists'
+  visual: none
+  visual_reason: 'the rows are recorded Explore facets over synthetic lines; a line a pattern matches only in part shows as a series label value in a legend, which the recorded Loki engine answers compare exactly'
   note: 'Unknown cause; keep every linked mismatch visible and open. References for investigation only: semantics/translator-writes-unpack-as-unpack-json,
     profiles/stage-field-exposure. Split this scoped family if source-controlled oracle evidence establishes independent
     causes. Snapshot ref4a63b99e; run44910591975 artifact14714026577; full response bodies were not retained.'

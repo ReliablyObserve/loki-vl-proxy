@@ -12,6 +12,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/capturemarkers"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -115,6 +116,7 @@ func parserLowering(t testing.TB, q string, prof parserProfile) (lowered, legacy
 	if err != nil {
 		t.Fatalf("%s: the lowered %s does not parse: %v", q, lowered, err)
 	}
+	want, got = capturemarkers.Of(p).Compared(want, got) // a regexp or pattern stage's marker pipes are the lowering's own
 	same = reflect.DeepEqual(want, got)
 	if !same && translatorReadsNameAsSyntax(q) {
 		return "", "", "", false, false, false

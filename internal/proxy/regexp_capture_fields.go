@@ -4,38 +4,59 @@ import (
 	"regexp"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 func regexpCaptureFields(query string) map[string]bool {
-	if !regexpParserStageRE.MatchString(query) {
+	return captureFieldsOf(query, false)
+}
+
+// captureFieldsOf is pipelineRegexpCaptureFields over a query's pipeline (none when it has no regexp or pattern
+// stage, or does not parse); renamed follows a later rename (renamedCaptureFields).
+func captureFieldsOf(query string, renamed bool) map[string]bool {
+	if !regexpParserStageRE.MatchString(query) && !patternParserStageRE.MatchString(query) {
 		return nil
 	}
 	lq, err := parseLogQLQuery(noFlowCtx, query)
 	if err != nil {
 		return nil
 	}
+	if renamed {
+		return renamedCaptureFields(lq.Pipeline)
+	}
 	return pipelineRegexpCaptureFields(lq.Pipeline)
 }
 
 func pipelineRegexpCaptureFields(pipeline []logqlpkg.Stage) map[string]bool {
 	var names map[string]bool
+	add := func(name string) {
+		if name == "" {
+			return
+		}
+		if names == nil {
+			names = make(map[string]bool)
+		}
+		names[name] = true
+	}
 	for _, stage := range pipeline {
 		parser, ok := stage.(*logqlpkg.ParserStage)
-		if !ok || parser.Type != logqlpkg.ParserRegexp {
+		if !ok {
 			continue
 		}
-		re, err := regexp.Compile(parser.Param)
-		if err != nil {
-			continue
-		}
-		for _, name := range re.SubexpNames() {
-			if name == "" {
+		switch parser.Type {
+		case logqlpkg.ParserRegexp:
+			re, err := regexp.Compile(parser.Param)
+			if err != nil {
 				continue
 			}
-			if names == nil {
-				names = make(map[string]bool)
+			for _, name := range re.SubexpNames() {
+				add(name)
 			}
-			names[name] = true
+		case logqlpkg.ParserPattern:
+			// A pattern's placeholders come back as the fields of the regexp the stage is sent as.
+			for _, name := range translate.PatternCaptureNames(parser.Param) {
+				add(name)
+			}
 		}
 	}
 	return names
@@ -74,4 +95,33 @@ func mergeRegexpCaptureLabels(labels, parsed map[string]string, names map[string
 		return result
 	}
 	return labels
+}
+
+// renamedCaptureFields is pipelineRegexpCaptureFields with a later `label_format h=g` followed: the row holds the
+// capture's value under h, as Loki's labels do, so the log route merges the renamed label (an empty one included)
+// and not the source. pipelineRegexpCaptureFields itself stays the per-stage set pipelineLineFields and the exposure
+// agree on.
+func renamedCaptureFields(pipeline []logqlpkg.Stage) map[string]bool {
+	names := pipelineRegexpCaptureFields(pipeline)
+	if len(names) == 0 {
+		return names
+	}
+	for _, stage := range pipeline {
+		lf, ok := stage.(*logqlpkg.LabelFormatStage)
+		if !ok {
+			continue
+		}
+		for _, f := range lf.Formats {
+			if f.Rename && names[f.Value] {
+				delete(names, f.Value)
+				names[f.Name] = true
+			}
+		}
+	}
+	return names
+}
+
+// queryRenamedCaptureFields is renamedCaptureFields over a query's pipeline (none when it does not parse).
+func queryRenamedCaptureFields(query string) map[string]bool {
+	return captureFieldsOf(query, true)
 }

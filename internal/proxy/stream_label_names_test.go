@@ -497,7 +497,7 @@ func TestStreamLabelNamesMetricSeriesEntries(t *testing.T) {
 		}
 	}
 	check("series entry", p.buildMetricSeriesEntry(lt, streamNamesStream, "", nil, nil, false, nil).translated)
-	check("series entry, level hidden", p.manualSeriesEntry(lt, map[string]*metricSeriesCacheEntry{}, nil, streamNamesStream, "", nil, "", nil, nil, false, false, true).translated)
+	check("series entry, level hidden", p.manualSeriesEntry(lt, map[string]*metricSeriesCacheEntry{}, nil, streamNamesStream, "", nil, "", nil, nil, false, false, true, nil).translated)
 }
 
 // The cache keys of every answer that carries label names name the stream label naming rule, so an answer made under

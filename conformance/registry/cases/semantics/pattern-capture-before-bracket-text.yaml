@@ -1,5 +1,5 @@
 id: semantics/pattern-capture-before-bracket-text
-title: A pattern stage with a capture followed by an unclosed `<` is written as an extract that VictoriaLogs rejects (open; Loki accepts it)
+title: A pattern stage with a capture followed by an unclosed `<` is written as an extract that VictoriaLogs rejects (fixed)
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -36,13 +36,14 @@ compare:
     200 with Loki's streams (the lines the pattern matches); today the proxy
     answers VictoriaLogs' rejection of the pattern.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2403"
   impact: edge
   effort: S
   area: 'internal/translator (pattern stage written as an extract), fixed in the query plan path'
   loki: 'a capture followed by literal text starting with `<` is accepted and matches'
   proxy: 'VictoriaLogs rejects the extract pattern, so the request fails'
-  planned_test: 'the VictoriaLogs oracle typed-selector check (internal/querycorpus, known-typed-divergences.json); an e2e row against Loki when the plan serves pattern stages'
+  planned_test: 'TestPatternRegexp (internal/translate: the pattern is sent as its regexp, the unclosed `<` a literal); the row that held this case in TestPlanMatchesLokiOnLogQueries (internal/querycorpus) is accepted by VictoriaLogs and left the known list'
   visual: none
   visual_reason: 'a crafted pattern; no Grafana panel sends it'
   clusters:

@@ -22,7 +22,9 @@ func TestParserCaptures_BareMetricIdentity(t *testing.T) {
 		name, query, want string
 	}{
 		{"regexp", `count_over_time({app="x"} | regexp "job_id=(?P<jid>\\w+)" [1m])`, "by (_stream, level, jid) "},
-		{"pattern", `count_over_time({app="x"} | pattern "<_> <method>" [1m])`, "by (_stream, level, method) "},
+		// The pattern's capture is followed by its marker, which tells a line the pattern did not match from one
+		// where the capture is empty (translate.CaptureSet).
+		{"pattern", `count_over_time({app="x"} | pattern "<_> <method>" [1m])`, "by (_stream, level, method, __lvp_rm_"},
 		{"json keys are not known in the query", `count_over_time({app="x"} | json [1m])`, "by (_stream, level) "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,7 +113,7 @@ func TestParserCaptures_StatsBucketsKeepCaptureLabels(t *testing.T) {
 func TestParserCaptures_BareMetricGroupsByDetectedLevel(t *testing.T) {
 	for _, tc := range []struct{ name, query, by, stage string }{
 		{"regexp", `count_over_time({app="x"} | regexp "job_id=(?P<jid>\\w+)" [1m])`, "by (_stream, level, jid, detected_level) ", "| extract_regexp"},
-		{"pattern", `count_over_time({app="x"} | pattern "<_> <method>" [1m])`, "by (_stream, level, method, detected_level) ", "| extract "},
+		{"pattern", `count_over_time({app="x"} | pattern "<_> <method>" [1m])`, "by (_stream, level, method, ", "| extract "}, // the pattern's marker follows method, then detected_level
 		{"logfmt", `count_over_time({app="x"} | logfmt [1m])`, "by (_stream, level, detected_level) ", "| unpack_logfmt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

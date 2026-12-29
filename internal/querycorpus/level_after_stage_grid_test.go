@@ -9,8 +9,10 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/capturemarkers"
 )
 
 // hoistedSpelling is q with every filter on detected_level after a stage written ahead of the first stage, which
@@ -72,9 +74,10 @@ func hoistedSpelling(q string) (string, bool) {
 
 // hoistedSpellingHeld holds the lowering of a filter on detected_level after a stage to the string translator's text
 // of the same query with every such filter written ahead of the first stage (hoistedSpelling). Compare the joined
-// filter in one spelling and the rest byte for byte except for the parser's keep flag. Rows without a hoisted
+// filter in one spelling and the rest byte for byte except for the parser's keep flag, and apart from the pipes of a
+// regexp or pattern stage sent with its capture markers (capturemarkers.Stages.Same). Rows without a hoisted
 // spelling are held to Loki alone.
-func hoistedSpellingHeld(q string, prof planProfile, got physical.Op) string {
+func hoistedSpellingHeld(q string, plan *queryplan.Plan, prof planProfile, got physical.Op) string {
 	spelled, ok := hoistedSpelling(q)
 	if !ok {
 		return ""
@@ -91,6 +94,9 @@ func hoistedSpellingHeld(q string, prof planProfile, got physical.Op) string {
 	left := withoutKeptOriginals(leadingFilterMerged(text))
 	right := withoutKeptOriginals(leadingFilterMerged(lower.QuoteKeywordFieldText(want)))
 	if left != right && canonicalHoistedFilter(left) != canonicalHoistedFilter(right) {
+		if stages := capturemarkers.Of(plan); stages.Any() && (stages.Same(right, left) || stages.Same(canonicalHoistedFilter(right), canonicalHoistedFilter(left))) {
+			return ""
+		}
 		return fmt.Sprintf("%s: %q:\n lowered %s\n  string %s (of %q)", prof.name, q, text, want, spelled)
 	}
 	return ""
@@ -191,7 +197,9 @@ func withoutKeptOriginals(text string) string {
 	return keptOriginalParser.ReplaceAllString(text, "$1")
 }
 
-var keptOriginalParser = regexp.MustCompile(`(\| (?:unpack_json|unpack_logfmt|extract|extract_regexp)(?: [^|]*?)?) keep_original_fields`)
+// The pipe's arguments may hold a quoted string with a pipe character in it (a pattern read as a regexp with an
+// alternation): a quoted string is skipped whole.
+var keptOriginalParser = regexp.MustCompile(`(\| (?:unpack_json|unpack_logfmt|extract|extract_regexp)(?: (?:"(?:[^"\\]|\\.)*"|[^|"])*?)?) keep_original_fields`)
 
 // TestLevelAfterStageTypedPair holds the VictoriaLogs oracle's pair of a filter on detected_level after a stage to
 // the translator's text of the hoisted spelling, which VictoriaLogs must read as the plan's: for a log query the two

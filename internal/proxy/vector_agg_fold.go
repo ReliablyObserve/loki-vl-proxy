@@ -165,7 +165,7 @@ func foldByGrouping(body []byte, agg *logqlpkg.VectorAggregation) []byte {
 			}
 		}
 	}
-	return applyWithoutGrouping(body, exclude, string(agg.Op))
+	return applyWithoutGrouping(body, exclude, string(agg.Op), agg.Grouping != nil && agg.Grouping.Without)
 }
 
 // metricLabelNames returns the label names the series of a matrix or vector body

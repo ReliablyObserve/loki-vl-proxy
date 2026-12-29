@@ -99,7 +99,10 @@ func buildNestedVector(top *queryplan.VectorAgg, prof Profile) (builtVector, err
 		kept = translate.LevelKeeps(kept, labels, without)
 		stats = append(nameLastValue(stats), statsPipe(translate.NormalizeByLabels(kept, prof.Label), levelFunc(lv.Op), ""))
 	}
-	b.stats = stats
+	// A level that keeps a label a regexp or pattern stage sets groups by the stage's marker too, as the translator
+	// writes every stats of the chain (translate.ByLabelsWithCaptureMarkers): the series with the label empty stay
+	// apart from the series without it up to the last stats that names it.
+	b.stats = withCaptureMarkerKeys(stats, b.log.captureSets)
 	return b, nil
 }
 

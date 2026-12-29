@@ -25,7 +25,7 @@ func PlanLogFilter(p *queryplan.Plan, prof Profile) (logsql.FilterExpr, error) {
 		// A delete reads filters on stored labels and lines alone.
 		return nil, &NotLoweredError{Construct: deletePipesConstruct}
 	}
-	q, _, err := logSelectQuery(sel, prof)
+	q, _, _, err := logSelectQuery(sel, prof)
 	if err != nil {
 		return nil, err
 	}

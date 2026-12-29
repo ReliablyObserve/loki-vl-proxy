@@ -110,7 +110,7 @@ func TestApplyWithoutChainKeepsTheSingleFold(t *testing.T) {
 		if chain, ok := withoutAggregationChain(logql); ok {
 			t.Errorf("%s: folded as a chain of %d levels", logql, len(chain))
 		}
-		want := applyWithoutGrouping(rows, []string{"pod"}, withoutAggregationOp(logql))
+		want := applyWithoutGrouping(rows, []string{"pod"}, withoutAggregationOp(logql), true)
 		if got := applyWithoutChain(rows, []string{"pod"}, logql, withoutAggregationOp(logql)); string(got) != string(want) {
 			t.Errorf("%s: %s, want the single fold %s", logql, got, want)
 		}

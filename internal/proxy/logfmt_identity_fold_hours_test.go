@@ -389,7 +389,7 @@ func TestIdentityFoldRunsHoldTheSeriesLimitAcrossRuns(t *testing.T) {
 	held := identityFoldRunBytes
 	t.Cleanup(func() { identityFoldRunBytes = held })
 	identityFoldRunBytes = 1 // every group is written as a run of its own
-	level := withoutFoldLevel([]string{"pod"}, "sum")
+	level := withoutFoldLevel([]string{"pod"}, "sum", true)
 	c := &logfmtIdentityLineCollector{ctx: context.Background(), limit: 5, prefold: &level, runsTo: &identityLeafFold{},
 		buckets: []rangeMetricSample{{ts: 60, value: 1}}}
 	add := func(id int) error {

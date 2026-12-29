@@ -116,8 +116,12 @@ type orderedJSONMetricPlan struct {
 	mixedParsers          bool
 	mixedErrorsCanSurvive bool
 	reducesLabels         bool
-	noLabels              bool
-	preserveError         bool
+	// formatLabels are the labels the pipeline's label_format templates write on every line, empty included
+	// (semantics/label-format-empty-value-label): a grouping by one keeps it with an empty value where the row has
+	// no value for it.
+	formatLabels  []string
+	noLabels      bool
+	preserveError bool
 	// projectedLabel is the sole observable mutable label of a certified
 	// explicit mixed-parser projection. The original base stays complete.
 	projectedLabel string
@@ -504,6 +508,7 @@ func compileOrderedJSONMetricExpr(expr logqlpkg.Expr) (*orderedJSONMetricPlan, b
 	if !ok {
 		return nil, false
 	}
+	plan.formatLabels = labelFormatTemplateLabels(logExpr.Pipeline)
 	plan.setDetectedLevel()
 	if !hasJSON {
 		plan.preLevelFilters, plan.pushdownQuery = nil, ""
@@ -4425,7 +4430,35 @@ func (plan *orderedJSONMetricPlan) groupLabels(labels map[string]string) map[str
 			group[name] = value
 		}
 	}
+	// A label a label_format template writes is on every line, empty where the template rendered nothing: Loki's
+	// series keeps it.
+	for _, name := range plan.formatLabels {
+		if _, ok := group[name]; ok {
+			continue
+		}
+		if containsString(plan.grouping.Labels, name) != plan.grouping.Without {
+			group[name] = ""
+		}
+	}
 	return group
+}
+
+// labelFormatTemplateLabels are the labels the pipeline's label_format templates write (not its renames, which
+// write a label only where the source is), each once.
+func labelFormatTemplateLabels(pipeline []logqlpkg.Stage) []string {
+	var names []string
+	for _, stage := range pipeline {
+		format, ok := stage.(*logqlpkg.LabelFormatStage)
+		if !ok {
+			continue
+		}
+		for _, f := range format.Formats {
+			if !f.Rename && !containsString(names, f.Name) {
+				names = append(names, f.Name)
+			}
+		}
+	}
+	return names
 }
 
 func (p *Proxy) collectOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, error) {

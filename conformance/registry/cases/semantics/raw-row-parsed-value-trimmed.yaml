@@ -1,0 +1,54 @@
+id: semantics/raw-row-parsed-value-trimmed
+title: An instant metric grouped by a parsed label trims the blanks at the ends of its value where Loki keeps them (open)
+pending: true
+proves:
+  - loki_api_v1_query
+consumer: explore
+why: |
+  A `| pattern` placeholder, like a `| regexp` group, captures blanks at the
+  ends of its text: `<a>:<b>` on `orderId: 1` gives b=" 1", and `<a>order` on
+  `no order here` gives a="no ". Loki's series keep the value as captured:
+  `sum by (a) (count_over_time({app="a"} | pattern `<a>order` [5m]))` answers
+  `{a="no "}`. The proxy's instant raw-row route (collectRangeMetricSamples,
+  addGroupByParsedLabelsFJ) trims the blanks at both ends of every parsed
+  value it groups by and answers `{a="no"}`; the same request as a range query,
+  answered from a VictoriaLogs stats read, keeps the blanks as Loki does, and so
+  does a log query.
+
+  Measured on a stack (Loki 3.7.10, VictoriaLogs v1.56.0) over the lines of
+  TestPatternEmptyCaptureLabelsMatchLoki (internal/proxy), whose instant
+  requests leave these two shapes out; TestPatternRegexp (internal/translate)
+  holds the captured text itself.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum by (a) (count_over_time({app="a"} | pattern `<a>order` [5m]))'
+    time: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The stream holds the line `no order here`.
+  verify:
+    blocked_by: fixture
+    reason: "the stream {app=\"a\"} with the line `no order here` is seeded by no fixture (test/casefixtures writes streams for the fixed cases only); the request is sent once a fixture holds the stream"
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum by (a, b) (count_over_time({app="a"} | pattern `<a>:<b>` [5m]))'
+compare:
+  mode: exact
+  fields: [series labels, values]
+  expect: |
+    The series {a="no "}, the blank kept (not met: {a="no"}).
+gap:
+  status: open
+  impact: edge
+  effort: S
+  area: 'internal/proxy range_metric_compat.go addGroupByParsedLabelsFJ and addGroupByParsedLabels (the TrimSpace of a grouped parsed value on the raw-row route)'
+  loki: 'a parsed value is a series label as captured, blanks included'
+  proxy: 'the instant raw-row route trims the blanks at the ends of a grouped parsed value'
+  planned_test: 'a row of TestPatternEmptyCaptureLabelsMatchLoki once the trim is lifted'
+  visual: none
+  visual_reason: 'the legend shows the value with or without its blank; the counts are the same'
+  clusters: []

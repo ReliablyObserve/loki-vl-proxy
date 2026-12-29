@@ -24,6 +24,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/blankgrouping"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/blankspace"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/capturemarkers"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/translatorspelling"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
@@ -357,12 +358,14 @@ func typedQueryPair(q, v string) (typed, built string, ok bool) {
 	if err != nil {
 		return "", "", false
 	}
+	// A regexp or pattern stage the lowering sends with capture markers: the pair is held apart from the markers.
+	stages := capturemarkers.Of(plan)
 	if lower.WritesLevelAfterStage(plan) {
 		// The plan reads the filter on detected_level as Loki does, the translator reads the field the stages leave:
 		// the two do not mean the same, by design (semantics/level-filter-after-stage; held to Loki by
 		// TestLevelFilterAfterStageMatchesLoki). The reference is the translator's text of the spelling with the
 		// filter ahead of the stages, where there is one.
-		return hoistedPair(q, op, caps)
+		return hoistedPair(q, op, caps, stages)
 	}
 	levels, operand := physical.SplitEval(op)
 	vq, isQuery := operand.(physical.VLQuery)
@@ -391,7 +394,7 @@ func typedQueryPair(q, v string) (typed, built string, ok bool) {
 		if !physical.Equal(want, op) {
 			return "", "", false
 		}
-		return guardedPair(vq.Text, ref, caps)
+		return markerPair(stages, vq.Text, ref, caps)
 	}
 	// The string translator gets the text the handlers translate: the request rewrite removes comments and
 	// canonicalizes the ranges first. It is held to the spelling it reads as Loki does (spelledAsTranslatorReads).
@@ -402,7 +405,27 @@ func typedQueryPair(q, v string) (typed, built string, ok bool) {
 	// The translator writes a label called not or in bare, which VictoriaLogs rejects; the plan quotes it, and the
 	// pair is the plan's text and the translator's made right.
 	built = lower.QuoteKeywordFieldText(oracleTranslation(built, caps))
-	return guardedPair(vq.Text, built, caps)
+	return markerPair(stages, vq.Text, built, caps)
+}
+
+// markerPair is guardedPair for a plan whose regexp or pattern stages the lowering sends with capture markers
+// (capturemarkers.Of; a plan with none is paired as given): the translator's text with the lowering's pipes written
+// in place of its pipe for each such stage, and the lowering's text without the markers of its lists
+// (capturemarkers.Stages.Compared), so that VictoriaLogs' parser holds the two to the same meaning apart from the
+// marker pipes, which the proxy reads and never answers (semantics/regexp-empty-group-label,
+// semantics/pattern-empty-capture-label; the corpus shadows compare the same way, sameModuloMarkers). A text the
+// LogsQL parser rejects makes no pair.
+func markerPair(stages capturemarkers.Stages, typed, built string, caps logsql.Capabilities) (string, string, bool) {
+	if !stages.Any() {
+		return guardedPair(typed, built, caps)
+	}
+	want, werr := logsql.Parse(built)
+	got, gerr := logsql.Parse(typed)
+	if werr != nil || gerr != nil {
+		return "", "", false
+	}
+	w, g := stages.Compared(want, got)
+	return guardedPair(g.String(), w.String(), caps)
 }
 
 // oracleTranslation follows exactTranslation and cacheTranslation, in that order.
@@ -444,7 +467,7 @@ func TestTypedQueryPairRegexpProfiles(t *testing.T) {
 // hoistedPair is the pair of a query with a filter on detected_level after a stage: the plan's text and the
 // translator's text of its hoisted spelling (hoistedSpelling), the flag a metric row's parser behind the level
 // derivation takes left out of both. A query with no such spelling, an evaluated route or a marker has no pair.
-func hoistedPair(q string, op physical.Op, caps logsql.Capabilities) (typed, built string, ok bool) {
+func hoistedPair(q string, op physical.Op, caps logsql.Capabilities, stages capturemarkers.Stages) (typed, built string, ok bool) {
 	spelled, ok := hoistedSpelling(q)
 	if !ok {
 		return "", "", false
@@ -460,7 +483,7 @@ func hoistedPair(q string, op physical.Op, caps logsql.Capabilities) (typed, bui
 		return "", "", false
 	}
 	built = lower.QuoteKeywordFieldText(oracleTranslation(built, caps))
-	return guardedPair(withoutKeptOriginals(leadingFilterMerged(vq.Text)), withoutKeptOriginals(built), caps)
+	return markerPair(stages, withoutKeptOriginals(leadingFilterMerged(vq.Text)), withoutKeptOriginals(built), caps)
 }
 
 // spelledAsTranslatorReads is q in the spelling the string translator reads as Loki does: each run of the blanks Loki's

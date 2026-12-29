@@ -341,7 +341,7 @@ func TestApplyWithoutGrouping_Unit(t *testing.T) {
 		{"metric":{"app":"nginx","pod":"p1","level":"warn"},"value":[1609459200,"5"]}
 	]}}`)
 
-	result := applyWithoutGrouping(body, []string{"pod"}, "sum")
+	result := applyWithoutGrouping(body, []string{"pod"}, "sum", true)
 	var resp struct {
 		Data struct {
 			Result []struct {

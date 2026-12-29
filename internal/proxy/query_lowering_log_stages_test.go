@@ -129,7 +129,12 @@ func TestQueryPlanLowering_LogCorpusTextParity(t *testing.T) {
 				// (semantics/level-filter-after-stage, held to Loki by TestLevelFilterAfterStageMatchesLoki).
 				plan0 := resolvedPlan(q)
 				ahead := plan0 != nil && lower.WritesLevelAfterStage(plan0)
-				if !ahead && (got != want || (gotErr == nil) != (wantErr == nil)) {
+				// A regexp whose named group can be empty, or a pattern with a named placeholder: the plan sends the
+				// stage with its capture markers, the translator as written (semantics/regexp-empty-group-label,
+				// semantics/pattern-empty-capture-label, held to Loki by TestRegexpEmptyGroupLabelsMatchLoki and
+				// TestPatternEmptyCaptureLabelsMatchLoki); the row still counts for the families that serve it.
+				markers := plansParsedEmptyLabels(plan0)
+				if !ahead && !markers && (got != want || (gotErr == nil) != (wantErr == nil)) {
 					if differs++; differs <= 10 {
 						t.Errorf("%q:\n flip on  %q %v\n flip off %q %v", q, got, gotErr, want, wantErr)
 					}
@@ -333,6 +338,11 @@ func logFlipGateHolds(on, off *Proxy, q string) string {
 	// (semantics/otel-name-label-filter-after-parser).
 	if plan := resolvedPlan(q); plan != nil && (lower.WritesNumericEquality(plan) || lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan) ||
 		writesStoredDottedLabel(on, plan) || writesStoredSpellings(on, plan)) {
+		return ""
+	}
+	// So is a regexp group that can match nothing or a pattern with a named placeholder, whose plan writes the capture
+	// markers (semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label).
+	if plansParsedEmptyLabels(resolvedPlan(q)) {
 		return ""
 	}
 	reads := spelledAsTranslatorReads(q)
@@ -582,6 +592,11 @@ func TestQueryPlanLowering_ServesUnspacedParsers(t *testing.T) {
 			t.Fatal(err)
 		}
 		want, err := off.translateLogResponseQuery(ctx, respaced(q))
+		if plansParsedEmptyLabels(resolvedPlan(respaced(q))) {
+			// A pattern with a named placeholder is served with the plan's own text, which carries the capture
+			// markers (semantics/pattern-empty-capture-label): the spaced spelling's.
+			want, err = p.translateLogResponseQuery(ctx, respaced(q))
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -690,6 +705,11 @@ func TestQueryPlanLowering_ServesParserAndFormatStages(t *testing.T) {
 				t.Fatalf("%s %q: %v", fam.family, q, err)
 			}
 			got, err := p.translateLogResponseQuery(ctx, q)
+			if err == nil && got != want && plansParsedEmptyLabels(resolvedPlan(q)) {
+				// A pattern with a named placeholder: the plan's text carries the capture markers the translator's
+				// does not (semantics/pattern-empty-capture-label).
+				want = got
+			}
 			if err != nil || got != want {
 				t.Errorf("%s %q: %q %v, want the translator's text %q", fam.family, q, got, err, want)
 			}

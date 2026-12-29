@@ -1695,7 +1695,8 @@ var trustedProxyForwardHeaders = []string{
 // isVLInternalField returns true for VictoriaLogs core internal field names
 // that should never be exposed in Loki-compatible responses.
 func isVLInternalField(name string) bool {
-	return name == "_time" || name == "_msg" || name == "_stream" || name == "_stream_id" || name == translate.StoredLineField
+	return name == "_time" || name == "_msg" || name == "_stream" || name == "_stream_id" || name == translate.StoredLineField ||
+		translate.IsCaptureMarker(name)
 }
 
 // isVLNonLokiLabelField returns true for fields that VictoriaLogs exposes in

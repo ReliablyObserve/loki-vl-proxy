@@ -8,6 +8,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // What the lowering writes for a vector aggregation over another one: the innermost level as a query of its own,
@@ -39,11 +40,25 @@ func TestPlanNestedVectorAggregationText(t *testing.T) {
 		{`max by (service_name) (count by (service_name, detected_level) (count_over_time({app="a"}[5m])))`, v54, `app:="a" <DL> <SN> | stats by (service_name, detected_level, _stream, level) count() as __lvp_inner | stats by (service_name, detected_level) count() as __lvp_inner | stats by (service_name) max(__lvp_inner)`},
 		// the label function names the labels of every level.
 		{`sum by (k8s.pod.name) (max by (k8s.pod.name) (count_over_time({app="a"}[5m])))`, dots, `app:="a" <DL> | stats by (k8s_pod_name, _stream, level, detected_level) count() as __lvp_inner | stats by (k8s_pod_name) max(__lvp_inner) as __lvp_inner | stats by (k8s_pod_name) sum(__lvp_inner)`},
+		// a label a pattern stage sets: every level that keeps it groups by the stage's marker too, as the translator
+		// writes the chain (semantics/pattern-empty-capture-label).
+		{`max by (route) (sum by (route, pod) (count_over_time({app="a"} | pattern "<route> <_>" [5m])))`, v54,
+			`app:="a" ` + patternPipeWithMarker(`<route> <_>`, "route, pod") + ` count() as __lvp_inner | stats by (route` + patternMarkerSuffix(`<route> <_>`, "route") + `) max(__lvp_inner)`},
 	} {
 		if got := vectorAggText(t, c.q, c.prof); got != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", c.q, got, c.want)
 		}
 	}
+}
+
+// patternMarkerSuffix is ", <marker>" for each marker of the pattern's capture set that decides one of the by()
+// labels (translate.CaptureSet.MarkersFor).
+func patternMarkerSuffix(text string, by ...string) string {
+	var out string
+	for _, marker := range translate.PatternCaptureSet(text).MarkersFor(by) {
+		out += ", " + marker
+	}
+	return out
 }
 
 // A nest whose innermost level is a without is the series rows of that level and the fold of the proxy: it carries

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/grafana/jsonparser"
 	fj "github.com/valyala/fastjson"
 )
@@ -372,10 +373,22 @@ func (p *Proxy) translateStatsQRMetricFJ(metricVal *fj.Value, levelGrouping leve
 	changed := false
 	hadStream := false
 	var stream map[string]string
+	var matched map[string]bool // the capture markers the group holds
 
 	metricVal.GetObject().Visit(func(k []byte, vv *fj.Value) {
 		key := string(k)
 		val := string(vv.GetStringBytes())
+		if translate.IsCaptureMarker(key) {
+			// The proxy's own: tells the labels its stage set from the ones it did not, never answered.
+			if val != "" {
+				if matched == nil {
+					matched = make(map[string]bool, 1)
+				}
+				matched[key] = true
+			}
+			changed = true
+			return
+		}
 		switch key {
 		case "__name__":
 			changed = true
@@ -422,7 +435,7 @@ func (p *Proxy) translateStatsQRMetricFJ(metricVal *fj.Value, levelGrouping leve
 			delete(syntheticLabels, "service_name")
 		}
 	}
-	if dropEmptyLabelValues(syntheticLabels) {
+	if dropEmptyLabelValues(syntheticLabels, levelGrouping.emptyLabelsKept(matched)) {
 		changed = true
 	}
 	if len(syntheticLabels) != beforeSyntheticCount {

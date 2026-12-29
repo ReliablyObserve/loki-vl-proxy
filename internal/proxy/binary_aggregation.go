@@ -137,7 +137,7 @@ func sumRateCountRatio(chain []*logqlpkg.VectorAggregation, binary *logqlpkg.Bin
 func foldBinaryAggregation(body []byte, agg *logqlpkg.VectorAggregation) []byte {
 	op := string(agg.Op)
 	if agg.Grouping != nil && agg.Grouping.Without {
-		return applyWithoutGrouping(body, agg.Grouping.Labels, op)
+		return applyWithoutGrouping(body, agg.Grouping.Labels, op, true)
 	}
 	exclude := []string{withoutAllLabels}
 	if agg.Grouping != nil && len(agg.Grouping.Labels) > 0 {
@@ -163,5 +163,5 @@ func foldBinaryAggregation(body []byte, agg *logqlpkg.VectorAggregation) []byte 
 			}
 		}
 	}
-	return applyWithoutGrouping(body, exclude, op)
+	return applyWithoutGrouping(body, exclude, op, false)
 }

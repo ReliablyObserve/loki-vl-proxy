@@ -270,7 +270,7 @@ func gridShadow(t *testing.T, grid []string, byteExact bool) (rows, native int, 
 				// A filter on detected_level after a stage is written as Loki reads it: held to the translator's text of
 				// the query with the filter written ahead of the stages, where there is such a spelling, and to Loki
 				// (TestLevelFilterAfterStageMatchesLoki).
-				if msg := hoistedSpellingHeld(q, prof, got); msg != "" {
+				if msg := hoistedSpellingHeld(q, plan, prof, got); msg != "" {
 					problems = append(problems, msg)
 					continue
 				}
@@ -383,6 +383,19 @@ func gridShadow(t *testing.T, grid []string, byteExact bool) (rows, native int, 
 			}
 			// The flip serves the lowering's text: byte for byte, which includes the parsed structure.
 			if text := physical.Encode(got); (byteExact && text != legacy) || !physical.Equal(want, got) {
+				if emptyRegexp, emptyPattern := lower.WritesParsedEmptyLabels(plan); (emptyRegexp || emptyPattern) && sameModuloMarkers(plan, got, legacy) {
+					// A regexp whose named group can be empty, or a pattern with a named placeholder: the plan sends the
+					// stage with its capture markers (a pattern as the extract pipe with plain placeholders), the
+					// translator as written, and the proxy serves the plan's text (lowerMetric, lowerLogSelect). The
+					// rest of the text is held (sameModuloMarkers); the answers are held to Loki by the differentials of
+					// internal/proxy (TestRegexpEmptyGroupLabelsMatchLoki, TestPatternEmptyCaptureLabelsMatchLoki).
+					caseID := knownRegexpEmptyGroup
+					if emptyPattern {
+						caseID = knownPatternEmptyCapture
+					}
+					delegated["known divergence "+caseID]++
+					continue
+				}
 				problems = append(problems, fmt.Sprintf("%s: %q:\n lowered %s\n  string %s", prof.name, q, text, legacy))
 				continue
 			}

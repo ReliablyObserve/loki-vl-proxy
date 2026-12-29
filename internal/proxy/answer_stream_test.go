@@ -454,7 +454,7 @@ func TestAnswerStreamNeedsABoundedLifetime(t *testing.T) {
 // conformance: metric-identity/structured-metadata-splits-series
 func TestAnswerStreamFoldedWithoutStreamsThroughTheCapture(t *testing.T) {
 	series := answerStreamSeries(3000)
-	level := withoutFoldLevel([]string{"app"}, "count")
+	level := withoutFoldLevel([]string{"app"}, "count", true)
 	want, ok := foldLevels(answerStreamBuffered(t, series), level)
 	if !ok || len(want) < 4*answerStreamChunk {
 		t.Fatalf("reference answer of %d bytes", len(want))

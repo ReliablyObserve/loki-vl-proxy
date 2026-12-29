@@ -24,8 +24,9 @@ import (
 //     logfmt extracts too (Loki's peer_ip_extracted); JSON lines of a third of them on a stream of their own, and half
 //     of those with lines that are not JSON on another.
 //   - Queries (rankedParserQueries): topk over sum by (client_ip) of count_over_time, rate and bytes_over_time with a
-//     regexp stage, a topk and a sum with a pattern stage over the lines it matches whole (and a sum over every line,
-//     a known difference), a sum by (peer_ip) without a ranking and a topk of three by it, sums by the extracted name a line
+//     regexp stage, a topk and a sum with a pattern stage over the lines it matches whole (and a sum over every line:
+//     a line the pattern matches only in part keeps the captures up to where the match stops, as in Loki, since the
+//     pattern is sent as its regexp), a sum by (peer_ip) without a ranking and a topk of three by it, sums by the extracted name a line
 //     already holds (rankedParserKnown at the whole-second steps), and topk over `| json` with no error filter, with
 //     `__error__=""` and with `drop __error__`, over valid JSON and over lines that are not JSON (Loki's 400).
 //   - Requests (rankedParserRequests): a range of 80 s at the steps Grafana picks for it (53 ms: a window no bucket
@@ -235,9 +236,6 @@ var rankedParserKnown = map[string]rankedParserKnownCase{
 	`sum by (peer_ip) (count_over_time({app=~"edge-(gateway|collide)"} | regexp ` + rankedParserRegexp + ` [1h]))`: {id: "parsed-identity/extracted-name-held-by-the-line"},
 	`sum by (peer_ip) (count_over_time({app="edge-collide-sm"} | regexp ` + rankedParserRegexp + ` [1h]))`:         {id: "parsed-identity/extracted-name-held-by-the-line"},
 	`sum by (peer_ip) (count_over_time({app="edge-collide-logfmt"} | logfmt [1h]))`:                                {id: "parsed-identity/extracted-name-held-by-the-line"},
-	// A line the pattern matches only in part: Loki keeps the captures up to where the match stops (the health
-	// check line is all peer_ip), VictoriaLogs' extract none. Every route, every step.
-	`sum by (peer_ip) (bytes_over_time({app="edge-gateway"} | pattern ` + rankedParserPattern + ` [1h]))`: {id: "semantics/pattern-capture-label-residual", everyStep: true},
 }
 
 // rankedParserKnownCase is a known difference: its registry case, and whether it holds at every step (else at the

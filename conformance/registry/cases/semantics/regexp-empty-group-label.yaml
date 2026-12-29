@@ -1,0 +1,88 @@
+id: semantics/regexp-empty-group-label
+title: A regexp named group that matched nothing is an empty-valued label in Loki, no label on the proxy (fixed)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki's `| regexp` stage sets every named group of its regexp on each line the
+  regexp matches: the group's text, or the empty string for a group that matched
+  nothing (`"owner":"(?P<g>[^"]*)"` on `"owner":""`) or took no part in the match
+  (`(?P<g>zzz_never)?`; the optional tail of `orderId: (?P<oid>[0-9a-f-]{36})(,
+  reason: (?P<kind>[A-Z_]+))?`). A line the regexp does not match keeps its labels.
+  So `sum by (g) (count_over_time({app="regexp-empty"} | regexp "\"owner\":\"(?P<g>[^\"]*)\""
+  [5m]))` answers the series `{g=""}` for the lines with an empty owner, apart
+  from `{}` for the lines without one; `| g=""` keeps both; a log answer's stream
+  labels carry `g=""`; and the ungrouped `count_over_time` names `g=""` in its
+  series.
+
+  VictoriaLogs' extract_regexp writes an empty field both for an empty group and
+  for a line not matched, and leaves an empty field out of its rows and stats
+  groups, so the proxy read every empty value as no label: the lines with an empty
+  owner were counted in `{}` with the lines without one, `{g=""}` never answered,
+  and `kind=""` was missing from the series of the optional tail.
+
+  Fixed: a regexp whose named group can be empty is sent wrapped in a marker group
+  (`extract_regexp "(?P<__lvp_rm_…>…)"`, the marker holding the match, empty on a
+  line not matched), or, when the regexp matches every line (it matches the empty
+  string and has no anchor), read as setting its groups on every row; a nullable
+  regexp under an anchor gets a `format if (_msg:~"…") "1"` marker. The rows the
+  marker tells as matched carry each group the row holds no value for as `""`
+  (translate.CaptureSet, setEmptyCaptures): on the log routes, the raw-row metric
+  routes and the stats route for the always-matching case. A regexp none of whose
+  groups can be empty is sent and read as before (an empty value is a line not
+  matched). The empty label follows a later drop, keep, label_format rename
+  and a `without` aggregation as in Loki (translate.CaptureSet.After); the
+  typed lowering writes the marker form and the proxy serves its text for the
+  stage, the string translator sends the regexp as written. Measured on a stack (Loki 3.7.10, VictoriaLogs v1.56.0) on the lines
+  of TestRegexpEmptyGroupLabelsMatchLoki before the fix: `{}=6` for the sum above
+  where Loki answers `{g=""}=1, {}=5`.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum by (g) (count_over_time({app="regexp-empty"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" [5m]))'
+    time: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The stream holds lines `"owner":"", x`, `"owner":"bob", x` and lines without
+    an owner key.
+  verify:
+    met_by: stack
+    evidence: "test/casefixtures writes the stream {app=\"regexp-empty\"} (stream regexp-empty) to Loki and VictoriaLogs before the verifier asks, in the daily report's seed step."
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum by (g) (count_over_time({app="regexp-empty"} | regexp "(?P<g>zzz_never)?" [5m]))'
+      - query: 'sum by (oid, kind) (count_over_time({app="regexp-empty"} | regexp "orderId: (?P<oid>[0-9a-f-]{36})(, reason: (?P<kind>[A-Z_]+))?" [5m]))'
+      - query: 'count_over_time({app="regexp-empty"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" [5m])'
+      - query: '{app="regexp-empty"} | regexp "\"owner\":\"(?P<g>[^\"]*)\""'
+      - query: '{app="regexp-empty"} | regexp "(?P<g>zzz_never)?"'
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: |
+    The series {g=""} with the count of the lines whose group matched the empty
+    string, {g="bob"}, and {} with the count of the lines the regexp does not
+    match, as Loki answers.
+gap:
+  status: fixed
+  fixed_by: "#2403"
+  impact: explore-visible
+  effort: M
+  area: 'the translation of a | regexp stage (internal/translate/capture_set.go) and the empty labels the log, raw-row metric and stats routes keep (internal/proxy/parsed_empty_labels.go)'
+  loki: 'a named group that matched nothing or took no part in the match is a label with an empty value on every matched line'
+  proxy: 'every empty value of a regexp group was read as no label: {g=""} merged into {} (fixed)'
+  planned_test: 'TestRegexpEmptyGroupLabelsMatchLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.56.0 through the serve oracle; internal/proxy), TestRegexpCaptureSet (internal/translate)'
+  visual: graph
+  visual_reason: 'explore-regexp-empty-group-by groups the seeded api-gateway lines by a regexp group an optional tail leaves empty on the lines without an error key: Loki and the PR draw {err=""} next to {} for the lines the regexp does not match; main counts those lines in {} and draws one series fewer'
+  clusters: []
+
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
