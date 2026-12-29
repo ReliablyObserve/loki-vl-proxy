@@ -435,11 +435,15 @@ func TestLogCutoffRestoredKeys(t *testing.T) {
 	a, b := newPeerRestorePair(t)
 	peers := []string{a.addr(), b.addr()}
 	// The backend address is part of the routing scope of both keys.
-	backend := healthyBackend(t).URL
-	a.open(t, peers, "peer-secret", Config{BackendURL: backend})
-	b.open(t, peers, "peer-secret", Config{BackendURL: backend,
-		CacheStartupWarmBytes: 1 << 20, CacheStartupWarmTimeout: 10 * time.Second, CacheStartupPeerRestore: true,
-	})
+	cfg := Config{
+		BackendURL: healthyBackend(t).URL, LabelStyle: LabelStyleUnderscores,
+		MetadataFieldMode: MetadataFieldModeTranslated, EmitStructuredMetadata: true,
+	}
+	a.open(t, peers, "peer-secret", cfg)
+	cfg.CacheStartupWarmBytes = 1 << 20
+	cfg.CacheStartupWarmTimeout = 10 * time.Second
+	cfg.CacheStartupPeerRestore = true
+	b.open(t, peers, "peer-secret", cfg)
 	key := func(p *Proxy, query string) string {
 		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+url.Values{
 			"query": {query}, "start": {"1700000000"}, "end": {"1700003600"}, "limit": {"2"},
