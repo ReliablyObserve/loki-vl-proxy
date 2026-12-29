@@ -2988,6 +2988,10 @@
     "semantics/live-request-not-cancelled-by-sibling": [
       "internal/proxy/backend_stale_cancel_test.go"
     ],
+    "semantics/log-cutoff-stream-order": [
+      "internal/proxy/log_cutoff_test.go",
+      "test/e2e-compat/query_semantics_matrix_test.go"
+    ],
     "semantics/log-query-default-limit": [
       "internal/proxy/default_entry_limit_test.go",
       "internal/proxy/limit_fallbacks_unreachable_test.go",
@@ -4853,7 +4857,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1042,
+  "registry_items": 1043,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6641,6 +6645,9 @@
     ],
     "internal/proxy/log_body_test.go": [
       "observability-slow-query-log"
+    ],
+    "internal/proxy/log_cutoff_test.go": [
+      "semantics/log-cutoff-stream-order"
     ],
     "internal/proxy/log_drop_keep_test.go": [
       "architecture-syntax-package-layering"
@@ -10395,6 +10402,7 @@
       "range_function-rate",
       "semantics/empty-label-list-omits-data",
       "semantics/json-parser-error-conditional-unpack",
+      "semantics/log-cutoff-stream-order",
       "semantics/logfmt-level-group-membership-residual",
       "semantics/metric-sample-precision",
       "semantics/regexp-cold-tier-inexact-below-vl-1-56",
@@ -10962,7 +10970,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1346,
+  "tests_with_markers": 1347,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11174,5 +11182,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 719
+  "wired_items": 720
 }
