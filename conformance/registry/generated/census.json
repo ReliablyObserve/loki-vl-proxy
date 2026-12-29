@@ -3154,6 +3154,8 @@
     "internal/proxy/listed_window_chunks_test.go | metric-series-identity",
     "internal/proxy/listed_window_chunks_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/proxy/log_body_test.go | observability-slow-query-log",
+    "internal/proxy/log_cutoff_test.go | cache-response-key-versions",
+    "internal/proxy/log_cutoff_test.go | cache-restart-handover",
     "internal/proxy/log_cutoff_test.go | semantics/log-cutoff-stream-order",
     "internal/proxy/log_drop_keep_test.go | architecture-syntax-package-layering",
     "internal/proxy/log_parse_error_labels_bench_test.go | semantics/json-error-labels-on-log-rows",

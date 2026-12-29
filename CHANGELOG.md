@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A standalone `vector(n)` range query now returns a constant series at each step without reading VictoriaLogs.
+
+## [2.502.0] - 2026-12-29
+
+### Fixed
+
 - After an upgrade, log range queries now ignore earlier cached answers and windows that could
   omit a stream at a tied timestamp. Existing metric cache keys stay valid.
 - Buffered, unsplit log queries in the Loki-compatible profile check tied streams at the result limit.
