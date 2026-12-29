@@ -20,6 +20,8 @@ why: |
   Both lowering modes repeat limits 1, 2, 3 and 10 in either direction.
   The selector, logfmt, label_format, drop and line_format compare every
   entry. An invalid stage compares the HTTP status and full error body.
+  TestLogCutoffOldCacheEntry seeds the earlier response key and checks that
+  a cold read and repeat bypass it without invalidating metric answers.
   This does not establish order within one stream at a single timestamp.
 request:
   method: GET
