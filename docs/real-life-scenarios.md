@@ -24,6 +24,14 @@ harness: API timings are the request, the label browser is timed from the click 
 Logs Drilldown page from navigation to the end of its last backend response (the quiet period that detects the end is
 not counted).
 
+## Recent label names in Explore
+
+Open the label browser for the last 15 minutes. A busy service wrote throughout that range, but a batch job last ran just before it. Only the batch job carries the `job` label. Listing names just inside the selected range missed `job`. The proxy now includes it, as Loki did with the streams still in memory. Selecting `job` can still yield an empty value list for those 15 minutes.
+
+Move the window back to a quiet period before the first recent event. Keep it inside the last three hours. By default the proxy returns no names. Enable [the active index](configuration.md#recent-label-names) to keep seeing the services' label names, as in the live Loki response. Loki can return a different list after it publishes its index.
+
+To compare the lists, replay unfiltered `GET /loki/api/v1/labels` with the same explicit bounds against Loki and the proxy. On a cold lookup the default checks VictoriaLogs stream names inside the range and on either side within the last three hours. The active index reads the three hours together and can reuse the result when you move the window.
+
 ## Label browser: pod values over 24 hours
 
 A user opens the label browser in Grafana Explore, or an API client asks `/loki/api/v1/label/pod/values`, over the last

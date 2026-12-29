@@ -31,21 +31,46 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	orgID := r.Header.Get("X-Scope-OrgID")
-	cacheKey := p.canonicalReadCacheKey("labels", orgID, r)
+	original := r
+	var scope []string
+	recent := p.activeLabelWindow(r, start)
+	if recent {
+		if p.labelNamesActiveIndex {
+			scope = []string{"@active-names-v1"}
+			r = liveLabelRequest(r, start)
+		} else {
+			// The rounded metadata key could span either edge of the index.
+			// A stale answer for another window cannot establish overlap.
+			// One discriminator keeps the canonical key memo available
+			// for a repeated GET with exactly the same bounds.
+			scope = []string{"@bounded-names-v1:" + r.FormValue("start") + ":" + r.FormValue("end")}
+		}
+	}
+	cacheKey := p.canonicalReadCacheKey("labels", orgID, r, scope...)
 
 	labelsTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.cacheTTLLabels)
 	cached, remaining, serve, freshFetch := p.metadataCacheLookup("labels", cacheKey, labelsTTL, r)
+	var proofKey string
+	if !serve && recent && !p.labelNamesActiveIndex {
+		var proven []byte
+		proofKey, proven = p.recentLabelProof(r)
+		if proven != nil {
+			cached, serve = proven, true
+		}
+	}
 	if serve {
 		w.Header().Set("Content-Type", lokiJSONUTF8)
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("labels", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
-		if !metadataListPayloadEmpty(cached) && p.shouldRefreshLabelsInBackground(remaining, labelsTTL) {
+		if !recent && !metadataListPayloadEmpty(cached) && p.shouldRefreshLabelsInBackground(remaining, labelsTTL) {
 			p.refreshLabelsCacheAsync(orgID, cacheKey, r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), p.labelSearchParam(r), p.snapshotForwardedAuth(r))
 		}
 		// An answer from the response cache still prefetches the hours the
 		// next moved window needs, as a listing would.
-		p.prefetchLabelsWindow(r)
+		if !recent || !p.labelNamesActiveIndex && isHourlyLabelRequest(r) {
+			p.prefetchLabelsWindow(r)
+		}
 		if p.inventoryWarm != nil {
 			p.noteInventoryWarmTenant(r, "", cached)
 		}
@@ -59,14 +84,38 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 	// A near-now request past the freshness check also skips the short-lived
 	// exact-window field-name caches, so the refetch reads the inventory.
 	fetchCtx := freshFetchContext(r.Context(), freshFetch)
-	lastAnswer := p.drilldownLastAnswerFor(r, "labels", orgID)
+	// Drilldown tracks contained ranges by span and marks partial replies.
+	// Keep the default short range discoverable by a later wider request.
+	var drilldownScope []string
+	if p.labelNamesActiveIndex {
+		drilldownScope = []string{"@active-names-v1"}
+	}
+	lastAnswer := p.drilldownLastAnswerFor(r, "labels", orgID, drilldownScope...)
 	query, startRaw, endRaw := r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
 	// answer lists the labels, stores the answer and returns it; a near-now
 	// request may run it detached (serveMetadataEdge).
 	answer := func(ctx context.Context) ([]byte, error) {
+		listing := &activeLabelListing{at: start}
+		if recent {
+			ctx = context.WithValue(ctx, activeLabelListingKey{}, listing)
+		}
 		labels, started, err := p.syncFetchStringsAt(ctx, cacheKey, func() ([]string, error) {
-			return p.fetchScopedLabelNames(ctx, query, startRaw, endRaw, search, !freshFetch)
+			return p.fetchScopedLabelNames(ctx, query, startRaw, endRaw, search, !freshFetch && !recent)
 		})
+		fallback := errors.Is(err, errLiveNamesUnavailable)
+		if fallback {
+			// A generic listing must use the original bounds, outside both
+			// the shared stream flight and its cache.
+			params, paramErr := p.metadataQueryParams(ctx, relaxedFieldDetectionQuery(query), lokiLabelStartToVL(original.FormValue("start")), lokiLabelEndToVL(original.FormValue("end")), "", search)
+			if paramErr != nil {
+				return nil, paramErr
+			}
+			declared := p.snapshotDeclaredLabelFields()
+			if p.labelTranslator.listsAliases() {
+				declared = nil
+			}
+			labels, err = p.genericLabelNames(withNamesOnlyListing(ctx), params, declared)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -79,7 +128,11 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 		// The fetch above covers the full requested [start, end] range, so this first
 		// response is already complete; no follow-up refresh is needed.
 		result := lokiLabelsResponse(labels)
+		if fallback {
+			return result, nil
+		}
 		p.storeLabelsCache("labels", cacheKey, labels, labelsTTL)
+		p.storeRecentLabelProof(proofKey, listing, result, labelsTTL)
 		p.recordMetadataEdgeRead(cacheKey, started)
 		p.storeDrilldownLastAnswer(lastAnswer, started, result)
 		return result, nil

@@ -1,0 +1,60 @@
+id: semantics/short-label-inventory-history
+title: Explore lists sparse stream names independently of earlier inventory requests
+pending: true
+proves:
+  - loki_api_v1_labels
+  - data-probing-and-freshness
+consumer: explore
+why: |
+  The Explore unpack panel requests unfiltered /labels as well as a metric.
+  On the same data the names changed from 17 to 25 after a wider request.
+  Check the complete name array before and after that request and after a shift.
+  In the same fixture an empty interval ending 45 minutes earlier lists
+  all 25 names until the reference publishes its index. Afterwards it
+  returns no data. Select the live policy explicitly to test the first
+  state. The default uses overlap with observed stream time bounds.
+  A selector, a search or a restrictive tenant lookback must not broaden.
+  VictoriaLogs alone does not report external publication events.
+request:
+  method: GET
+  path: /loki/api/v1/labels
+  params:
+    start: '1798555020000000000'
+    end: '1798555920000000000'
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    Replay the 15 minute Explore capture on Loki 3.7.10 with 17 common names
+    and eight sparse names 20 and 21 minutes before the end. Move all times
+    together to a recent UTC hour. Repeat after reading the enclosing hour.
+  verify:
+    blocked_by: moved_window
+    reason: "Requires the original active stream set and a cold and preloaded inventory."
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    HTTP 200 and all 25 sorted names from labels_explore_15m_loki.json,
+    including names with leading and repeated underscores. Compare empty
+    recent and historical controls against the same publication state.
+    With no stream before the query end, compare the default with the
+    published index (data omitted) and the opt-in with the live index (all
+    25 names). Keep both cross-comparisons visible. Repeat with lowering on
+    and off, a one-minute shift and an enclosing hour already cached.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/label_active_window.go and internal/proxy/label_handlers.go'
+  loki: 'The active stream set can answer outside the bounds of a published index.'
+  proxy: 'Uses event-time evidence by default or a live horizon with -label-names-active-index. Cannot infer a remote flush.'
+  planned_test: 'TestLabelsActiveStreamsOnShortWindows, TestRecentLabelNamesOverlapAndScope, TestRecentLabelNamesAuth, TestRecentLabelNamesShiftRequiresOverlapProof, TestRecentLabelNamesGuard and TestRecentLabelNamesGenericFallbackKeepsRequestedBounds'
+  visual: explore-unpack-sum-count
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

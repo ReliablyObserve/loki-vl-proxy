@@ -89,6 +89,13 @@ why: |
   the hour two before it, at most three and the window's width per listing,
   are read in the background inventory lane (fillTouchedDays).
 
+  Short unfiltered requests within the last three hours use a separate
+  scope (semantics/short-label-inventory-history). The default needs rows
+  inside the interval or on both sides. A larger inventory holder alone
+  cannot establish overlap. TestLabelsActiveStreamsOnShortWindows compares
+  the resulting names with the recorded Explore capture, before and after a
+  full hour is read. The live option also covers the one-hour preset.
+
   Implemented in internal/proxy/metadata_inventory.go (bucket plan, merge,
   revalidation, counted buckets, coverFinePieces, coverPays, resolveCovers,
   answerNamesFromMemory, fillTouchedDays, confirmInBackground)

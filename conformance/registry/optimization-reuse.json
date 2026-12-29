@@ -457,6 +457,75 @@
     ]
   },
   {
+    "mechanism": "metadata-listing-read",
+    "package": "internal/proxy",
+    "helper": "fetchVLListingOnce",
+    "uses": [
+      {
+        "family": "metadata inventory",
+        "callers": ["metadata_inventory.go#fetchVLListing", "metadata_inventory.go#fetchInventorySegment", "metadata_inventory_reads.go#fetchInventoryScan"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestMetadataInventory_EqualsFullRangeScan"
+      },
+      {
+        "family": "native label detection",
+        "callers": ["drilldown.go#detectNativeLabelsViaFieldValues", "drilldown.go#detectedLabelNames"],
+        "case": "quality/detected-metadata-proxy-cache",
+        "test": "TestHandleDetectedLabelsReuseCachedScan"
+      },
+      {
+        "family": "stream identity",
+        "callers": ["metadata_series.go#seriesMetadataListing"],
+        "case": "metric-identity/structured-metadata-splits-series",
+        "test": "TestMetadataSeriesListingFailureIsNotAnswered"
+      },
+      {
+        "family": "warm cardinality probe",
+        "callers": ["metadata_inventory_warm_cardinality.go#probeHighCardinality"],
+        "case": "semantics/label-values-warm-high-cardinality",
+        "test": "TestInventoryWarmHighCardinality_ProbeSharedAndTenantScoped"
+      },
+      {
+        "family": "logfmt field projection",
+        "callers": ["listed_logfmt_projection.go#listedStreamOnlyFields"],
+        "case": "semantics/unwrap-extraction-list-route-open",
+        "test": "TestListedProjectionMatchesTheWholeRows"
+      },
+      {
+        "family": "parsed value restriction",
+        "callers": ["ordered_json_value_restriction.go#restrictionWindowFieldNames"],
+        "case": "semantics/parsed-value-restriction",
+        "test": "TestParsedValueRestrictionStoredFields"
+      },
+      {
+        "family": "plain stream labels",
+        "callers": ["plain_stream_labels.go#refreshStreamLabelNames"],
+        "case": "semantics/plain-name-after-parser-reads-stream-label",
+        "test": "TestPlainStreamLabel_QueryRangePaths"
+      },
+      {
+        "family": "root series probe",
+        "callers": ["root_series_verdict.go#rootVerdictStreams"],
+        "case": "semantics/unwrap-bare-root-series-bucket-merge",
+        "test": "TestRootSeriesVerdict"
+      },
+      {
+        "family": "recent stream label names",
+        "callers": ["label_active_window.go#readRecentLabelNames"],
+        "case": "semantics/short-label-inventory-history",
+        "test": "TestLabelsActiveStreamsOnShortWindows"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "selector expansion and label values",
+        "status": "excluded",
+        "reason": "The unfiltered name set cannot prove membership of a stream in a selector or values of a label.",
+        "case": "semantics/short-label-inventory-history"
+      }
+    ]
+  },
+  {
     "mechanism": "metadata-segments",
     "package": "internal/proxy",
     "helper": "planInventorySegments",

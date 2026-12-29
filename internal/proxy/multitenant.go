@@ -428,6 +428,11 @@ func parseDetectedLineLimit(r *http.Request) int {
 }
 
 func (p *Proxy) multiTenantCacheKey(r *http.Request, endpoint string) (string, bool) {
+	// Each tenant may have a different live horizon or a narrower limit.
+	// Keep the per-tenant entries instead of reusing an unqualified merge.
+	if endpoint == "labels" && p.recentLabelRange(r, time.Now()) {
+		return "", false
+	}
 	if r.Method != http.MethodGet {
 		return "", false
 	}

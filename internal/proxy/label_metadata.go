@@ -525,8 +525,15 @@ func (p *Proxy) fetchPreferredLabelNames(ctx context.Context, params url.Values)
 		// declared fields apart from VictoriaLogs' names (lokiLabelListing).
 		declared = nil
 	}
+	listing, recent := ctx.Value(activeLabelListingKey{}).(*activeLabelListing)
 	if p.supportsStreamMetadataEndpoints() {
-		labels, err := p.fetchStreamFieldNamesCached(ctx, params)
+		var labels []string
+		var err error
+		if recent {
+			labels, err = p.readRecentLabelNames(ctx, params, listing)
+		} else {
+			labels, err = p.fetchStreamFieldNamesCached(ctx, params)
+		}
 		if err == nil {
 			return appendDeclaredLabelFieldsIfData(labels, declared), nil
 		}
@@ -534,6 +541,14 @@ func (p *Proxy) fetchPreferredLabelNames(ctx context.Context, params url.Values)
 			return nil, err
 		}
 	}
+	if recent && p.labelNamesActiveIndex {
+		// Never share generic field names across different request ranges.
+		return nil, errLiveNamesUnavailable
+	}
+	return p.genericLabelNames(ctx, params, declared)
+}
+
+func (p *Proxy) genericLabelNames(ctx context.Context, params url.Values, declared []string) ([]string, error) {
 	fallback, fallbackErr := p.fetchVLFieldNames(ctx, "/select/logsql/field_names", params)
 	if fallbackErr != nil {
 		return nil, fallbackErr
