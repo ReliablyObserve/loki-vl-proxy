@@ -237,11 +237,21 @@ func TestSmokeCommands(t *testing.T) {
 	}
 }
 
+// The weekly plan is what bench/ab/daily.py calls one full weekly measurement: the sets with a range up to 24h, sorted,
+// at 7 runs (the defaults of bench/ab/history.py, which held them before this command).
+func TestWeeklyPlan(t *testing.T) {
+	spec := file(t, t.TempDir(), "shapes.json", `{"ranges":{"1h":[3600],"24h":[86400],"7d":[604800]},"sets":{`+
+		`"z":{"ranges":["1h","7d"]},"a":{"ranges":["24h"]},"long":{"ranges":["7d"]},"none":{"ranges":[]}}}`)
+	if got := call(t, 0, "weekly-plan", "-shapes", spec); got != `{"max_range":"24h","runs":7,"sets":["a","z"]}`+"\n" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestWriteCommandsUsageAndErrors(t *testing.T) {
 	dir := t.TempDir()
 	spec := file(t, dir, "shapes.json", shapes)
 	for _, args := range [][]string{{"weekly-write"}, {"smoke-judge"}, {"smoke-write", "-out", dir}, {"smoke-write", "-date", "2026-11-16"},
-		{"smoke-plan", "x"}} {
+		{"smoke-plan", "x"}, {"weekly-plan", "x"}} {
 		if got := call(t, 2, args...); !strings.Contains(got, "usage: perfhistory") {
 			t.Errorf("%v: %s", args, got)
 		}
@@ -254,6 +264,7 @@ func TestWriteCommandsUsageAndErrors(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"smoke-plan", "-shapes", filepath.Join(dir, "none")},
+		{"weekly-plan", "-shapes", filepath.Join(dir, "none")},
 		{"smoke-judge", "-out", filepath.Join(dir, "v.json"), "-shapes", spec, bad},
 		{"smoke-judge", "-out", filepath.Join(dir, "v.json"), "-shapes", filepath.Join(dir, "none")},
 		{"smoke-write", "-out", dir, "-date", "2026-11-16", "-shapes", spec, filepath.Join(dir, "gone.json")},

@@ -38,8 +38,8 @@ func summary(date, shape string, p50, cold float64) string {
 
 const writeHistory = `
 import json, sys
-import daily, history
-history.HISTORY, out = sys.argv[1], sys.argv[2]
+import daily
+daily.HISTORY, out = sys.argv[1], sys.argv[2]
 print(json.dumps([daily.write_history(run["summaries"], out, run["commit"]) for run in json.load(sys.stdin)]))
 `
 

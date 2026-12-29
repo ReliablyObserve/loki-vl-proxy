@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/history"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/perf/judge"
@@ -26,6 +27,12 @@ var writeCommands = map[string]writeCommand{
 			return errUsage
 		}
 		return weeklyWrite(weekly{dir: *dir, out: *out, commit: *commit, shapes: *shapes, registry: *registry}, fs.Args(), stdout, stderr)
+	},
+	"weekly-plan": func(fs *flag.FlagSet, _, shapes, _ *string, args []string, stdout, _ io.Writer) error {
+		if fs.Parse(args) != nil || fs.NArg() > 0 {
+			return errUsage
+		}
+		return weeklyPlan(*shapes, stdout)
 	},
 	"smoke-plan": func(fs *flag.FlagSet, _, shapes, _ *string, args []string, stdout, _ io.Writer) error {
 		if fs.Parse(args) != nil || fs.NArg() > 0 {
@@ -179,6 +186,25 @@ func alerts(w weekly, spec *judge.Spec, sets []string, stderr io.Writer) error {
 		len(found.LokiFailed), len(found.Ratchet), len(found.RatchetAdded), found.Unmeasured, len(found.Over2x), len(found.Over2xAdded),
 		len(found.Over2xRemoved), len(found.Over2xNew))
 	return nil
+}
+
+// weeklyPlan prints what one full weekly measurement is: its runs, its longest range and the sets it measures (those with
+// a range that short), sorted. bench/ab/daily.py takes its defaults from it and calls a run complete when it matches.
+func weeklyPlan(shapes string, stdout io.Writer) error {
+	spec, err := judge.ReadSpec(shapes)
+	if err != nil {
+		return err
+	}
+	sets := []string{}
+	for name := range spec.Sets {
+		if len(history.FullRanges(spec, name)) > 0 {
+			sets = append(sets, name)
+		}
+	}
+	slices.Sort(sets)
+	enc := json.NewEncoder(stdout)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(map[string]any{"max_range": history.FullMaxRange, "runs": history.FullRuns, "sets": sets})
 }
 
 // smokePlan prints the smoke's plan: what bench/ab/daily.py --smoke measures.

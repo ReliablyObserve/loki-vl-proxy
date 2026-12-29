@@ -23,7 +23,8 @@ implementation:
   - bench/ab/stack.py
   - bench/ab/pr_smoke.py
   - bench/ab/daily.py
-  - bench/ab/history.py
+  - test/perf/history/append.go
+  - test/perf/history/alerts.go
 
 decisions:
   - id: ab-loki-without-write-ahead-log

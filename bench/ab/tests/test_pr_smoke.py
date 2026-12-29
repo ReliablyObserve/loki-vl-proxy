@@ -1615,22 +1615,16 @@ class DailyProfilesTest(unittest.TestCase):
 
     def run_written(self, full):
         """(code, files results/ got, the write_history call) of a weekly run of the two test sets; full: that is the whole
-        weekly run (the history's definition of one is patched down to these sets, 1h and 3 runs)."""
+        weekly run (the weekly plan, perfhistory weekly-plan, is patched down to these sets, 1h and 3 runs)."""
         import daily
-        patches = [mock.patch.object(daily.history, "FULL_RUNS", 3), mock.patch.object(daily.history, "FULL_MAX_RANGE", "1h"),
-                   mock.patch.object(daily.history, "full_ranges",
-                                     lambda spec, n: {"1h"} if n in ("control", "pattern-line-filter") else None)] if full else []
+        plan = ({"runs": 3, "max_range": "1h", "sets": ["control", "pattern-line-filter"]} if full else
+                {"runs": 7, "max_range": "24h", "sets": ["control", "pattern-line-filter"]})
         with tempfile.TemporaryDirectory() as results, tempfile.TemporaryDirectory() as hist:
-            with mock.patch.object(daily, "RESULTS", results), mock.patch.object(daily.history, "HISTORY", hist), \
+            with mock.patch.object(daily, "RESULTS", results), mock.patch.object(daily, "HISTORY", hist), \
+                    mock.patch.object(daily, "weekly_plan", return_value=plan), \
                     mock.patch.object(daily, "write_history", return_value=[]) as write_history, \
                     mock.patch.object(daily.subprocess, "run"):
-                for p in patches:
-                    p.start()
-                try:
-                    code, _, _ = self.run_daily({"release": False, "main": True})
-                finally:
-                    for p in patches:
-                        p.stop()
+                code, _, _ = self.run_daily({"release": False, "main": True})
             return code, sorted(os.listdir(results)), write_history.call_args.args[0]
 
     def test_a_run_that_is_not_the_full_daily_run_leaves_the_results_alone_but_enters_the_history(self):

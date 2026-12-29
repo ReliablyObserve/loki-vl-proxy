@@ -98,7 +98,7 @@ class ExampleChanges(unittest.TestCase):
         self.assertIsNone(select_jobs(["bench/visual/plan.py", "bench/visual/spec.json"]))
 
     def test_ab_harness_runs_perf_ab_in_full_only(self):
-        for path in ("bench/ab/pr_smoke.py", "bench/ab/comment.py", "bench/ab/daily.py", "bench/ab/history.py",
+        for path in ("bench/ab/pr_smoke.py", "bench/ab/comment.py", "bench/ab/daily.py", "bench/ab/over2x.py",
                      "bench/ab/tests/test_comment.py", ".github/workflows/perf-ab.yaml"):
             with self.subTest(path):
                 self.assertEqual(select_jobs([path]), PERF_AB_JOBS)

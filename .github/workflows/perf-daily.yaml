@@ -52,7 +52,6 @@ on:
     paths:
       - ".github/workflows/perf-daily.yaml"
       - "bench/ab/daily.py"
-      - "bench/ab/history.py"
       - "bench/ab/over2x.py"
       - "bench/ab/pr_smoke.py"
       - "bench/ab/stack.py"
@@ -61,6 +60,11 @@ on:
       - "bench/ab/docker-compose.ab.yml"
       - "bench/ab/docker-compose.ab-loki-defaults.yml"
       - "test/e2e-compat/log-generator.py"
+      - "test/perf/history/**"
+      - "test/perf/judge/**"
+      - "test/perf/report/**"
+      - "test/perf/cmd/perfhistory/**"
+      - "test/perf/cmd/perfreport/**"
 
 permissions:
   contents: read
@@ -150,6 +154,14 @@ jobs:
             git checkout FETCH_HEAD -- ':(glob)bench/ab/history/*.jsonl' || true
           fi
 
+      # Before the skip: it reads the last measured commit with test/perf/cmd/perfhistory.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: "1.27.5"
+          # No restored cache in the job that holds the bot token: nothing a pull
+          # request or branch run saved can run inside it.
+          cache: false
+
       - name: Skip when nothing measured changed
         id: measured
         if: github.event_name == 'schedule'
@@ -162,7 +174,7 @@ jobs:
                     ':(exclude)bench/ab/tests' ':(exclude)bench/ab/README.md'
                     test/e2e-compat/docker-compose.yml test/e2e-compat/loki-local-config.yaml
                     test/e2e-compat/log-generator.py .github/workflows/perf-daily.yaml)
-          LAST="$(python3 bench/ab/history.py last-commit || true)"
+          LAST="$(go run ./test/perf/cmd/perfhistory last-commit || true)"
           if [ -n "$LAST" ] && git cat-file -e "${LAST}^{commit}" 2>/dev/null \
              && git diff --quiet "$LAST" HEAD -- "${MEASURED[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -170,14 +182,6 @@ jobs:
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
-        if: steps.measured.outputs.run != 'false'
-        with:
-          go-version: "1.27.5"
-          # No restored cache in the job that holds the bot token: nothing a pull
-          # request or branch run saved can run inside it.
-          cache: false
 
       - name: Run the weekly A/B
         if: steps.measured.outputs.run != 'false'

@@ -7,9 +7,12 @@
 //	perfhistory acceptance [-dir DIR]
 //	perfhistory reuse [-dir DIR] SUMMARY.json...
 //	perfhistory weekly-write -out DIR [-commit SHA] [-dir DIR] SUMMARIES.json...
+//	perfhistory weekly-plan [-shapes FILE]
 //	perfhistory smoke-plan [-shapes FILE]
 //	perfhistory smoke-judge -out FILE [-ratchet-dir DIR] SUMMARIES.json...
 //	perfhistory smoke-write -out DIR -date YYYY-MM-DD [-commit SHA] [-dir DIR] [-ratchet-dir DIR] SUMMARIES.json...
+//
+// weekly-plan prints what one full weekly measurement is, as JSON: its runs, its longest range and the sets it measures.
 //
 // It runs from the root of the repository. alerts looks at all sets, or at those of -sets; an empty -sets is none (a run that
 // recorded no line of its own has nothing to report). alerts updates ratchet.json and over-2x-loki.json in DIR; without -markdown
@@ -52,7 +55,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	err := command(args, stdout, stderr)
 	switch {
 	case errors.Is(err, errUsage):
-		fmt.Fprintln(stderr, "usage: perfhistory append | trend | last-commit | alerts | acceptance | reuse | weekly-write | smoke-plan | "+
+		fmt.Fprintln(stderr, "usage: perfhistory append | trend | last-commit | alerts | acceptance | reuse | weekly-write | weekly-plan | smoke-plan | "+
 			"smoke-judge | smoke-write [flags]")
 		return 2
 	case err != nil:
