@@ -119,7 +119,7 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 
 	var compact string
 	if p.queryRangeWindowing && p.queryRangeAlignWindows {
-		compact = compactLogProbe(logsqlQuery, direction, limitValue, probe)
+		compact = p.compactLogProbe(logsqlQuery, direction, limitValue, probe)
 	}
 	if compact != "" {
 		params.Set("query", compact)

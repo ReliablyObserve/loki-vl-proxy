@@ -24,6 +24,9 @@ why: |
   VictoriaLogs at adjacent nanoseconds, including an incomplete group.
   The first position of a timestamp determines whether its rows cross the
   limit. A full probe still requires the separate timestamp check.
+  TestCompactLogProbeLearnedLimit checks the same release-scoped query
+  length used by parsed value restrictions. A probe that exceeds it by
+  one byte stays on the original read path without an added backend call.
   TestLogCutoffPipelineHTTP replays VictoriaLogs 1.56 replies for four
   simultaneous streams against ordered results from two Loki 3.7.10 servers.
   Both lowering modes repeat limits 1, 2, 3 and 10 in either direction.

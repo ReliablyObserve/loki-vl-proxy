@@ -557,11 +557,12 @@ func TestLogCutoffRestoredKeys(t *testing.T) {
 
 // conformance: semantics/log-cutoff-stream-order
 func TestCompactLogProbe(t *testing.T) {
+	p := &Proxy{}
 	for _, tc := range []struct{ limit, ceiling, want int }{
 		{0, 10, 0}, {1, 1, 0}, {1, 2, 2}, {2, 5000, 10}, {8, 5000, 16}, {9, 5000, 0},
 	} {
 		probe := logReadLimit(tc.limit, tc.ceiling)
-		q := compactLogProbe("*", "forward", tc.limit, probe)
+		q := p.compactLogProbe("*", "forward", tc.limit, probe)
 		if tc.want == 0 {
 			if q != "" {
 				t.Errorf("%+v unexpected compact probe %q", tc, q)
@@ -573,13 +574,30 @@ func TestCompactLogProbe(t *testing.T) {
 			t.Errorf("%+v unexpected cutoff %q", tc, q)
 		}
 	}
-	q := compactLogProbe("*", "backward", 1, 9)
+	q := p.compactLogProbe("*", "backward", 1, 9)
 	if !strings.Contains(q, "sort by (_time desc) limit 9 rank") {
 		t.Fatalf("missing descending sort %q", q)
 	}
 	fits := strings.Repeat("x", vlDefaultMaxQueryLen-len(q)+1)
-	if len(compactLogProbe(fits, "backward", 1, 9)) != vlDefaultMaxQueryLen || compactLogProbe(fits+"x", "backward", 1, 9) != "" {
+	if len(p.compactLogProbe(fits, "backward", 1, 9)) != vlDefaultMaxQueryLen || p.compactLogProbe(fits+"x", "backward", 1, 9) != "" {
 		t.Error("compact probe must fit the backend query budget")
+	}
+}
+
+// conformance: semantics/log-cutoff-stream-order, vl-query-too-long
+func TestCompactLogProbeLearnedLimit(t *testing.T) {
+	stub := newFlightStub(t, answerLogs)
+	p, _ := refusalProxy(t, stub.srv.URL, "v1.53.0", nil)
+	q := p.compactLogProbe("*", "forward", 1, 9)
+	if q == "" {
+		t.Fatal("expected a compact probe before the backend reported a smaller limit")
+	}
+	p.noteVLRefusalMessage(fmt.Sprintf("query length cannot exceed -search.maxQueryLen=%d bytes", len(q)))
+	if p.compactLogProbe("*", "forward", 1, 9) != q || p.compactLogProbe("**", "forward", 1, 9) != "" {
+		t.Fatal("expected the learned limit to accept exactly the boundary and decline one extra byte")
+	}
+	if stub.calls.Load() != 0 {
+		t.Fatal("checking the learned limit contacted VictoriaLogs")
 	}
 }
 
@@ -591,6 +609,7 @@ func TestCompactLogProbe(t *testing.T) {
 //
 // conformance: semantics/log-cutoff-stream-order
 func TestLogCutoffProbeOnVictoriaLogs(t *testing.T) {
+	p := &Proxy{}
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs against VictoriaLogs with LVP_RUN_ORACLES=1")
 	}
@@ -620,7 +639,7 @@ func TestLogCutoffProbeOnVictoriaLogs(t *testing.T) {
 					{"*", 1, 9, 3}, {"*", 3, 11, 3}, {"*", 4, 12, 6}, {"*", 4, 5, 5},
 					{"*", 8, 16, 10}, {"* | delete _msg", 8, 16, 10},
 				} {
-					q := compactLogProbe(tc.query, dir, tc.limit, tc.probe)
+					q := p.compactLogProbe(tc.query, dir, tc.limit, tc.probe)
 					params := url.Values{"query": {q}, "limit": {strconv.Itoa(tc.probe)}, "start": {strconv.FormatInt(base.UnixNano(), 10)}, "end": {strconv.FormatInt(base.UnixNano()+6, 10)}}
 					resp, err := http.PostForm(backend.URL+"/select/logsql/query", params)
 					if err != nil {

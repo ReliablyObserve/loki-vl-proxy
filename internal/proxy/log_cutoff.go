@@ -80,7 +80,7 @@ func logReadLimit(limit, ceiling int) int {
 // The buffered reader uses _stream and ignores _stream_id. Save the message
 // there so the position cannot overwrite a user field. Restore it even for
 // pipelines with no message, where the reader reconstructs the line.
-func compactLogProbe(query, direction string, limit, probe int) string {
+func (p *Proxy) compactLogProbe(query, direction string, limit, probe int) string {
 	if limit <= 0 || limit > logCutoffLookahead || probe <= limit || probe > limit+logCutoffLookahead {
 		return ""
 	}
@@ -88,7 +88,9 @@ func compactLogProbe(query, direction string, limit, probe int) string {
 	q := sorted + " limit " + strconv.Itoa(probe) + " rank as _msg" +
 		" | total_stats by (_time) min(_msg) as _msg | filter _msg:<=" + strconv.Itoa(limit) +
 		" | sort by (_msg) | delete _msg | rename _stream_id as _msg"
-	if len(q) > vlDefaultMaxQueryLen {
+	// Do not turn a valid short request into a predictable VL refusal.
+	// Consult the same release-scoped limit as parsed-value restrictions.
+	if len(q) > p.vlQueryLenLimit() {
 		return ""
 	}
 	return q
