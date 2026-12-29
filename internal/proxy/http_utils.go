@@ -2128,7 +2128,7 @@ const lokiJSONUTF8 = "application/json; charset=UTF-8"
 // Cached responses retain the media type of the corresponding live handler.
 func cachedJSONContentType(endpoint string) string {
 	switch endpoint {
-	case "patterns", "labels", "label_values":
+	case "patterns", "labels", "label_values", "query", "query_range", "volume", "volume_range":
 		return lokiJSONUTF8
 	default:
 		return "application/json"

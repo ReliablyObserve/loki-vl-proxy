@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Successful JSON responses from `query`, `query_range`, `volume` and `volume_range` now include Loki’s UTF-8 charset on fresh and cached reads.
 - Return the series and labels for aggregations and `label_replace` around `vector(n)`. Report Loki’s matcher error for `sum(1)`, `avg(1)` and `count(1)`.
 - A standalone `vector(n)` range query now returns a constant series at each step without reading VictoriaLogs.
 - After an upgrade, log range queries now ignore earlier cached answers and windows that could

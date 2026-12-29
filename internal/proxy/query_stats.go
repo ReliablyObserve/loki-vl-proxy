@@ -253,14 +253,10 @@ func (w *queryStatsWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// setStatsHeaders retains the handler's JSON media type across live and cached answers.
+// setStatsHeaders matches the Loki frontend on successful JSON responses.
 func (w *queryStatsWriter) setStatsHeaders() {
 	h := w.Header()
-	if h.Get("Content-Type") == lokiJSONUTF8 {
-		h.Set("Content-Type", lokiJSONUTF8)
-	} else {
-		h.Set("Content-Type", "application/json")
-	}
+	h.Set("Content-Type", lokiJSONUTF8)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Del("Content-Length")
 }

@@ -1076,11 +1076,7 @@ func (p *Proxy) serveCompatHit(endpoint, route string, w http.ResponseWriter, r 
 // writeCompatValue writes a value the response cache holds for cacheKey as the answer to r: a query answer with this
 // request's stats (query_stats_cache.go), anything else as stored, in the client's encoding when one is negotiated.
 func (p *Proxy) writeCompatValue(endpoint string, w http.ResponseWriter, r *http.Request, cacheKey string, value []byte, remainingTTL time.Duration) {
-	contentType := cachedJSONContentType(endpoint)
-	if (endpoint == "query_range" || endpoint == "query") && cachedConstantKind(r.FormValue("query")) != noDataFreeAnswer {
-		contentType = lokiJSONUTF8
-	}
-	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	if p.serveCompatHitWithStats(w, r, cacheKey, value, remainingTTL) {
 		return
 	}
