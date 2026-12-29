@@ -48,3 +48,14 @@ func windowBoundsSiteFence(r *http.Request, query string, site responseKeySite) 
 	}
 	return windowBoundsResponseKeyVersion(r, query)
 }
+
+// Keep the two adjacent log fences in one constant. A plain range read
+// can return it directly, without allocating a builder for two versions.
+func logRangeAnswerFence(r *http.Request, query string, site responseKeySite) string {
+	cutoff := logCutoffFence(query, site)
+	bounds := windowBoundsSiteFence(r, query, site)
+	if cutoff != "" && bounds != "" {
+		return logCutoffVersion + windowBoundsResponseVersion
+	}
+	return cutoff + bounds
+}

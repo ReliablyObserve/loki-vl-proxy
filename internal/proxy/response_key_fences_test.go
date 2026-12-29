@@ -281,8 +281,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// The parsed empty label fence (semantics/regexp-empty-group-label) ends every chain.
 			added += parsedEmptyLabelResponseKeyVersion(query)
 			oldCompatQuery += added
-			oldCompatRange += added
-			oldInner += added
+			oldCompatRange += added + logCutoffFence(query, responseKeyCompatQueryRange)
+			oldInner += added + logCutoffFence(query, responseKeyInnerQueryRange)
 			// The window bounds fence (semantics/query-range-window-last-nanosecond) ends the range chains.
 			oldCompatRange += windowBoundsResponseKeyVersion(r, query)
 			oldInner += windowBoundsResponseKeyVersion(r, query)
@@ -295,7 +295,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			if got := responseKeyFences(r, query, responseKeyInnerQueryRange); got != oldInner {
 				t.Errorf("inner query_range fences differ for %q (%s): got %q want %q", query, shape.name, got, oldInner)
 			}
-			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query)+levelAfterStageResponseKeyVersion(query)+jsonLines+regexpExactResponseKeyVersion(query)+parsedEmptyLabelResponseKeyVersion(query); got != want {
+			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query)+levelAfterStageResponseKeyVersion(query)+jsonLines+regexpExactResponseKeyVersion(query)+parsedEmptyLabelResponseKeyVersion(query)+logCutoffFence(query, responseKeyLogWindowShape); got != want {
 				t.Errorf("window shape fences differ for %q: got %q want %q", query, got, want)
 			}
 			for _, f := range []string{

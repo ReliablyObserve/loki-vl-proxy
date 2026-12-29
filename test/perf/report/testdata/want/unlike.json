@@ -1,0 +1,79 @@
+{
+ "label": "unlike",
+ "date": "2026-12-29",
+ "set": "from-row",
+ "description": "",
+ "baseline": "base",
+ "candidate": "pr",
+ "reference": "loki",
+ "profile": null,
+ "not_like_for_like": [
+  "base",
+  "pr"
+ ],
+ "runs": 2,
+ "valid": 0,
+ "restart_before": null,
+ "restart_after": null,
+ "noise": 0.25,
+ "refresh_s": 30,
+ "refresh_runs": 2,
+ "timing": "warm",
+ "verdicts": {
+  "n/a": 1
+ },
+ "result_differs_from_reference": 0,
+ "result_differs_preexisting": 0,
+ "stale_answers": {
+  "base": 1,
+  "pr": 1,
+  "loki": 1
+ },
+ "rows": [
+  {
+   "shape": "U1 unlike",
+   "range": "1h",
+   "p50": {
+    "base": 0.2,
+    "pr": 0.2,
+    "loki": 0.2
+   },
+   "p95": {
+    "base": 0.2,
+    "pr": 0.2,
+    "loki": 0.2
+   },
+   "cold": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base",
+    "pr",
+    "loki"
+   ],
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "same",
+   "note": "not like-for-like with the Loki profile: base, pr",
+   "verdict": "n/a",
+   "speedup": 1.0
+  }
+ ]
+}

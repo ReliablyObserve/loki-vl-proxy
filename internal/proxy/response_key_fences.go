@@ -71,6 +71,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 		b.add(storedSpellingResponseKeyVersion(query))
 		b.add(regexpExactResponseKeyVersion(query))
 		b.add(parsedEmptyLabelResponseKeyVersion(query))
+		b.add(logCutoffFence(query, site))
 		return b.String()
 	}
 	other := spelledOtherwise(query)
@@ -161,8 +162,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
 	// The parsed empty label fence (semantics/regexp-empty-group-label) ends every chain.
 	b.add(parsedEmptyLabelResponseKeyVersion(query))
-	// A log query's range answer read in windows (semantics/query-range-window-last-nanosecond): the range sites.
-	b.add(windowBoundsSiteFence(r, query, site))
+	b.add(logRangeAnswerFence(r, query, site))
 	return b.String()
 }
 
