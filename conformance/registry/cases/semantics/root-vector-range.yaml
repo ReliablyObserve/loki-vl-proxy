@@ -1,5 +1,6 @@
 id: semantics/root-vector-range
 title: A standalone vector literal on query_range returns an unlabelled constant matrix
+pending: true
 proves:
   - loki_api_v1_query_range
 consumer: explore
@@ -27,7 +28,7 @@ compare:
 gap:
   status: fixed
   fixed_by: 'this branch (fix/root-vector-range)'
-  impact: grafana-datasource
+  impact: explore-visible
   effort: S
   area: 'internal/proxy/query_tree_validation.go, binary_scalar.go, response_key_fences.go, middleware.go'
   loki: 'matrix with an empty label set, constant value and inclusive grid'
@@ -35,8 +36,7 @@ gap:
   planned_test: 'TestRootVectorRange, TestRootVectorRangeCacheKeys and TestRootVectorRangeLimit (internal/proxy), TestQuerySemanticsMatrixRootVector (test/e2e-compat)'
   note: 'The direct route uses the typed vector root before backend translation. Instant evaluation and binary expressions retain their own routes.'
   clusters: []
-  visual: none
-  visual_reason: 'The exact series, timestamps and values for a constant reference line are checked by the HTTP differential.'
+  visual: explore-root-vector-range
 perf:
   max_ratio: 2.0
   target_ratio: 1.0

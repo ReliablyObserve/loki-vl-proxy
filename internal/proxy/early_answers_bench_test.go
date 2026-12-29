@@ -56,3 +56,38 @@ func BenchmarkAbsentZeroRangeEarlyAnswer(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkRootVectorRange measures the whole route, including serialization
+// and per-request stats. The empty log backend lets the same harness run on
+// older builds that misread the literal as a log filter.
+func BenchmarkRootVectorRange(b *testing.B) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/stream+json")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+	for _, cached := range []bool{false, true} {
+		name := "uncached"
+		if cached {
+			name = "repeat"
+		}
+		b.Run(name, func(b *testing.B) {
+			p := newAlignTestProxy(b, backend.URL, true, cached, nil)
+			mux := alignRouteMux(p)
+			target := "/loki/api/v1/query_range?query=vector%282.5%29&start=1700000000&end=1700003600&step=5"
+			serve := func() {
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+				if rec.Code != http.StatusOK {
+					b.Fatalf("%d: %s", rec.Code, rec.Body)
+				}
+			}
+			serve()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				serve()
+			}
+		})
+	}
+}

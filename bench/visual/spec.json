@@ -1711,6 +1711,21 @@
    ]
   },
   {
+   "id": "explore-root-vector-range",
+   "kind": "explore",
+   "query": "vector(2.5)",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/root-vector-range",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/root-vector-range"
+   ]
+  },
+  {
    "id": "explore-unwrap-rate-sum",
    "kind": "explore",
    "query": "sum(rate({service_name=\"payment-service\"} | logfmt | unwrap amount [5m]))",
