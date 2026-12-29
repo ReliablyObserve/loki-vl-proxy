@@ -139,10 +139,15 @@ const (
 	emptyResult
 	// absentAtEveryStep: one series valued 1 at every step (absentEveryStep).
 	absentAtEveryStep
+	// rootVector: a single unlabelled series with a constant value.
+	rootVector
 )
 
 // dataFreeAnswerOf is the data-free answer of a metric expression.
 func dataFreeAnswerOf(expr logqlpkg.Expr) dataFreeAnswer {
+	if o, ok := expr.(*logqlpkg.OpaqueMetricExpr); ok && o.Typed && o.Func == "vector" {
+		return rootVector
+	}
 	switch {
 	case emptyWhateverTheData(expr):
 		return emptyResult
@@ -152,17 +157,59 @@ func dataFreeAnswerOf(expr logqlpkg.Expr) dataFreeAnswer {
 	return noDataFreeAnswer
 }
 
-// answerEmptyResult answers a query cachedQueryValidation found empty whatever the data with Loki's empty result
-// (a matrix on query_range, a vector on query), and an absent_over_time over a zero range with Loki's 1 at every
-// step (answerAbsentEveryStep), before any other work; it reports whether it answered.
+// answerEmptyResult handles queries whose answers are independent of stored data.
+// The instant evaluator already handles vector literals.
 func (p *Proxy) answerEmptyResult(w http.ResponseWriter, r *http.Request, endpoint, query string, start time.Time) bool {
 	switch cachedQueryValidation(query).answer {
 	case noDataFreeAnswer:
 		return false
+	case rootVector:
+		return endpoint == "query_range" && p.answerRootVectorRange(w, r, query, start)
 	case absentAtEveryStep:
 		return p.answerAbsentEveryStep(w, r, endpoint, query, start)
 	}
 	p.writeJSON(w, emptyLimitedResponse(endpoint, query))
 	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(start))
+	return true
+}
+
+// answerRootVectorRange uses the constant operand evaluator so its point,
+// output and response size limits apply to a standalone vector too.
+func (p *Proxy) answerRootVectorRange(w http.ResponseWriter, r *http.Request, query string, start time.Time) bool {
+	plan := resolvedPlan(query)
+	if plan == nil {
+		return false
+	}
+	vec, ok := plan.Root.(*queryplan.VectorLit)
+	if !ok {
+		return false
+	}
+	lo, hi, valid := lokiRangeBounds(r, start)
+	if !valid || hi.Before(lo) {
+		return false
+	}
+	r = withLokiRangeBounds(r, start)
+	if r.FormValue("step") == "" {
+		seconds := max(1, hi.Sub(lo)/time.Second/250)
+		r = withLokiStep(r, int64(seconds)*1000)
+		// The middleware had no explicit step to align.
+		if p.alignQueriesWithStep {
+			if aligned, ok := alignQueryRangeToStep(r, start); ok {
+				r = aligned
+			}
+		}
+	} else if _, ok := parsePositiveStepDuration(r.FormValue("step")); !ok {
+		return false
+	}
+	body, err := binaryConstantVectorResponse(r, vec.V, "matrix")
+	status := http.StatusOK
+	if err != nil {
+		status = p.writeErr(w, r.Context(), err)
+	} else {
+		w.Header().Set("Content-Type", lokiJSONUTF8)
+		_, _ = w.Write(body)
+		p.queryTracker.Record("query_range", query, time.Since(start), false)
+	}
+	p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 	return true
 }

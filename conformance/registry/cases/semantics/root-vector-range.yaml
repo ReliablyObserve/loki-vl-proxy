@@ -1,0 +1,46 @@
+id: semantics/root-vector-range
+title: A standalone vector literal on query_range returns an unlabelled constant matrix
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A constant can supply a reference line to a Grafana panel. Treating the
+  literal as a log filter used to return streams or a backend error. Resolve
+  the validated root in the query plan and use the same bounded evaluator as
+  a binary vector operand. Only the range response cache at the edge can be
+  consulted before this answer. Isolate that entry across upgrades.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'vector(2.5)'
+    start: '1700000000'
+    end: '1700000003'
+    step: '1'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [data.resultType, data.result]
+  expect: |
+    One matrix series with empty labels and four samples of 2.5, one per second including the end.
+gap:
+  status: fixed
+  fixed_by: 'this branch (fix/root-vector-range)'
+  impact: grafana-datasource
+  effort: S
+  area: 'internal/proxy/query_tree_validation.go, binary_scalar.go, response_key_fences.go, middleware.go'
+  loki: 'matrix with an empty label set, constant value and inclusive grid'
+  proxy: 'the same, without reading VictoriaLogs'
+  planned_test: 'TestRootVectorRange, TestRootVectorRangeCacheKeys and TestRootVectorRangeLimit (internal/proxy), TestQuerySemanticsMatrixRootVector (test/e2e-compat)'
+  note: 'The direct route uses the typed vector root before backend translation. Instant evaluation and binary expressions retain their own routes.'
+  clusters: []
+  visual: none
+  visual_reason: 'The exact series, timestamps and values for a constant reference line are checked by the HTTP differential.'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

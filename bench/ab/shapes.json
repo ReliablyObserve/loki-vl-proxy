@@ -50,6 +50,23 @@
   ]
  },
  "sets": {
+  "root-vector-range": {
+   "description": "Constant reference lines on metric range panels. Cover a non-integral value at three grid sizes.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "RV1 range vector literal",
+     "query": "vector(2.5)",
+     "covers": [
+      "semantics/root-vector-range"
+     ]
+    }
+   ]
+  },
   "unwrap-root-sum-series": {
    "description": "Bare sum_over_time parsed-series identity (#2085): RS1 keeps the exact reported full-parser query, whose Loki answer is hundreds of thousands of series on the generated high-cardinality windows. This set holds its 1h cell; the 6h and 12h cells run in unwrap-root-sum-series-wide, because a first-pass finding on the 1h cell re-measures every range of the shape in the same set, and the 12h re-measure (about 12 minutes a profile) took the one shard past its 90 minute limit. The 18h cell was dropped earlier for the same reason; at 24h both Loki and the proxy refuse the query with the series limit and at 48h Loki times out, which tells nothing and costs about ten minutes a range. Dedicated full-parser small-fixture matrix and fleet cases hold the strict bucket-merge coverage. Run with control.",
    "ranges": [

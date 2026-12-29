@@ -159614,6 +159614,7 @@
       "warm_p50": 0.005
     }
   ],
+  "semantics/root-vector-range": [],
   "semantics/series-level-aggregation-bounded-memory": [
     {
       "baseline": "release",

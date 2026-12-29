@@ -126,6 +126,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(countVarianceResponseKeyVersion(query))
 	if site == responseKeyCompatQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
+		b.add(rootVectorRangeFence(query))
 	}
 	if site == responseKeyCompatQueryRange || site == responseKeyInnerQueryRange {
 		// Only the range handler's answers of a ranking over a binary operation changed.
@@ -790,4 +791,13 @@ func sentParserFlagsFence(r *http.Request, logfmtWord bool) string {
 		return ""
 	}
 	return ":lfpf" + strconv.Itoa(len(sent)) + ":" + sent
+}
+
+// Earlier replicas could cache streams for a root vector literal.
+// This answer is now served before the inner range cache.
+func rootVectorRangeFence(query string) string {
+	if isRootVectorQuery(query) {
+		return "rootVectorMatrix1"
+	}
+	return ""
 }

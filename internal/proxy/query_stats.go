@@ -248,35 +248,37 @@ func (w *queryStatsWriter) WriteHeader(code int) {
 		return
 	}
 	if w.decide(code) {
-		h := w.Header()
-		h.Set("Content-Type", "application/json")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Del("Content-Length")
+		w.setStatsHeaders()
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// decide fixes, before the headers go out, whether the answer is filled: a
-// JSON success answer (application/json, the type every query answer is
-// written with) the handler did not encode. Its callers set the type again
-// as the constant it is, with nosniff, so a filled answer is never read as
-// anything but JSON (set where the body is written, which is where code
-// scanning looks for it).
+// setStatsHeaders retains the handler's JSON media type across live and cached answers.
+func (w *queryStatsWriter) setStatsHeaders() {
+	h := w.Header()
+	if h.Get("Content-Type") == lokiJSONUTF8 {
+		h.Set("Content-Type", lokiJSONUTF8)
+	} else {
+		h.Set("Content-Type", "application/json")
+	}
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Del("Content-Length")
+}
+
+// decide accepts only the two JSON media types written by query handlers.
 func (w *queryStatsWriter) decide(code int) bool {
 	w.wroteHeader = true
 	h := w.Header()
+	ct := h.Get("Content-Type")
 	w.patch = code == http.StatusOK && h.Get("Content-Encoding") == "" &&
-		h.Get("Content-Type") == "application/json"
+		(ct == "application/json" || ct == lokiJSONUTF8)
 	return w.patch
 }
 
 func (w *queryStatsWriter) Write(b []byte) (int, error) {
 	// The implicit 200 stays implicit below.
 	if !w.wroteHeader && w.decide(http.StatusOK) {
-		h := w.Header()
-		h.Set("Content-Type", "application/json")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Del("Content-Length")
+		w.setStatsHeaders()
 	}
 	if !w.patch {
 		return w.ResponseWriter.Write(b)

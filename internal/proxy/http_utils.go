@@ -356,7 +356,7 @@ type queryValidation struct {
 	buildLogQuery bool
 	sample        bool
 	// answer says whether Loki answers the metric query without reading data: with no series whatever the data
-	// (emptyWhateverTheData), or with 1 at every step (an absent_over_time over a zero range, absentEveryStep).
+	// (emptyWhateverTheData), or a constant series (absent over a zero range or a vector literal).
 	answer dataFreeAnswer
 	// logQuery is set for a valid log query, selector is set when it has no pipeline stage.
 	logQuery, selector bool

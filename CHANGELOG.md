@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A standalone `vector(n)` range query now returns a constant series at each step without reading VictoriaLogs.
 - Buffered, unsplit log queries in the Loki-compatible profile check tied streams at the result limit.
   This can require another VictoriaLogs read for the cutoff timestamp. A final label rename removes
   its source, and streams merged by a drop retain their order at equal timestamps.
