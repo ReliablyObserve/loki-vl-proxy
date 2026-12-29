@@ -1,5 +1,38 @@
 [
   {
+    "mechanism": "log-cutoff-probe",
+    "package": "internal/proxy",
+    "helper": "compactLogProbe",
+    "uses": [
+      {
+        "family": "Small buffered log pages with aligned windows, including a joined pair of partial windows. Limit the sorted read before grouping and retain every timestamp whose first position fits the request.",
+        "callers": ["stream_processing.go#proxyLogQuery"],
+        "case": "semantics/log-cutoff-stream-order",
+        "test": "TestCompactLogProbe"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "Buffered log pages with alignment off",
+        "status": "candidate",
+        "reason": "Measure the cost of the additional grouping against the existing unsplit read before extending the optimization.",
+        "case": "semantics/log-cutoff-stream-order"
+      },
+      {
+        "family": "Streaming and refill reads",
+        "status": "excluded",
+        "reason": "A stream cannot revise emitted lines. Refill pages apply additional row filters before the result limit.",
+        "case": "semantics/log-cutoff-stream-order"
+      },
+      {
+        "family": "Larger pages and complete timestamp reads",
+        "status": "excluded",
+        "reason": "The savings are bounded by eight speculative rows while the grouping cost grows with the page. A second read must keep all candidate rows up to the tenant ceiling.",
+        "case": "semantics/log-cutoff-stream-order"
+      }
+    ]
+  },
+  {
     "mechanism": "settled-results",
     "package": "internal/proxy",
     "helper": "serveQueryRangeSteps",

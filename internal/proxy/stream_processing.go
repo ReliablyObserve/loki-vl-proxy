@@ -82,14 +82,7 @@ func dropKeepFromPipeline(pipeline []logqlpkg.Stage) (
 func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuery string) {
 	// Loki direction param: "forward" = oldest first, "backward" (default) = newest first
 	direction := r.FormValue("direction")
-	if direction == "forward" {
-		logsqlQuery += " | sort by (_time)"
-	} else {
-		logsqlQuery += " | sort by (_time desc)"
-	}
-
 	params := url.Values{}
-	params.Set("query", logsqlQuery)
 	if s := r.FormValue("start"); s != "" {
 		params.Set("start", formatVLTimestamp(s))
 	}
@@ -124,12 +117,26 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 		params.Set("limit", strconv.Itoa(p.refillFirstPageLimit(limitValue)))
 	}
 
+	var compact string
+	if p.queryRangeWindowing && p.queryRangeAlignWindows {
+		compact = compactLogProbe(logsqlQuery, direction, limitValue, probe)
+	}
+	if compact != "" {
+		params.Set("query", compact)
+	} else {
+		params.Set("query", withQueryDirectionSort(logsqlQuery, direction))
+	}
 	resp, err := p.vlPost(r.Context(), "/select/logsql/query", params)
 	if err != nil {
 		p.writeErr(w, r.Context(), err)
 		return
 	}
 	if probe > limitValue && resp.StatusCode == http.StatusOK {
+		if compact != "" {
+			// The second read needs the same fields for the byte-for-byte
+			// candidate check and its own limit, without the probe's filter.
+			params.Set("query", withQueryDirectionSort(logsqlQuery+" | delete _stream_id", direction))
+		}
 		resp, err = p.readLogCutoff(r.Context(), resp, params, limitValue, probe, ceiling)
 		if err != nil {
 			p.writeErr(w, r.Context(), err)

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Short log queries crossing a split boundary could omit a stream when several
   streams shared the timestamp at the result limit. Buffered reads in the
   Loki-compatible profile now check the tie in a single range.
+  For limits up to eight with aligned windows, VictoriaLogs returns only
+  the requested entries and their timestamp ties from the bounded probe.
 
 ## [2.502.0] - 2026-12-29
 

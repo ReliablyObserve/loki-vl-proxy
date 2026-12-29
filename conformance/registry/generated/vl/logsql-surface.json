@@ -81,9 +81,11 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/detected_level_presence.go",
+        "internal/proxy/log_cutoff.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
+        "internal/proxy/stream_processing.go",
         "internal/translate/detected_level.go",
         "internal/translate/linefilter_pattern.go",
         "internal/translate/parsed_labels.go",
@@ -196,6 +198,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/drilldown_burst_coalescer.go",
+        "internal/proxy/log_cutoff.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_unparsed_row.go",
@@ -418,6 +421,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/bare_root_bucket_merge.go",
+        "internal/proxy/log_cutoff.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/series_fold_stream.go"
@@ -484,12 +488,12 @@
       "used_in": [
         "internal/proxy/cold_dispatch.go",
         "internal/proxy/drilldown.go",
+        "internal/proxy/log_cutoff.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/patterns_exact.go",
         "internal/proxy/query_range_windowing.go",
         "internal/proxy/query_translation.go",
         "internal/proxy/range_metric_compat.go",
-        "internal/proxy/stream_processing.go",
         "internal/proxy/tail.go",
         "internal/proxy/volume.go"
       ]
@@ -567,8 +571,10 @@
       "name": "total_stats",
       "present_in_latest": true,
       "since": "v1.40.0",
-      "used_by_proxy": false,
-      "used_in": []
+      "used_by_proxy": true,
+      "used_in": [
+        "internal/proxy/log_cutoff.go"
+      ]
     },
     {
       "kind": "pipe",
@@ -861,6 +867,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/bare_root_alike_keys.go",
+        "internal/proxy/log_cutoff.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/patterns_counts.go",
         "internal/proxy/series_fold_read.go",

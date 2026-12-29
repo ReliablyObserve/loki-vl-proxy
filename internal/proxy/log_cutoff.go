@@ -69,6 +69,31 @@ func logReadLimit(limit, ceiling int) int {
 	return limit + min(ceiling-limit, logCutoffLookahead)
 }
 
+// compactLogProbe keeps the first limit rows and every tie with them in
+// the same bounded top-N read. A timestamp qualifies exactly when its first
+// position does. A full probe still triggers the existing nanosecond read.
+// Grouping can reorder rows. Sort the retained timestamp groups again
+// by their first position before the reader inspects the last group.
+// Limit the added aggregation to small pages where lookahead can double
+// the transfer. Never ask VL to group more than 2*logCutoffLookahead rows.
+//
+// The buffered reader uses _stream and ignores _stream_id. Save the message
+// there so the position cannot overwrite a user field. Restore it even for
+// pipelines with no message, where the reader reconstructs the line.
+func compactLogProbe(query, direction string, limit, probe int) string {
+	if limit <= 0 || limit > logCutoffLookahead || probe <= limit || probe > limit+logCutoffLookahead {
+		return ""
+	}
+	sorted := withQueryDirectionSort(query+" | delete _stream_id | rename _msg as _stream_id", direction)
+	q := sorted + " limit " + strconv.Itoa(probe) + " rank as _msg" +
+		" | total_stats by (_time) min(_msg) as _msg | filter _msg:<=" + strconv.Itoa(limit) +
+		" | sort by (_msg) | delete _msg | rename _stream_id as _msg"
+	if len(q) > vlDefaultMaxQueryLen {
+		return ""
+	}
+	return q
+}
+
 func storedLogRank(raw string) (uint64, bool) {
 	labels := parseStreamLabels(raw)
 	if len(labels) == 0 {

@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,10 +62,15 @@ func TestLogCutoffStreamOrder(t *testing.T) {
 	if len(byPod) != len(set.Streams) {
 		t.Fatal("incomplete engine control")
 	}
+	var calls, compact atomic.Int32
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/select/logsql/query" {
 			http.Error(w, "unexpected path", 500)
 			return
+		}
+		calls.Add(1)
+		if strings.Contains(r.FormValue("query"), "rank as _msg") {
+			compact.Add(1)
 		}
 		lo, lok := parseLokiTimeToUnixNano(r.FormValue("start"))
 		hi, hok := parseLokiTimeToUnixNano(r.FormValue("end"))
@@ -118,7 +126,20 @@ func TestLogCutoffStreamOrder(t *testing.T) {
 			}
 			r := httptest.NewRequest("GET", "/loki/api/v1/query_range?"+form, nil)
 			w := httptest.NewRecorder()
+			calls.Store(0)
+			compact.Store(0)
 			mux.ServeHTTP(w, r)
+			n, _ := strconv.Atoi(r.FormValue("limit"))
+			wantCalls, wantCompact := int32(1), int32(0)
+			if n+logCutoffLookahead <= len(set.Streams) {
+				wantCalls++
+			}
+			if tc.aligned && n <= logCutoffLookahead {
+				wantCompact = 1
+			}
+			if calls.Load() != wantCalls || compact.Load() != wantCompact {
+				t.Fatalf("%s aligned=%t: calls %d, compact %d, want %d/%d", req.ID, tc.aligned, calls.Load(), compact.Load(), wantCalls, wantCompact)
+			}
 			if w.Code != 200 || ans.Status != 200 {
 				t.Fatalf("%s status %d/%d %s %s", req.ID, w.Code, ans.Status, w.Body.String(), ans.Error)
 			}
@@ -531,5 +552,109 @@ func TestLogCutoffRestoredKeys(t *testing.T) {
 	}
 	if _, ok := b.c.Get(current); ok {
 		t.Fatal("current lookup accepted a restored old selection")
+	}
+}
+
+// conformance: semantics/log-cutoff-stream-order
+func TestCompactLogProbe(t *testing.T) {
+	for _, tc := range []struct{ limit, ceiling, want int }{
+		{0, 10, 0}, {1, 1, 0}, {1, 2, 2}, {2, 5000, 10}, {8, 5000, 16}, {9, 5000, 0},
+	} {
+		probe := logReadLimit(tc.limit, tc.ceiling)
+		q := compactLogProbe("*", "forward", tc.limit, probe)
+		if tc.want == 0 {
+			if q != "" {
+				t.Errorf("%+v unexpected compact probe %q", tc, q)
+			}
+			continue
+		}
+		if !strings.Contains(q, fmt.Sprintf("sort by (_time) limit %d rank", tc.want)) ||
+			!strings.Contains(q, fmt.Sprintf("min(_msg) as _msg | filter _msg:<=%d ", tc.limit)) {
+			t.Errorf("%+v unexpected cutoff %q", tc, q)
+		}
+	}
+	q := compactLogProbe("*", "backward", 1, 9)
+	if !strings.Contains(q, "sort by (_time desc) limit 9 rank") {
+		t.Fatalf("missing descending sort %q", q)
+	}
+	fits := strings.Repeat("x", vlDefaultMaxQueryLen-len(q)+1)
+	if len(compactLogProbe(fits, "backward", 1, 9)) != vlDefaultMaxQueryLen || compactLogProbe(fits+"x", "backward", 1, 9) != "" {
+		t.Error("compact probe must fit the backend query budget")
+	}
+}
+
+// TestLogCutoffProbeOnVictoriaLogs checks the actual wire projection over
+// adjacent nanoseconds, including a stored field called rank. In either
+// direction the third timestamp spans positions 7..10. Its first position
+// must compare numerically. A tenant cap can interrupt an earlier group,
+// in which case a full page must still signal the need for an exact read.
+//
+// conformance: semantics/log-cutoff-stream-order
+func TestLogCutoffProbeOnVictoriaLogs(t *testing.T) {
+	if os.Getenv("LVP_RUN_ORACLES") != "1" {
+		t.Skip("runs against VictoriaLogs with LVP_RUN_ORACLES=1")
+	}
+	base := time.Date(2026, 12, 1, 1, 0, 0, 0, time.UTC)
+	var store oraclerun.ServeDataSet
+	for i := range 6 {
+		streams := 3
+		if i == 2 || i == 3 {
+			streams++
+		}
+		for j := range streams {
+			store.Rows = append(store.Rows, oraclerun.ServeRow{TS: base.UnixNano() + int64(i), Stream: [][2]string{{"app", "svc"}, {"pod", strconv.Itoa(j)}}, Fields: [][2]string{{"rank", "stored"}, {"_msg", fmt.Sprintf("msg %d/%d", i, j)}}})
+		}
+	}
+	for _, mod := range []string{"go.v1.49.0.mod", ""} {
+		t.Run("serve"+mod, func(t *testing.T) {
+			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), mod, []oraclerun.ServeDataSet{store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(backend.Stop)
+			for _, dir := range []string{"forward", "backward"} {
+				for _, tc := range []struct {
+					query              string
+					limit, probe, want int
+				}{
+					{"*", 1, 9, 3}, {"*", 3, 11, 3}, {"*", 4, 12, 6}, {"*", 4, 5, 5},
+					{"*", 8, 16, 10}, {"* | delete _msg", 8, 16, 10},
+				} {
+					q := compactLogProbe(tc.query, dir, tc.limit, tc.probe)
+					params := url.Values{"query": {q}, "limit": {strconv.Itoa(tc.probe)}, "start": {strconv.FormatInt(base.UnixNano(), 10)}, "end": {strconv.FormatInt(base.UnixNano()+6, 10)}}
+					resp, err := http.PostForm(backend.URL+"/select/logsql/query", params)
+					if err != nil {
+						t.Fatal(err)
+					}
+					data, err := io.ReadAll(resp.Body)
+					resp.Body.Close()
+					rows := bytes.Split(bytes.TrimSpace(data), []byte{'\n'})
+					if err != nil || resp.StatusCode != 200 || len(rows) != tc.want {
+						t.Fatalf("%s %+v status %d err %v rows %d: %.300s", dir, tc, resp.StatusCode, err, len(rows), data)
+					}
+					seen := map[string]bool{}
+					for i, row := range rows {
+						offset := min(i/3, 2)
+						if dir == "backward" {
+							offset = 5 - offset
+						}
+						var fields map[string]string
+						if err := json.Unmarshal(row, &fields); err != nil {
+							t.Fatal(err)
+						}
+						wantMsg := fmt.Sprintf("msg %d/%s", offset, fields["pod"])
+						if tc.query != "*" {
+							wantMsg = ""
+						}
+						key := fields["_time"] + fields["_stream"]
+						if fields["_time"] != base.Add(time.Duration(offset)).Format(time.RFC3339Nano) || fields["rank"] != "stored" ||
+							fields["_stream"] == "" || fields["_msg"] != wantMsg || seen[key] {
+							t.Fatalf("%s %+v row %d: %s", dir, tc, i, row)
+						}
+						seen[key] = true
+					}
+				}
+			}
+		})
 	}
 }
