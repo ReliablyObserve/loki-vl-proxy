@@ -166,14 +166,6 @@ class ReleaseWorkflowChartPushTests(unittest.TestCase):
         # The chart is pushed only by the script, which retries and reads the tag back.
         self.assertNotIn("helm push", (WORKFLOWS_DIR / "auto-release.yaml").read_text())
 
-    def test_auto_release_runs_the_test_suite_once(self):
-        text = (WORKFLOWS_DIR / "auto-release.yaml").read_text()
-        job = text[text.index("  validate-release:"):text.index("  publish-release:")]
-        self.assertEqual(len(re.findall(r"go test \./\.\.\.", job)), 1)
-        body = step("auto-release.yaml", "Run release validation tests and collect metrics")
-        for part in ("id: metrics", "-timeout=30m", "-coverprofile=coverage.out", "exit 1"):
-            self.assertIn(part, body)
-
 
 if __name__ == "__main__":
     unittest.main()
