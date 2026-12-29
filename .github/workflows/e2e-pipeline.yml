@@ -63,6 +63,8 @@ jobs:
           ../../scripts/ci/wait_pipeline_stack.sh 120
 
       - name: Run pipeline e2e tests
+        # bash with pipefail: the step fails when go test fails, not only when tee does.
+        shell: bash
         env:
           PROXY_URL: http://127.0.0.1:13200
           VL_URL: http://127.0.0.1:19528

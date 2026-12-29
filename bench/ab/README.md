@@ -56,8 +56,7 @@ affected.
 | `comment.py` | Renders the PR comment and decides the `perf-smoke` check. |
 | `cold.py` | The warm-up before a build's first measured request and the cold re-measure of a flagged row (below, "Cold cells that one sample cannot fail"). |
 | `daily.py` | The weekly run: last release vs `main` vs Loki, every set and range up to 24h. |
-| `history.py` | Appends the daily results to `history/<set>.jsonl` (`history/<set>.loki-defaults.jsonl` for the second profile) and renders `history/trend.md`. |
-| `test/perf/cmd/perfhistory` | The Go program `daily.py` calls (`go run`): `weekly-write` appends the weekly run's lines to the history and renders `history/trend.md`, `acceptance.json` and the alerts; `smoke-plan`, `smoke-write` and `smoke-judge` plan, judge and record the daily perf smoke (`test/perf/history`). |
+| `test/perf/cmd/perfhistory` | The Go program that keeps the history (`test/perf/history`), which `daily.py` and the weekly workflow call (`go run`): `weekly-write` appends the weekly run's lines to `history/<set>.jsonl` (`history/<set>.loki-defaults.jsonl` for the second profile) and renders `history/trend.md`, `acceptance.json` and the alerts; `weekly-plan` says what one full weekly measurement is; `last-commit` names the commit the newest one measured; `smoke-plan`, `smoke-write` and `smoke-judge` plan, judge and record the daily perf smoke (`test/perf/history`). |
 | `results/` | Saved summaries, `<date>-<label>.json` from pull requests and `daily-<set>.json` (`daily-<set>.loki-defaults.json` for the second profile) from the weekly run. Commit these; keep raw rows out of the repository. |
 | `history/` | Written by the weekly run only: append-only JSONL per set and the generated trend report. |
 
@@ -945,7 +944,7 @@ release build's 24h ranges are capped at 3 runs. It writes:
 | `history/trend.md` | per set: proxy p50, day-over-day and week-over-week change (🟢/🔴 beyond 25% and 50 ms), Loki p50, proxy ÷ Loki warm and cold, result vs Loki and a 14-day sparkline |
 | `history/ratchet.json` | the rows that were as good as Loki, one entry per set × shape × range; the run only adds to it |
 | `history/over-2x-loki.json` | the rows above 2× Loki, one entry per profile × set × shape × range × mode (the rows listed before the profiles existed were measured with an unaligned proxy side and live in `loki-defaults`, the profile that measures that side; `aligned` is empty until a build supports `-align-queries-with-step`, then it fills itself); the weekly run adds a row after two consecutive full runs above 2× and removes one after two within 2× (see "Above 2× Loki" below) |
-| `history/acceptance.json` | per run of the history (a day with two runs has two entries) and per Loki profile, cold and warm: the rows compared and how many were below Loki, close to it, between 1× and 2× and above 2×, with the share below Loki and the share green (below Loki or close to it; the target is 95%) (see "Acceptance tiers and the registry lock" below); regenerated from the history lines every run (`history.py acceptance`) |
+| `history/acceptance.json` | per run of the history (a day with two runs has two entries) and per Loki profile, cold and warm: the rows compared and how many were below Loki, close to it, between 1× and 2× and above 2×, with the share below Loki and the share green (below Loki or close to it; the target is 95%) (see "Acceptance tiers and the registry lock" below); regenerated from the history lines every run (`perfhistory acceptance`, part of `weekly-write`) |
 | `conformance/registry/generated/perf-evidence.json`, `conformance/reports/performance.md`, `gaps.md` | regenerated from the new results |
 
 The files reach `main` through a bot pull request on the rolling branch
@@ -957,7 +956,7 @@ VictoriaLogs restarted writes nothing and fails.
 
 A scheduled run is skipped, with no new or updated pull request, when nothing
 it measures changed on `main` since the commit the history's newest full
-measurement was taken at (`history.py last-commit`; an open daily pull
+measurement was taken at (`perfhistory last-commit`; an open daily pull
 request's days count). A full measurement is a line with 7 runs and every
 range of its set up to 24h, so a cut-down manual run does not count; only the
 sets in `shapes.json` count, and a set without a full measurement, or sets
@@ -969,7 +968,7 @@ stack's `test/e2e-compat/docker-compose.yml`, `loki-local-config.yaml` and
 a history that cannot be read runs the measurement.
 
 Each run also compares every set's newest history line with the earlier ones
-(`history.py alerts`) and reports transitions, not the state many rows are
+(`perfhistory weekly-write`) and reports transitions, not the state many rows are
 already in (rows that differ from Loki today do not alert again). Only full
 measurements (7 runs, every range of the set up to 24h) count, on either side:
 a cut-down manual run is recorded but neither compared nor a baseline. Every
@@ -1074,9 +1073,9 @@ request that introduced it lists them with the other profile's ratio. `over2x.ga
 It was seeded from the daily results of 2026-10-27 (`over2x.py seed`): 165 rows, 55 cold and 110 warm,
 measured against the stack's Loki with an unaligned proxy side. The `aligned` profile needs a proxy build with
 `-align-queries-with-step`, none had one, so it stopped running after 2026-10-28 and its frozen lines judged
-nothing. `history.py over-2x-reseed --write` moved those rows to `loki-defaults` (same proxy side, measured
+nothing. A one-time migration (`over-2x-reseed --write` of the Python history script, removed since) moved those rows to `loki-defaults` (same proxy side, measured
 daily) and replayed the history of 2026-10-29 to 2026-11-02 through the rule below: 165 rows became 67 (45
-cold, 22 warm). Each weekly run (`history.py alerts`, full measurements only) keeps the list, symmetrically
+cold, 22 warm). Each weekly run (`perfhistory weekly-write`, full measurements only) keeps the list, symmetrically
 (a pull request never edits it):
 
 - a row is added once two consecutive full runs (in measured order; two runs of one commit, or of one day,
@@ -1208,6 +1207,15 @@ request built), keep the 2× bound. A bound is set from measured runs of the
 shape on the stack, and only for a request whose speed rests on a structure
 Loki builds at ingest.
 
+The pattern ingester builds its state from incoming logs. Recreating Loki on
+the same storage after the seed leaves the new pattern ingester empty.
+For DP1, DP2 and DP3 at 1h, 6h and 24h, the seeding profile records each
+Loki request before the flush using the same mechanism as detected labels.
+Only a nonempty successful response for that URL and headers can supply
+the reference. The raw row records `loki_source: "pre-flush"` and the
+latency measured during recording. Both proxies still run on the measured
+stack. The fresh-process line count check still runs for every profile.
+
 For the first multi-range `drilldown-patterns` runtime matrix, both builds
 must finish the same preparation before the next range starts. After the
 first 1h request, `--settle-pattern-history` waits for the selector build.
@@ -1284,7 +1292,7 @@ above-2× list.
 
 What the lock does:
 
-- **Daily run** (`history.py alerts`): a locked row above its bound is a
+- **Daily run** (`perfhistory weekly-write`): a locked row above its bound is a
   regression, so the run turns red. A warm row (a p50 of seven runs) counts
   after one run. A cold row (one sample) counts when the previous full run was
   above too; the first time it is listed as pending. The noise floor and the

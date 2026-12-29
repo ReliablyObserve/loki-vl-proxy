@@ -10,6 +10,8 @@ import (
 
 const (
 	acceptanceName = "acceptance.json"
+	// acceptanceBy names the program that writes acceptance.json (bench/ab/history.py until this package replaced it).
+	acceptanceBy = "test/perf/cmd/perfhistory"
 	// prLimit caps the entries of all lists together in the body of a pull request, prListLimit the entries of one
 	// list, and prLine the length of an entry in characters.
 	prLimit, prListLimit, prLine = 50, 20, 300

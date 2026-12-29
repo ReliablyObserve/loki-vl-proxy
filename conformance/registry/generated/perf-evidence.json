@@ -140323,6 +140323,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/label-replace-around-vector": [],
   "semantics/label-replace-instant-vector": [
     {
       "baseline": "release",
@@ -159615,6 +159616,7 @@
       "warm_p50": 0.005
     }
   ],
+  "semantics/root-vector-range": [],
   "semantics/series-level-aggregation-bounded-memory": [
     {
       "baseline": "release",
@@ -162995,6 +162997,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/sum-vector-literal": [],
   "semantics/template-function-parsers-and-unwrap": [
     {
       "baseline": "release",

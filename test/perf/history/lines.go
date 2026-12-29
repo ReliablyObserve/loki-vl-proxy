@@ -1,7 +1,8 @@
 // Package history is the append-only record of the weekly A/B run and the reports built from it: one line per shape
 // set, Loki profile and run in bench/ab/history/<set>[.<profile>].jsonl, the trend, the alerts between runs, the
 // ratchet of the rows that are as good as Loki, the list of rows above 2× Loki, and the distribution per run. It is
-// the Go form of bench/ab/history.py; TestReplay holds every file it writes to that script's, byte for byte.
+// what bench/ab/history.py was before it was deleted; TestReplay and TestScenarios hold every file it writes to what
+// that script wrote on the same inputs, byte for byte.
 //
 // A run is one invocation of the weekly run: one fresh stack, one commit, every set it measured. Its lines share a
 // stamp ("measured_at", the start of the invocation in UTC; older lines have none and stand for their date), a commit

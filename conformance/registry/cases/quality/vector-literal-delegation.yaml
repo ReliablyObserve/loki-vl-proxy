@@ -1,0 +1,34 @@
+id: quality/vector-literal-delegation
+title: Compare selector-free vector literals on the metric grids even when the planner delegates
+pending: true
+proves:
+  - architecture-syntax-package-layering
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: operator
+why: |
+  A vector literal has a result on an empty tenant. Requiring a selected log
+  line omitted both label_replace examples and sum(vector(1)) from replay.
+  The metric corpus now also includes both standalone vector literals.
+  These are the requests from semantics/root-vector-range,
+  semantics/label-replace-around-vector and semantics/sum-vector-literal
+  plus the earlier vector(1) and capture replacement controls.
+request:
+  scope: test
+  entry: 'go test ./internal/querycorpus -count=1 -run "^TestPlanMatchesLokiOnMetricQueries$"'
+compare:
+  mode: exact
+  fields: [status, data.resultType, data.result]
+  expect: |
+    Both backend versions reproduce the Loki result on instant and all three
+    range grids. No stream selector or VictoriaLogs read is needed.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/querycorpus/plan_loki_vl_metric_diff_test.go and internal/queryplan/lower'
+  loki: 'The result depends only on the expression and evaluation grid.'
+  proxy: 'The handler evaluates the constants locally. The plan route still delegates the five expressions.'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries and TestMetricReplayStability (internal/querycorpus)'
+  note: 'Five newly compared delegated rows, two VectorLit, two LabelReplace operand VectorLit and one VectorAgg operand. No existing row changes route.'
+  clusters: []

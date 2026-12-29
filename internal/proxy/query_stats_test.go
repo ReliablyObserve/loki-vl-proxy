@@ -490,6 +490,9 @@ func TestQueryStats_GzipCacheHitIsOneMember(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status %d", rec.Code)
 		}
+		if got := rec.Header().Get("Content-Type"); got != lokiJSONUTF8 {
+			t.Fatalf("gzip %v, Content-Type = %q", gz, got)
+		}
 		if !gz {
 			return rec, rec.Body.Bytes()
 		}
@@ -971,4 +974,30 @@ func statsTestNow() time.Time {
 		return hour.Add(-time.Minute)
 	}
 	return now
+}
+
+// conformance: query-stats-envelope, loki_api_v1_query_range, loki_api_v1_query
+func TestQueryStats_MediaType(t *testing.T) {
+	for _, endpoint := range []string{"query", "query_range", "volume", "volume_range"} {
+		if got := cachedJSONContentType(endpoint); got != lokiJSONUTF8 {
+			t.Errorf("%s cache replay type %q", endpoint, got)
+		}
+	}
+	for _, code := range []int{200, 400, 500} {
+		for _, ct := range []string{"application/json", lokiJSONUTF8, "text/plain; charset=utf-8", "application/x-protobuf"} {
+			rec := httptest.NewRecorder()
+			rec.Header().Set("Content-Type", ct)
+			w := &queryStatsWriter{ResponseWriter: rec}
+			w.WriteHeader(code)
+			want := ct
+			if code == http.StatusOK && ct == "application/json" {
+				want = lokiJSONUTF8
+			}
+			resp := rec.Result()
+			_ = resp.Body.Close()
+			if got := resp.Header.Get("Content-Type"); got != want {
+				t.Errorf("HTTP %d %q became %q, want %q", code, ct, got, want)
+			}
+		}
+	}
 }

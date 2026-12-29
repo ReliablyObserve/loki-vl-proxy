@@ -15,8 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   total of every line. The inner `without` is read as for a lone `without` aggregation, and each `sum`, `count`, `min`,
   `max` or `avg` above it folds that answer again as it is built, as Loki does. The series limit counts the answer's
   own series, as Loki counts them, not the inner aggregation's. A moved window of such a query whose levels add no
-  fractions (counts, sums of counts, `max`, `min`) reuses the steps it already folded and evaluates only the steps it misses; its
-  answers and steps are kept under a key of their own, so no step kept before this change is read.
+  fractions (counts, sums of counts, `max`, `min`) reuses the steps it already folded and evaluates only the steps it
+  misses; its answers and steps are kept under a key of their own, so no step kept before this change is read.
+
+## [2.503.0] - 2026-12-29
+
+### Fixed
+
+- Successful JSON responses from `query`, `query_range`, `volume` and `volume_range` now include Loki’s UTF-8 charset on fresh and cached reads.
+- Return the series and labels for aggregations and `label_replace` around `vector(n)`. Report Loki’s matcher error for `sum(1)`, `avg(1)` and `count(1)`.
+- A standalone `vector(n)` range query now returns a constant series at each step without reading VictoriaLogs.
 
 ## [2.502.0] - 2026-12-29
 

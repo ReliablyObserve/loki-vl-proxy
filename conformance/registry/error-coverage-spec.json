@@ -272,6 +272,7 @@
     "canceled": "execution",
     "deadline": "execution",
     "backend-failed": "execution",
+    "literal-evaluation": "execution",
     "backend-memory-limit": "execution",
     "internal": "execution",
     "write-not-supported": "routing",
@@ -375,6 +376,12 @@
       "tests": [
         "TestErrorLayer_NoVictoriaLogsLeak",
         "TestErrorLayer_WindowRetryCancelDeadline"
+      ]
+    },
+    "literal-evaluation": {
+      "reason": "The grammar accepts a scalar leaf. The HTTP frontend returns a fixed evaluator response for max(1 + 1) and label_replace over a number. The parser oracle does not run the frontend.",
+      "tests": [
+        "TestConstantSeriesLiteralFailure"
       ]
     },
     "backend-memory-limit": {

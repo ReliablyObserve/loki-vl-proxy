@@ -512,6 +512,57 @@ class RuntimeProofTest(unittest.TestCase):
         summaries = [dict(summary, profile=p) for p in pr_smoke.EXECUTION]
         return summaries, sel, meta, revisions
 
+    def test_only_a_proven_repeatable_base_500_can_be_a_fix(self):
+        from copy import deepcopy
+        summaries, sel, meta, _ = self.fixture()
+        row = summaries[0]["rows"][0]
+        wrapper = row["original_window_correctness"]["matrix"]
+        body = b"Internal Server Error"
+        fingerprint = perf_matrix.answer_proof(500, body, {})
+        receipt = dict(status=500, body_sha256=hashlib.sha256(body).hexdigest(),
+                       response_bytes=len(body), answer_proof=fingerprint)
+        wrapper["measured"]["base"].update(receipt)
+        wrapper["proof"]["targets"]["base"].update(receipt, parity_vs_reference="differs",
+                                                   facets=[{"kind": "status", "detail": "loki 200 proxy 500"}])
+        row["status"]["base"] = "500"
+        runs = row["runtime_samples"]["matrix"]["base"]
+        runs["corrected_rejections"] = [dict(run=i, status=500, proof=fingerprint,
+                                              signature="ERR Internal Server Error") for i in range(meta["runs"])]
+        self.assertEqual(pr_smoke.runtime_api_problems(summaries, sel, meta), [])
+        for mutation in ("single-build", "missing", "duplicate", "changed", "transient", "other-body",
+                         "pr-failed", "pr-differs", "loki-failed", "other-status", "missing-samples"):
+            changed = deepcopy(summaries)
+            item = changed[0]["rows"][0]
+            current = item["original_window_correctness"]["matrix"]
+            samples = item["runtime_samples"]["matrix"]["base"]
+            errors = samples["corrected_rejections"]
+            options = dict(meta)
+            if mutation == "single-build":
+                options["same_build"] = True
+            elif mutation == "missing":
+                errors.pop()
+            elif mutation == "duplicate":
+                errors[-1]["run"] = 0
+            elif mutation == "changed":
+                errors[-1]["proof"] = "failure:" + "0" * 64
+            elif mutation == "transient":
+                errors[1]["status"] = 200
+            elif mutation == "other-body":
+                for src in (current["measured"]["base"], current["proof"]["targets"]["base"]):
+                    src["body_sha256"] = "0" * 64
+            elif mutation == "pr-differs":
+                current["proof"]["targets"]["pr"].update(parity_vs_reference="differs", facets=[{"kind": "series"}])
+            elif mutation == "other-status":
+                item["status"]["base"] = "200"
+            elif mutation == "missing-samples":
+                samples.pop("corrected_rejections")
+            else:
+                target = "pr" if mutation == "pr-failed" else "loki"
+                current["measured"][target].update(receipt)
+                proof = current["proof"]
+                (proof["targets"]["pr"] if target == "pr" else proof["measured_reference"]).update(receipt)
+            self.assertTrue(pr_smoke.runtime_api_problems(changed, sel, options), mutation)
+
     def test_required_api_cells_and_measurements_cannot_be_omitted(self):
         from copy import deepcopy
         summaries, sel, meta, revisions = self.fixture()
@@ -721,7 +772,10 @@ class PreFlushLokiPlanTest(unittest.TestCase):
         spec = pr_smoke.selection.load_shapes()
         declared = [(name, s["name"], s["pre_flush_loki_ranges"]) for name, group in spec["sets"].items()
                     for s in group["shapes"] if s.get("pre_flush_loki_ranges")]
-        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"]),
+        self.assertEqual(declared, [("drilldown-patterns", "DP1 patterns of a plain-text service", ["1h", "6h", "24h"]),
+                                    ("drilldown-patterns", "DP2 patterns of an environment", ["1h", "6h", "24h"]),
+                                    ("drilldown-patterns", "DP3 patterns on a broad level selector", ["1h", "6h", "24h"]),
+                                    ("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"]),
                                     ("stream-label-names", "SN7 detected labels", ["1h", "6h", "24h"])])
         sel = selection("control", "metadata-inventory")
         sel["runtime_proof"] = {"required": True, "cells": {"metadata-inventory/drilldown detected labels": ["1h", "6h", "24h"]}}
@@ -748,6 +802,38 @@ class PreFlushLokiPlanTest(unittest.TestCase):
         self.assertEqual(len(aligned), len(got))
         self.assertFalse({u for u, _ in aligned} & {u for u, _ in got})
         self.assertEqual(pr_smoke.pre_flush_loki_requests(plans, runs[:1], sel, spec, a, "loki-defaults", "http://loki"), [])
+
+    def test_pattern_replies_require_the_exact_seeded_request(self):
+        import base64
+
+        spec = pr_smoke.selection.load_shapes()
+        group = "drilldown-patterns"
+        sel = selection(group)
+        windows = ["1h", "6h", "24h"]
+        sel["runtime_proof"] = {"required": True, "cells": {
+            f"{group}/{name}": windows for name in sel["sets"][group]}}
+        a = args(ranges=windows, refresh_s=60)
+        runs = [("loki-defaults", group, sel["sets"][group])]
+        plans, _ = pr_smoke.window_plan(a, sel, END, runs)
+        requests = pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "loki-defaults", "http://loki")
+        self.assertEqual(len(requests), 9 * (a.runs + a.confirm_runs + a.refresh_runs))
+        self.assertEqual(len({url for url, _ in requests}), len(requests))
+        self.assertEqual(pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "aligned", "http://loki"), [])
+        body = b'{"status":"success","data":[{"pattern":"GET <_>","level":"info","samples":[[17,3]]}]}'
+        for shape in spec["sets"][group]["shapes"]:
+            headers = perf_matrix.request_headers(shape)
+            for rng in windows:
+                secs, step = spec["ranges"][rng]
+                url = perf_matrix.request_url("http://loki", shape, shape["query"], secs, step, plans[0]["end"])
+                self.assertIn((url, headers), requests)
+                record = dict(headers=headers, status=200, at=1, seconds=0.1, body_b64=base64.b64encode(body).decode())
+                saved = {url: record}
+                self.assertEqual(perf_matrix.pre_flush_reply(saved, shape, rng, url, headers), (200, body, 0.1, 1, None))
+                self.assertIsNone(perf_matrix.pre_flush_reply(saved, shape, rng, url, {}))
+                self.assertIsNone(perf_matrix.pre_flush_reply(saved, shape, rng, url + "&step=1", headers))
+                self.assertIsNone(perf_matrix.pre_flush_reply(saved, shape, "48h", url, headers))
+                record["body_b64"] = base64.b64encode(b'{"status":"success","data":[]}').decode()
+                self.assertIsNone(perf_matrix.pre_flush_reply(saved, shape, rng, url, headers))
 
     def test_captured_replies_are_kept_as_they_came(self):
         replies = iter([(200, b'{"detectedLabels":[]}', 0.01, 5.0, None), (0, b"connection refused", 0.0, 6.0, None)])
@@ -1529,22 +1615,16 @@ class DailyProfilesTest(unittest.TestCase):
 
     def run_written(self, full):
         """(code, files results/ got, the write_history call) of a weekly run of the two test sets; full: that is the whole
-        weekly run (the history's definition of one is patched down to these sets, 1h and 3 runs)."""
+        weekly run (the weekly plan, perfhistory weekly-plan, is patched down to these sets, 1h and 3 runs)."""
         import daily
-        patches = [mock.patch.object(daily.history, "FULL_RUNS", 3), mock.patch.object(daily.history, "FULL_MAX_RANGE", "1h"),
-                   mock.patch.object(daily.history, "full_ranges",
-                                     lambda spec, n: {"1h"} if n in ("control", "pattern-line-filter") else None)] if full else []
+        plan = ({"runs": 3, "max_range": "1h", "sets": ["control", "pattern-line-filter"]} if full else
+                {"runs": 7, "max_range": "24h", "sets": ["control", "pattern-line-filter"]})
         with tempfile.TemporaryDirectory() as results, tempfile.TemporaryDirectory() as hist:
-            with mock.patch.object(daily, "RESULTS", results), mock.patch.object(daily.history, "HISTORY", hist), \
+            with mock.patch.object(daily, "RESULTS", results), mock.patch.object(daily, "HISTORY", hist), \
+                    mock.patch.object(daily, "weekly_plan", return_value=plan), \
                     mock.patch.object(daily, "write_history", return_value=[]) as write_history, \
                     mock.patch.object(daily.subprocess, "run"):
-                for p in patches:
-                    p.start()
-                try:
-                    code, _, _ = self.run_daily({"release": False, "main": True})
-                finally:
-                    for p in patches:
-                        p.stop()
+                code, _, _ = self.run_daily({"release": False, "main": True})
             return code, sorted(os.listdir(results)), write_history.call_args.args[0]
 
     def test_a_run_that_is_not_the_full_daily_run_leaves_the_results_alone_but_enters_the_history(self):

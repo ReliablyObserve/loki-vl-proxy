@@ -139,10 +139,26 @@ const (
 	emptyResult
 	// absentAtEveryStep: one series valued 1 at every step (absentEveryStep).
 	absentAtEveryStep
+	// rootVector: a single unlabelled series with a constant value.
+	rootVector
+	rootScalar
+	wrappedVector
+	missingConstantSelector
+	literalEvaluationFailure
 )
+
+func typedVectorValue(expr logqlpkg.Expr) (float64, bool) {
+	if o, ok := expr.(*logqlpkg.OpaqueMetricExpr); ok && o.Typed && o.Func == "vector" {
+		return o.Value, true
+	}
+	return 0, false
+}
 
 // dataFreeAnswerOf is the data-free answer of a metric expression.
 func dataFreeAnswerOf(expr logqlpkg.Expr) dataFreeAnswer {
+	if kind := constantSeriesKind(expr); kind != noDataFreeAnswer {
+		return kind
+	}
 	switch {
 	case emptyWhateverTheData(expr):
 		return emptyResult
@@ -152,17 +168,57 @@ func dataFreeAnswerOf(expr logqlpkg.Expr) dataFreeAnswer {
 	return noDataFreeAnswer
 }
 
-// answerEmptyResult answers a query cachedQueryValidation found empty whatever the data with Loki's empty result
-// (a matrix on query_range, a vector on query), and an absent_over_time over a zero range with Loki's 1 at every
-// step (answerAbsentEveryStep), before any other work; it reports whether it answered.
+// answerEmptyResult handles queries whose answers are independent of stored data.
 func (p *Proxy) answerEmptyResult(w http.ResponseWriter, r *http.Request, endpoint, query string, start time.Time) bool {
-	switch cachedQueryValidation(query).answer {
+	switch kind := cachedQueryValidation(query).answer; kind {
 	case noDataFreeAnswer:
 		return false
+	case literalEvaluationFailure:
+		status := p.writeErr(w, correlationOnly(r.Context()), lokierr.LiteralEvaluation())
+		p.metrics.RecordRequest(endpoint, status, time.Since(start))
+		return true
+	case missingConstantSelector:
+		p.writeErr(w, correlationOnly(r.Context()), lokierr.Parse(0, 0, logqlpkg.EmptyCompatibleMatchersDetail))
+		p.metrics.RecordRequest(endpoint, http.StatusBadRequest, time.Since(start))
+		return true
+	case rootVector, rootScalar, wrappedVector:
+		return p.answerConstantSeries(w, r, endpoint, query, start, kind)
 	case absentAtEveryStep:
 		return p.answerAbsentEveryStep(w, r, endpoint, query, start)
 	}
 	p.writeJSON(w, emptyLimitedResponse(endpoint, query))
 	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(start))
+	return true
+}
+
+// Use the bounded constant operand evaluator on the request grid.
+func (p *Proxy) answerConstantRange(w http.ResponseWriter, r *http.Request, query string, start time.Time, labels map[string]string, value float64) bool {
+	lo, hi, valid := lokiRangeBounds(r, start)
+	if !valid || hi.Before(lo) {
+		return false
+	}
+	r = withLokiRangeBounds(r, start)
+	if r.FormValue("step") == "" {
+		seconds := max(1, hi.Sub(lo)/time.Second/250)
+		r = withLokiStep(r, int64(seconds)*1000)
+		// The middleware had no explicit step to align.
+		if p.alignQueriesWithStep {
+			if aligned, ok := alignQueryRangeToStep(r, start); ok {
+				r = aligned
+			}
+		}
+	} else if _, ok := parsePositiveStepDuration(r.FormValue("step")); !ok {
+		return false
+	}
+	body, err := constantSeriesResponse(r, value, "matrix", labels)
+	status := http.StatusOK
+	if err != nil {
+		status = p.writeErr(w, r.Context(), err)
+	} else {
+		w.Header().Set("Content-Type", lokiJSONUTF8)
+		_, _ = w.Write(body)
+		p.queryTracker.Record("query_range", query, time.Since(start), false)
+	}
+	p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 	return true
 }

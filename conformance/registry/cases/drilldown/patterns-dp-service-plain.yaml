@@ -5,6 +5,10 @@ proves:
   - loki_api_v1_patterns
 consumer: drilldown
 why: |
+  PreFlushLokiPlanTest checks that the A/B reference comes from the
+  process that received the seed. A fresh process on the same log storage
+  has no pattern samples for those streams.
+
   Loki's pattern ingester keeps a cluster's 10 s samples in chunks that start
   at the cluster's first sample and take the samples of the next hour, and drops
   a chunk whole when its last sample is three hours old. A 6h or 24h request is

@@ -231,7 +231,7 @@ func TestStreamResponse_BrokenBackendBody(t *testing.T) {
 					if doc.Status != "success" || doc.Data.ResultType != "streams" || len(doc.Data.Result) != wantRows {
 						t.Fatalf("answer %q, want success/streams with %d stream(s)", got.body, wantRows)
 					}
-					if got.header.Get("Content-Type") != "application/json" {
+					if got.header.Get("Content-Type") != "application/json; charset=UTF-8" {
 						t.Fatalf("Content-Type %q", got.header.Get("Content-Type"))
 					}
 				}

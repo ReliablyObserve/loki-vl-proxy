@@ -1,0 +1,46 @@
+id: semantics/sum-vector-literal
+title: Sum accepts a vector literal without a stream selector
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+  - loki-error-phases
+consumer: explore
+why: |
+  An aggregation over a vector literal has a series to aggregate even
+  without a stream selector. Distinguish it from sum(1), whose scalar
+  operand receives the matcher error shared with internal/logql/semantic.go.
+  Compare both forms on the HTTP frontend, including the full refusal text.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum(vector(1))'
+    start: '1700000000'
+    end: '1700000003'
+    step: '1'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [data.resultType, data.result]
+  expect: |
+    One matrix series with empty labels and four samples of 1, one per second including the end.
+gap:
+  status: fixed
+  fixed_by: 'this branch (fix/root-vector-range)'
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/query_tree_validation.go and internal/proxy/constant_series.go'
+  loki: 'HTTP 200 with one constant series. The scalar control returns HTTP 400.'
+  proxy: 'The same. Previously the aggregate over a vector literal returned HTTP 500.'
+  planned_test: 'TestConstantSeriesAnswers, TestQuerySemanticsMatrixConstantSeries'
+  clusters: []
+  visual: explore-sum-vector-literal
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

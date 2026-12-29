@@ -21,7 +21,7 @@ fresh runner and opens a bot pull request with what it writes:
                                       consecutive runs above 2x and removed after two
                                       within 2x; one run is a warning, see over2x.py)
   bench/ab/history/acceptance.json    per run, the rows below Loki, close, 1-2x
-                                      and above 2x (history.py acceptance)
+                                      and above 2x (perfhistory acceptance)
   <out>/alerts.md, alerts.json        regressions, improvements and ratchet
   alerts-body.md                      losses of this run's lines (not committed:
                                       they describe one run; the workflow puts
@@ -63,13 +63,13 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import selection  # noqa: E402
-import history  # noqa: E402
 import over2x  # noqa: E402
 import pr_smoke  # noqa: E402
 import stack  # noqa: E402
 
 ROOT = stack.ROOT
 RESULTS = os.path.join(HERE, "results")
+HISTORY = os.path.join(HERE, "history")
 PY = sys.executable
 # The files holding the generated "Quality and performance vs Loki" section (conformance/scripts/perf_evidence.py).
 QUALITY_SUMMARY_FILES = ("README.md", "docs/real-window-compatibility-gaps.md")
@@ -87,11 +87,17 @@ def perfhistory(*args):
                           stdout=subprocess.PIPE, text=True).stdout
 
 
+def weekly_plan():
+    """What one full weekly measurement is (perfhistory weekly-plan): its runs, its longest range and the sets it
+    measures (those with a range that short)."""
+    return json.loads(perfhistory("weekly-plan"))
+
+
 def write_history(summaries, out, commit):
     """The weekly history after a run: lines, trend, acceptance and alerts (perfhistory weekly-write)."""
     with open(os.path.join(out, "summaries.json"), "w") as f:
         json.dump(summaries, f)
-    return perfhistory("weekly-write", "-dir", history.HISTORY, "-out", out, "-commit", commit,
+    return perfhistory("weekly-write", "-dir", HISTORY, "-out", out, "-commit", commit,
                        os.path.join(out, "summaries.json")).split()
 
 
@@ -100,8 +106,8 @@ def main():
     ap.add_argument("--out", required=True, help="scratch directory for raw rows, logs and binaries")
     ap.add_argument("--baseline-ref", default="", help="default: newest v* tag reachable from HEAD")
     ap.add_argument("--sets", default="", help="comma-separated sets (default: all)")
-    ap.add_argument("--max-range", default=None, help=f"default {history.FULL_MAX_RANGE} (the smoke's with --smoke)")
-    ap.add_argument("--runs", type=int, default=None, help=f"default {history.FULL_RUNS} (the smoke's with --smoke)")
+    ap.add_argument("--max-range", default=None, help="default: a full weekly run's (perfhistory weekly-plan; the smoke's with --smoke)")
+    ap.add_argument("--runs", type=int, default=None, help="default: a full weekly run's (perfhistory weekly-plan; the smoke's with --smoke)")
     ap.add_argument("--smoke", action="store_true", help="the daily perf smoke (perfhistory smoke-plan): main shapes, 1h and 6h")
     ap.add_argument("--long-runs", type=int, default=3, help="runs of ranges >= 24h for the baseline build")
     ap.add_argument("--noise", type=float, default=0.25)
@@ -118,15 +124,18 @@ def main():
     stack.stack_args(ap, profile=False)
     args = ap.parse_args()
     smoke = json.loads(perfhistory("smoke-plan")) if args.smoke else {}
+    full = None
+    if args.max_range is None or args.runs is None:
+        full = smoke or weekly_plan()
     if args.max_range is None:
-        args.max_range = smoke["max_range"] if args.smoke else history.FULL_MAX_RANGE
+        args.max_range = full["max_range"]
     if args.runs is None:
-        args.runs = smoke["runs"] if args.smoke else history.FULL_RUNS
+        args.runs = full["runs"]
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
     # One stamp for the whole invocation, shared by every summary it writes: it names the run in the history
-    # (history.py: stamp, run_of) and gives all of its lines one date, even when the run crosses midnight.
+    # (test/perf/history: Stamp, ID) and gives all of its lines one date, even when the run crosses midnight.
     measured_at = datetime.datetime.fromtimestamp(t0, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     run_id = ".".join(x for x in (os.environ.get("GITHUB_RUN_ID"), os.environ.get("GITHUB_RUN_ATTEMPT")) if x)
 
@@ -246,8 +255,9 @@ def main():
     # results/ is what the README and the reports show, and they state one run: only a full run of every set
     # replaces it. A run of some sets, or a cut-down one, still enters the history (judged if it is a full
     # measurement of its sets) but leaves the figures of the last complete run alone.
-    complete = (args.runs == history.FULL_RUNS and range_defs[args.max_range][0] >= range_defs[history.FULL_MAX_RANGE][0]
-                and all(n in sets for n in spec["sets"] if history.full_ranges(spec, n)))
+    full = weekly_plan()
+    complete = (args.runs == full["runs"] and range_defs[args.max_range][0] >= range_defs[full["max_range"]][0]
+                and all(n in sets for n in full["sets"]))
     if not complete:
         stack.log("not a full run of every set: results/ is left as the last complete run wrote it")
     for summary in summaries:

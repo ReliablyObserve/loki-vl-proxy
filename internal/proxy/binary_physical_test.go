@@ -87,7 +87,7 @@ func TestBinaryOperandsPhysicalReadsVectorLiteralLikeTheHandler(t *testing.T) {
 	const left = `rate({app="a"}[5m])`
 	texts := []string{
 		`vector(1)`, `vector(0)`, `vector(2)`, `vector(0.5)`, `vector(100.25)`, `vector(1e3)`, `vector(.5)`, `vector( 3 )`, `vector(1_0)`,
-		`vector (1)`, `vector(  7  )`, `2`, `rate({app="b"}[5m])`, `sum by (app) (rate({app="b"}[5m]))`, `vector`,
+		`vector (1)`, `vector(  7  )`, `vector (2.5)`, `VECTOR (3)`, "vector\n(4)", `2`, `rate({app="b"}[5m])`, `sum by (app) (rate({app="b"}[5m]))`, `vector`,
 	}
 	for _, text := range texts {
 		query := left + ` + ` + text
@@ -143,6 +143,7 @@ func TestBinaryOperandsPhysicalWithVectorLiterals(t *testing.T) {
 		want       physical.Op
 		translated int
 	}{
+		{`vector (2.5) + vector (4)`, physical.Binary{Op: "+", L: physical.VectorOp{V: 2.5}, R: physical.VectorOp{V: 4}}, 0},
 		{`vector(1) + vector(2)`, physical.Binary{Op: "+", L: physical.VectorOp{V: 1}, R: physical.VectorOp{V: 2}}, 0},
 		{`2 * vector(3)`, physical.Binary{Op: "*", L: physical.ScalarOp{V: 2}, R: physical.VectorOp{V: 3}}, 0},
 		{`vector(3) / 0.5`, physical.Binary{Op: "/", L: physical.VectorOp{V: 3}, R: physical.ScalarOp{V: 0.5}}, 0},

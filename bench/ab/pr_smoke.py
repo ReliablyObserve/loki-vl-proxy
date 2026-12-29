@@ -77,6 +77,7 @@ sets and the merge leaves it as it is.
 """
 import argparse
 import base64
+import hashlib
 import json
 import math
 import os
@@ -428,7 +429,36 @@ def baseline_and_bounds(args, base_sha):
     return baseline, bounds
 
 
-def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
+def corrected_base_failure(row, proof, meta, phase):
+    """Match the original base receipt to the all-runs correction recorded by report.request_samples."""
+    if not row or not compares_base(meta) or row.get("status", {}).get("base") != "500":
+        return False
+    count = meta.get("runs" if phase == "matrix" else phase + "_runs")
+    sample = row.get("runtime_samples", {}).get(phase, {}).get("base", {})
+    failures = sample.get("corrected_rejections")
+    if (type(count) is not int or count < 2 or sample.get("complete") is not True or sample.get("measured") != count
+            or not isinstance(failures, list) or len(failures) != count):
+        return False
+    base, pr = proof["targets"]["base"], proof["targets"]["pr"]
+    if (base.get("status") != 500 or base.get("parity_vs_reference") != "differs"
+            or pr.get("parity_vs_reference") != "same" or pr.get("facets") != []
+            or any(t.get("status") != 200 or t.get("answer_proof") != "answer"
+                   for t in (pr, proof.get("reference") or {}, proof.get("measured_reference") or {}))):
+        return False
+    body = perf_matrix.INTERNAL_SERVER_ERROR.encode()
+    digest = hashlib.sha256(body).hexdigest()
+    fingerprint = "failure:" + digest
+    if (base.get("body_sha256") != digest or base.get("response_bytes") != len(body)
+            or base.get("answer_proof") != fingerprint):
+        return False
+    # A missing, repeated or mixed sample cannot prove a deterministic failure.
+    return (all(isinstance(f, dict) and type(f.get("run")) is int and f.get("status") == 500
+                and f.get("proof") == fingerprint and f.get("signature") == "ERR " + perf_matrix.INTERNAL_SERVER_ERROR
+                for f in failures)
+            and {f["run"] for f in failures} == set(range(count)))
+
+
+def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix", *, row=None):
     """Full same-original-window proof, separate from measured cache/timing/signature verdicts."""
     if not isinstance(wrapper, dict) or not isinstance(wrapper.get("proof"), dict):
         return ["missing original-window computed proof"]
@@ -483,7 +513,8 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
                 return ["invalid original-window query contract"]
         elif not (receipt.get("status") == 200 and receipt.get("answer_proof") == "answer" or
                 receipt.get("status") in (400, 422, 500) and str(receipt.get("answer_proof", "")).startswith("rejection:")
-                or retried and target == "loki" and receipt.get("status") == 200 and receipt.get("answer_proof") is None):
+                or retried and target == "loki" and receipt.get("status") == 200 and receipt.get("answer_proof") is None
+                or target == "base" and corrected_base_failure(row, proof, meta, phase)):
             return ["invalid original-window query contract"]
     if stitched:
         problems = stitched_reference_problems(ref, shape, query, secs, step, end, target_urls["loki"])
@@ -705,7 +736,7 @@ def cold_proof_problems(row, summary, shape, ranges, meta):
     proof = row.get("cold_resample_parity") or {}
     original = proof.get("original_window") or {}
     if original.get("original_window_correctness") and not original_window_problems(
-            original["original_window_correctness"], shape, row["range"], row.get("runtime_samples", {}).get("matrix", {}).get("loki", {}), meta):
+            original["original_window_correctness"], shape, row["range"], row.get("runtime_samples", {}).get("matrix", {}).get("loki", {}), meta, row=row):
         original = {**original, **{key: original["original_window_correctness"]["proof"]["targets"][target]["parity_vs_reference"]
                     for key, target in (("parity_vs_reference", "pr"), ("baseline_parity_vs_reference", "base"))}}
     usable = lambda value: isinstance(value, str) and (
@@ -855,7 +886,7 @@ def runtime_api_problems(summaries, sel, meta=None, mode="auto", supported=True)
             if meta.get("refresh_s"):
                 passes["refresh"] = meta.get("refresh_runs")
             computed = {phase: original_window_problems(row.get("original_window_correctness", {}).get(phase),
-                        shape, row["range"], row.get("runtime_samples", {}).get(phase, {}).get("loki", {}), meta, phase) for phase in passes}
+                        shape, row["range"], row.get("runtime_samples", {}).get(phase, {}).get("loki", {}), meta, phase, row=row) for phase in passes}
             for phase in passes:
                 problems.extend(f"runtime API proof: {key} {phase} {p}" for p in computed[phase])
                 # A difference the base has too is the base's only while the measured PR and base answers agree,

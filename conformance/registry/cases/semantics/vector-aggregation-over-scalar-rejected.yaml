@@ -1,12 +1,16 @@
 id: semantics/vector-aggregation-over-scalar-rejected
-title: "sum(1), count(1.5) by () and sum(vector(1)) fail in the translation where Loki accepts them (open)"
+title: Scalar and vector operands accepted by the grammar have different HTTP results (open)
 pending: true
 proves:
   - loki_api_v1_query_range
 consumer: api
 why: |
-  Loki accepts a vector aggregation over a literal or vector(n) (`sum(1)`, `max(1 + 1)`, `count(1.5) by ()`, `sum by (a) (vector(1))`; Loki oracle, check command). The proxy's validation accepts them and the translator fails with
-  "sum() requires a range metric inside (e.g. rate({...}[5m]), count_over_time({...}[5m]))", so the translation fails where Loki answers (a route may answer the constant before it gets there: for the e2e proof to confirm). A client reads Loki's fixed `500 Internal Server Error` for it, not the translator's wording; the construct is named in the log line.
+  The grammar oracle accepts these expressions. Loki 3.7.10 over HTTP
+  distinguishes sum(vector(1)), a series, from sum(1), avg(1) and count(1.5),
+  which receive a 400 matcher error. The parser verdict alone cannot decide
+  the frontend response. The grammar sweep still tracks translation gaps.
+  The max(1 + 1) frontend evaluation failure is pinned separately,
+  including its trailing space. The grammar class covers additional shapes.
 
   Found by the grammar sweep (internal/querycorpus TestGrammarSweep, answers recorded with the Loki oracle, Loki 3.7.9, and the VictoriaLogs oracle, v1.49.0 and v1.53.0; conformance/registry/grammar-sweep.json holds the queries of each class). The sweep compares the proxy's validation and plan with Loki's parser and tree, and the texts the plan and the translator write with VictoriaLogs' parser; it sends no HTTP request, so what a client receives is for the e2e proof to confirm when the case is promoted.
 request:
@@ -16,15 +20,15 @@ request:
 compare:
   mode: observed
   fields: [status, error_text]
-  expect: "Loki's answer: the literal as a vector."
+  expect: "Compare the status, media type and full error or series against the HTTP frontend."
 gap:
   status: open
   impact: edge
   effort: S
   area: "internal/translator and the aggregation route (vector aggregation over a scalar operand)"
-  loki: "200"
-  proxy: "500, Loki's fixed Internal Server Error: the translation fails, and its reason is in the log line only"
-  planned_test: 'TestGrammarSweep (internal/querycorpus: the class of conformance/registry/grammar-sweep.json that names this case holds the queries; it shrinks as the proxy follows Loki)'
+  loki: 'The result depends on the operator and whether its operand is a vector.'
+  proxy: 'The vector literal and selected scalar refusals match. Other scalar aggregations remain open.'
+  planned_test: 'TestGrammarSweep, TestQueryRefusalAnswersAreLokisNotTheTranslators and TestQuerySemanticsMatrixConstantSeries'
   visual: none
   visual_reason: 'a grammar corner no Grafana panel sends, found by the grammar sweep'
   clusters: []

@@ -477,6 +477,11 @@ func (p *Proxy) shouldUseCompatCache(endpoint string, r *http.Request) bool {
 	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
 		return false
 	}
+	// An implicit end moves with the clock. A vector literal has no
+	// backend work to reuse and its timestamps would be stale on a hit.
+	if (endpoint == "query_range" && r.FormValue("end") == "" || endpoint == "query" && r.FormValue("time") == "") && cachedConstantKind(r.FormValue("query")) != noDataFreeAnswer {
+		return false
+	}
 	if (endpoint == "query" || endpoint == "query_range") && requestCallsNow(r.FormValue("query")) {
 		return false // a template that calls now: the answer depends on when it ran
 	}
@@ -1071,10 +1076,10 @@ func (p *Proxy) serveCompatHit(endpoint, route string, w http.ResponseWriter, r 
 // writeCompatValue writes a value the response cache holds for cacheKey as the answer to r: a query answer with this
 // request's stats (query_stats_cache.go), anything else as stored, in the client's encoding when one is negotiated.
 func (p *Proxy) writeCompatValue(endpoint string, w http.ResponseWriter, r *http.Request, cacheKey string, value []byte, remainingTTL time.Duration) {
+	w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	if p.serveCompatHitWithStats(w, r, cacheKey, value, remainingTTL) {
 		return
 	}
-	w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	value = compatHitBody(endpoint, value)
 	body := value
 	if encoding, minBytes := p.compatCacheResponseEncoding(r); encoding != "" {
