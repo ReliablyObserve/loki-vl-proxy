@@ -68,7 +68,7 @@ on:
       - "test/caseverify/**"
       - "test/dailyreport/**"
       - "test/ciworkflows/**"
-      - "bench/ab/smoke.py"
+      - "test/perf/**"
       - "bench/ab/reuse.py"
       - "bench/ab/report.py"
       - "bench/ab/perf_matrix.py"
@@ -105,8 +105,8 @@ jobs:
 
       - name: Unit tests of the report's tools
         run: |
-          go test ./test/caseverify ./test/dailyreport ./test/ciworkflows ./test/casefixtures -count=1
-          for t in smoke reuse matrix_loop stack pr_smoke report; do
+          go test ./test/caseverify ./test/dailyreport ./test/ciworkflows ./test/casefixtures ./test/perf/... -count=1
+          for t in reuse matrix_loop stack pr_smoke report; do
             python3 -m unittest discover -s bench/ab/tests -p "test_${t}.py"
           done
 

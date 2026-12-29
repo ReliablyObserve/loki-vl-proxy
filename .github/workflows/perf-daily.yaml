@@ -518,7 +518,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 bench/ab/daily.py --out "$OUT" --no-write
-          python3 bench/ab/smoke.py judge --out "$OUT/floor.json" "$OUT"/summary-*.json
+          go run ./test/perf/cmd/perfhistory smoke-judge -out "$OUT/floor.json" "$OUT"/summary-*.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: always()
         with:
@@ -681,7 +681,7 @@ jobs:
           # The pin's reuse, judged from the weekly A/B's results on the branch (the A/B job's commit).
           pin=""
           if ls bench/ab/results/daily-*.json >/dev/null 2>&1; then
-            python3 bench/ab/smoke.py judge --out /tmp/weekly-pin.json bench/ab/results/daily-*.json && pin=/tmp/weekly-pin.json
+            go run ./test/perf/cmd/perfhistory smoke-judge -out /tmp/weekly-pin.json bench/ab/results/daily-*.json && pin=/tmp/weekly-pin.json
           fi
           # The week's figures: the report branch does not carry this file, so it is rendered from the
           # branch's evidence here. Read as committed, it would hold the previous week's.

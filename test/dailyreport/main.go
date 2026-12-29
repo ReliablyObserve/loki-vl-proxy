@@ -8,7 +8,7 @@
 // (test/ciworkflows -health), the error answers (the recorded figures of error-coverage.json and the
 // known-leak list, the live re-record of test/errorrecord -check and the unit replay's exit), the grammar
 // sweep's recorded classes with the live re-verification of today's query-corpus run, the parity slice's
-// result.json, the perf smoke's smoke.json (bench/ab/smoke.py) and the weekly run's committed figures, and
+// result.json, the perf smoke's smoke.json (perfhistory smoke-write) and the weekly run's committed figures, and
 // writes:
 //
 //	conformance/registry/generated/verification/summary.json   every number with the date and commit it is
@@ -112,8 +112,8 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&cfg.week.CasesDir, "weekly-cases", "", "weekly: directory of test/caseverify files")
 	fs.StringVar(&cfg.week.ParityDir, "weekly-parity", "", "weekly: directory of parity result-<version>.json files")
 	fs.StringVar(&cfg.week.SweepDump, "weekly-sweep", "", "weekly: the full-size sweep's dump")
-	fs.StringVar(&cfg.week.FloorPerf, "weekly-floor-perf", "", "weekly: smoke.py judge of the A/B on the oldest supported VictoriaLogs")
-	fs.StringVar(&cfg.week.PinPerf, "weekly-pin-perf", "", "weekly: smoke.py judge of the weekly A/B's results on the pin (reuse)")
+	fs.StringVar(&cfg.week.FloorPerf, "weekly-floor-perf", "", "weekly: perfhistory smoke-judge of the A/B on the oldest supported VictoriaLogs")
+	fs.StringVar(&cfg.week.PinPerf, "weekly-pin-perf", "", "weekly: perfhistory smoke-judge of the weekly A/B's results on the pin (reuse)")
 	fs.StringVar(&cfg.week.FleetDir, "weekly-fleet", "", "weekly: directory of the fleet cache proof reports (rf<N>.json, rf<N>.exit)")
 	fs.StringVar(&cfg.week.ReleaseDry, "release-dry-run", "", "weekly: the conclusion of the release.yaml dry run")
 	fs.StringVar(&cfg.history, "weekly-history", "conformance/registry/generated/verification/weekly-history.jsonl", "weekly: the history")

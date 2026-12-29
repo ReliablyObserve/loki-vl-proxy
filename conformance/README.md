@@ -239,7 +239,7 @@ pinned VictoriaLogs and, beside it, on both VictoriaLogs versions of the support
 policy: the per-case verdicts, the whole parity corpus (recorded, never pruned;
 `parity-refresh.yaml` is the run that prunes), the full-size grammar sweep with
 the live oracles, the full A/B on v1.49.0 (written nowhere, judged by
-`bench/ab/smoke.py judge`) and a `release.yaml` dry run. `test/dailyreport
+`perfhistory smoke-judge`) and a `release.yaml` dry run. `test/dailyreport
 -weekly` appends the week's numbers to
 `registry/generated/verification/weekly-history.jsonl` and writes
 `weekly-trend.md`, every number over the last eight weeks, which the weekly pull

@@ -6,11 +6,27 @@
 //	perfhistory alerts [-dir DIR] [-sets a,b] [-json FILE] [-markdown FILE] [-body FILE]
 //	perfhistory acceptance [-dir DIR]
 //	perfhistory reuse [-dir DIR] SUMMARY.json...
+//	perfhistory weekly-write -out DIR [-commit SHA] [-dir DIR] SUMMARIES.json...
+//	perfhistory smoke-plan [-shapes FILE]
+//	perfhistory smoke-judge -out FILE [-ratchet-dir DIR] SUMMARIES.json...
+//	perfhistory smoke-write -out DIR -date YYYY-MM-DD [-commit SHA] [-dir DIR] [-ratchet-dir DIR] SUMMARIES.json...
 //
 // It runs from the root of the repository. alerts looks at all sets, or at those of -sets; an empty -sets is none (a run that
 // recorded no line of its own has nothing to report). alerts updates ratchet.json and over-2x-loki.json in DIR; without -markdown
 // it prints its report. reuse prints the cache reuse of the daily smoke's summaries, and the rows that lost some against
 // the day before, as JSON; its DIR is that smoke's history. Without summaries, append does nothing and reuse judges nothing.
+//
+// weekly-write is what the weekly A/B run (bench/ab/daily.py) does with its summaries: it appends their lines to the history,
+// renders trend.md and acceptance.json, and writes the alerts of the sets that gained a line to alerts.json, alerts.md and
+// alerts-body.md in -out. An alerts failure is logged and the day is still delivered. It prints the sets that gained a line.
+//
+// The smoke commands are the daily perf smoke (test/perf/history SmokeJudge): smoke-plan prints its plan as JSON (the
+// sets with their shapes and ranges, its runs and its longest range); smoke-judge writes the verdict of summaries of any
+// run, with no history to compare with (the weekly run uses it for the A/B on the oldest supported VictoriaLogs and on the
+// pin); smoke-write judges a smoke run against its history in DIR (bench/ab/history/daily-smoke), appends its lines and
+// its reuse there and writes smoke.json and smoke.md to -out.
+//
+// A SUMMARIES.json file holds one run summary (bench/ab/report.py) or a list of them.
 package main
 
 import (
@@ -36,7 +52,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	err := command(args, stdout, stderr)
 	switch {
 	case errors.Is(err, errUsage):
-		fmt.Fprintln(stderr, "usage: perfhistory append | trend | last-commit | alerts | acceptance | reuse [flags]")
+		fmt.Fprintln(stderr, "usage: perfhistory append | trend | last-commit | alerts | acceptance | reuse | weekly-write | smoke-plan | "+
+			"smoke-judge | smoke-write [flags]")
 		return 2
 	case err != nil:
 		fmt.Fprintln(stderr, "perfhistory:", err)
@@ -54,6 +71,9 @@ func command(args []string, stdout, stderr io.Writer) error {
 	dir := fs.String("dir", "bench/ab/history", "the history directory")
 	shapes := fs.String("shapes", "bench/ab/shapes.json", "the shape sets")
 	registry := fs.String("registry", "conformance/registry", "the registry, for its perf: blocks")
+	if write, ok := writeCommands[name]; ok {
+		return write(fs, dir, shapes, registry, args[1:], stdout, stderr)
+	}
 	var commit, sets, out *string
 	var files history.Outputs
 	switch name {
