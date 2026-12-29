@@ -222,7 +222,7 @@ func (p *Proxy) serveMetadataEdge(w http.ResponseWriter, r *http.Request, ctx co
 			return metadataEdgeAnswer{served: true}
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	markStaleResponse(w.Header())
 	_, _ = w.Write(stale)
 	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(started))
@@ -236,7 +236,7 @@ func (p *Proxy) writeMetadataEdgeResult(w http.ResponseWriter, ctx context.Conte
 		return metadataEdgeAnswer{err: res.Err}
 	}
 	body, _ := res.Val.([]byte)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	_, _ = w.Write(body)
 	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(started))
 	p.observeInternalOperation(ctx, "metadata_edge_answer", "exact", time.Since(started))

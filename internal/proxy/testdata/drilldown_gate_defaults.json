@@ -165,6 +165,7 @@
     "LabelBrowseExtensions": "auto",
     "LabelCacheTTL": 0,
     "LabelFilterRefillMaxPages": 8,
+    "LabelNamesActiveIndex": false,
     "LabelStyle": "underscores",
     "LabelValuesHotLimit": 200,
     "LabelValuesIndexMaxEntries": 200000,

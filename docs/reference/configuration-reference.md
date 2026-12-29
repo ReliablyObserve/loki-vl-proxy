@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (415), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (416), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -163,6 +163,7 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-field-value-translation` | string | (empty) | `extraArgs.field-value-translation` | vl_field |
 | `-json-line-fields-as-line-keys` | bool | `false` | `extraArgs.json-line-fields-as-line-keys` | Read every stored field of a row whose _msg is VictoriaLogs' missing-message placeholder (its -defaultMsgValue, or -backend-default-msg-value) as a key of the row's JSON line, as Loki holds a JSON line pushed to VictoriaLogs' Loki push route without disable_message_parsing=1: the fields are no labels until `\| json` (structured metadata without a parser, parsed labels after `\| logfmt` otherwise), and a query that reads a label no stage can give such a line (an unwrap or a label filter after `\| logfmt` or without a parser) leaves those rows out, in VictoriaLogs. VictoriaLogs cannot tell such a line's keys from structured metadata pushed beside it, so with this on that structured metadata is hidden too, and so are the fields of any other row stored without a message (jsonline rows and OpenTelemetry map bodies without one, attributes included): leave it off when such rows carry structured metadata or attributes, and prefer pushing with disable_message_parsing=1, which keeps the line and needs no flag. Acts in the Loki-compatible profile only (-label-style=underscores with -metadata-field-mode=translated, the defaults) and needs a non-empty VictoriaLogs -defaultMsgValue |
 | `-label-browse-extensions` | string | `"auto"` | `extraArgs.label-browse-extensions` | error-response-message-field |
+| `-label-names-active-index` | bool | `false` | `extraArgs.label-names-active-index` | For unfiltered GET /labels with an explicit range up to 1h within the last 3h, list stream label names from the last 3h of VictoriaLogs event time even when the range predates all rows. By default, ranges shorter than 1h require activity in the range or on both sides, and 1h uses the ordinary label inventory. Requires stream metadata and tenant limits that permit the read. Does not change label values. |
 | `-label-style` | string | `"underscores"` | `extraArgs.label-style` | metadata-field-mode |
 | `-logql-dotted-names` | string | `"auto"` | `extraArgs.logql-dotted-names` | label-browse-extensions |
 | `-metadata-default-lookback` | duration | `12h0m0s` | `extraArgs.metadata-default-lookback` | Default time window for /labels, /label/&#123;name&#125;/values, and /series when the client omits start/end. 0 disables (unbounded scan). |

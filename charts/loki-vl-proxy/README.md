@@ -18,6 +18,7 @@ helm upgrade --install loki-vl-proxy oci://ghcr.io/reliablyobserve/charts/loki-v
 | `extraArgs.cache-ttl` | `60s` | In-memory cache entry TTL |
 | `extraArgs.cache-max` | `50000` | Maximum in-memory cache entries |
 | `extraArgs.label-style` | _(binary default: underscores)_ | Label translation mode: `passthrough` or `underscores` |
+| `extraArgs.label-names-active-index` | _(binary default: false)_ | For unfiltered `GET /labels` ranges of up to an hour inside the last three hours, include names from all three hours even if the request predates all rows. With the flag off, exactly one hour uses the regular label inventory. Label values keep their own range. |
 | `extraArgs.metadata-field-mode` | _(binary default: translated)_ | Structured metadata exposure: `native`, `translated`, or `hybrid` |
 | `extraArgs.field-mapping-label-mode` | _(binary default: unset)_ | Names of `field-mapping` fields in label lists, stream and series labels, structured metadata and detected fields: unset (one name per field), `original`, `alias` or `both` |
 | `extraArgs.max-concurrent` | `64` | Per-replica in-flight request cap (excess gets `503`); also bounds concurrent backend operations. `0` = unlimited |

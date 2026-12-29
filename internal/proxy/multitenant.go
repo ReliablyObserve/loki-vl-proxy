@@ -428,13 +428,19 @@ func parseDetectedLineLimit(r *http.Request) int {
 }
 
 func (p *Proxy) multiTenantCacheKey(r *http.Request, endpoint string) (string, bool) {
+	// Each tenant may have a different live horizon or a narrower limit.
+	// Keep the per-tenant entries instead of reusing an unqualified merge.
+	if endpoint == "labels" && p.recentLabelRange(r, time.Now()) {
+		return "", false
+	}
 	if r.Method != http.MethodGet {
 		return "", false
 	}
 	if (endpoint == "query" || endpoint == "query_range") && requestCallsNow(r.FormValue("query")) {
 		return "", false // a template that calls now: the merged answer depends on when it ran
 	}
-	if endpoint == "patterns" || endpoint == "index_stats" || endpoint == "volume" || endpoint == "volume_range" || endpoint == "detected_labels" || endpoint == "detected_fields" || endpoint == "detected_field_values" || endpoint == "series" || endpoint == "labels" || endpoint == "label_values" || endpoint == "query" || endpoint == "query_range" {
+	switch endpoint {
+	case "patterns", "index_stats", "volume", "volume_range", "detected_labels", "detected_fields", "detected_field_values", "series", "labels", "label_values", "query", "query_range":
 		key := "mt:" + endpoint + ":" + r.Header.Get("X-Scope-OrgID") + ":" + r.URL.RawQuery
 		switch endpoint {
 		case "labels", "index_stats", "volume", "volume_range", "detected_labels", "detected_fields":

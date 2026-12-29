@@ -1,0 +1,171 @@
+package proxy
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"math"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+)
+
+// An active index is a single stream-name snapshot. Merging cached
+// calendar buckets can introduce a name outside the live horizon.
+type activeLabelListingKey struct{}
+
+type activeLabelListing struct {
+	at  time.Time
+	cut int64
+}
+
+// A row on each side of a cut proves overlap for any window containing
+// that cut. Keep the cut and the complete answer together, only for the
+// remaining freshness budget of the observation. A hit never renews it.
+func (p *Proxy) recentLabelProof(r *http.Request) (string, []byte) {
+	if p.cache == nil || p.metadataMaxStaleness <= 0 {
+		return "", nil
+	}
+	key := p.canonicalReadCacheKey("labels", r.Header.Get("X-Scope-OrgID"), labelWindowRequest(r, "", ""), "@label-cut-v1")
+	raw, _, _, ok := p.cacheGetWithAge(r.Context(), p.cache, key)
+	if !ok || len(raw) <= 8 {
+		return key, nil
+	}
+	cut := int64(binary.BigEndian.Uint64(raw))
+	a, b, ok := parseLokiTimeRangeToUnixNano(r.FormValue("start"), r.FormValue("end"))
+	if !ok || floorToMillisecond(a) > cut || floorToMillisecond(b) < cut {
+		return key, nil
+	}
+	return key, raw[8:]
+}
+
+func (p *Proxy) storeRecentLabelProof(key string, listing *activeLabelListing, body []byte, ttl time.Duration) {
+	if key == "" || listing.cut == 0 || len(body) > math.MaxInt-8 || metadataListPayloadEmpty(body) {
+		return
+	}
+	left := slices.Min([]time.Duration{ttl / 2, p.metadataMaxStaleness, p.recentTailRefreshMaxStaleness}) - time.Since(listing.at)
+	if left <= 0 {
+		return
+	}
+	raw := make([]byte, 8+len(body))
+	binary.BigEndian.PutUint64(raw, uint64(listing.cut))
+	copy(raw[8:], body)
+	p.cache.SetLocalOnlyWithTTL(key, raw, left)
+}
+
+var errLiveNamesUnavailable = errors.New("live stream name listing unavailable")
+
+// A recent unfiltered label lookup can include a stream that wrote before
+// the requested start or after its end. Use the same live stream horizon as
+// Show context. Only expand a window fully inside it. In particular a past
+// day, a selector and a search must keep their own bounds.
+func (p *Proxy) activeLabelWindow(r *http.Request, now time.Time) bool {
+	if r.Method != http.MethodGet || r.FormValue("query") != "" || p.labelSearchParam(r) != "" || !p.supportsStreamMetadataEndpoints() {
+		return false
+	}
+	if !p.recentLabelRange(r, now) {
+		return false
+	}
+	limits := p.queryLimitsFor(r.Header.Get("X-Scope-OrgID"))
+	return limits.MaxQueryLookback == 0 && (limits.MaxQueryLength == 0 || limits.MaxQueryLength >= labelIngesterWindow)
+}
+
+func isHourlyLabelRequest(r *http.Request) bool {
+	a, b, ok := parseLokiTimeRangeToUnixNano(r.FormValue("start"), r.FormValue("end"))
+	return ok && b-a == int64(time.Hour)
+}
+
+func liveLabelRequest(r *http.Request, now time.Time) *http.Request {
+	return labelWindowRequest(r, strconv.FormatInt(now.Add(-labelIngesterWindow).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10))
+}
+
+func (p *Proxy) recentLabelRange(r *http.Request, now time.Time) bool {
+	a, b, ok := parseLokiTimeRangeToUnixNano(r.FormValue("start"), r.FormValue("end"))
+	if !ok || b <= a || a < now.Add(-labelIngesterWindow).UnixNano() || b > now.UnixNano() {
+		return false
+	}
+	// A full hour is the smallest pre-warmed inventory preset. Preserve
+	// its edge refresh budget while the end is still unsealed. A moved
+	// hour outside the live edge cannot use the preset to prove overlap.
+	width := time.Duration(b - a)
+	return width < time.Hour || width == time.Hour && (p.labelNamesActiveIndex || b <= now.Add(-metadataInventorySealLag).UnixNano())
+}
+
+// For a bounded index, read disjoint portions of the live horizon. Names
+// in the middle prove overlap. A gap also overlaps when observations
+// bracket it. A stream solely before or after it proves neither.
+// All reads use the original translated scope and ordinary admission.
+func (p *Proxy) readRecentLabelNames(ctx context.Context, params url.Values, listing *activeLabelListing) ([]string, error) {
+	now := listing.at
+	const path = "/select/logsql/stream_field_names"
+	ctx = p.withReadOperation(ctx, opDirect)
+	var merged []vlValueHits
+	if p.labelNamesActiveIndex {
+		items, err := p.fetchVLListingOnce(ctx, path, params)
+		if err != nil {
+			return nil, err
+		}
+		merged = items
+	} else {
+		a, b, ok := parseLokiTimeRangeToUnixNano(params.Get("start"), params.Get("end"))
+		if !ok {
+			return p.fetchVLFieldNames(ctx, path, params)
+		}
+		// The metadata handler already advanced the VL end by a millisecond.
+		// The published index stops before a query ending at its first row.
+		bounds := [4]int64{floorToMillisecond(now.Add(-labelIngesterWindow).UnixNano()), a, b - int64(time.Millisecond), floorToMillisecond(now.UnixNano()) + int64(time.Millisecond)}
+		var parts [3][]vlValueHits
+		g, child := errgroup.WithContext(ctx)
+		g.SetLimit(max(1, p.metadataInventoryParallelism))
+		for i := range parts {
+			if bounds[i] >= bounds[i+1] {
+				continue
+			}
+			g.Go(func() error {
+				// Keep the hourly inventory reusable by the next moved
+				// window. The two sides only supply live scope evidence.
+				read := p.fetchVLListingOnce
+				if i == 1 && bounds[2]-bounds[1] == int64(time.Hour) {
+					read = p.fetchVLListing
+				}
+				rows, err := read(child, path, withTimeRange(params, bounds[i], bounds[i+1]))
+				parts[i] = rows
+				return err
+			})
+		}
+		if err := g.Wait(); err != nil {
+			return nil, err
+		}
+		if len(parts[1]) == 0 && (len(parts[0]) == 0 || len(parts[2]) == 0) {
+			return nil, nil
+		}
+		if len(parts[0]) > 0 {
+			listing.cut = bounds[1]
+		} else if len(parts[2]) > 0 {
+			listing.cut = bounds[2]
+		}
+		merged = mergeVLValueHits(parts[:]...)
+		if err := p.checkMergedListingCap(ctx, path, merged); err != nil {
+			return nil, err
+		}
+	}
+	names := listingValues(merged)
+	p.labelsFor(ctx).LearnStreamFieldAliases(names)
+	return names, nil
+}
+
+func reportRecentLabelCache(ctx context.Context, hit bool) {
+	if hit {
+		setCacheResult(ctx, cacheResultHit)
+		return
+	}
+	setCacheResult(ctx, "miss")
+}
+
+func (p *Proxy) prefetchLabelInventory(r *http.Request, recent bool) bool {
+	return !recent || !p.labelNamesActiveIndex && isHourlyLabelRequest(r)
+}

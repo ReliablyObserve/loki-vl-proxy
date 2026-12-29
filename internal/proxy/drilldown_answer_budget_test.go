@@ -80,6 +80,11 @@ func ddAnswerRequest(t *testing.T, mux *http.ServeMux, path, tenant string, end 
 	began := time.Now()
 	mux.ServeHTTP(rec, req)
 	out := edgeResponse{code: rec.Code, stale: rec.Header().Get(staleResponseHeader) != "", took: time.Since(began)}
+	if out.code == http.StatusOK && (path == "/loki/api/v1/labels" || path == "/loki/api/v1/label/app/values") {
+		if got := rec.Header().Get("Content-Type"); got != "application/json; charset=UTF-8" {
+			t.Errorf("%s stale=%t: Content-Type %q, want Loki JSON with UTF-8", path, out.stale, got)
+		}
+	}
 	var body struct {
 		Data    []string `json:"data"`
 		Entries int64    `json:"entries"`

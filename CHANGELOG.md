@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Set `-label-names-active-index=true` to share the last three hours of stream names
+  across recent unfiltered Explore lookups up to one hour, including empty windows.
+
+### Fixed
+
+- Short unfiltered `/labels` requests can now show sparse stream names even before
+  a wider request fills the cache. By default short windows and shifted hours must
+  intersect observed stream activity in the last three hours. The live one-hour
+  preset keeps its existing warmup.
+- Preserve the UTF-8 content type of label listings during refresh and shared reads.
+
 ## [2.503.0] - 2026-12-29
 
 ### Fixed

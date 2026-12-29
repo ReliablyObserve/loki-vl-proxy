@@ -1,0 +1,30 @@
+{
+  "status": "success",
+  "data": [
+    "Ab__C",
+    "__x",
+    "_x",
+    "a_",
+    "a__b",
+    "a_b",
+    "app",
+    "case",
+    "cluster",
+    "component",
+    "container",
+    "db",
+    "db_name",
+    "detected_level",
+    "env",
+    "gpu",
+    "instrumentation",
+    "job",
+    "level",
+    "namespace",
+    "pipeline",
+    "pod",
+    "role",
+    "service_name",
+    "version"
+  ]
+}
