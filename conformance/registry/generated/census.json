@@ -1106,6 +1106,9 @@
     "semantics/listed-parser-metric-sort-labels | gap:open",
     "semantics/listed-parser-metric-sort-labels | query",
     "semantics/live-request-not-cancelled-by-sibling | compare:exact",
+    "semantics/log-cutoff-stream-order | compare:observed",
+    "semantics/log-cutoff-stream-order | gap:open",
+    "semantics/log-cutoff-stream-order | query",
     "semantics/log-entries-differ-same-count | compare:observed",
     "semantics/log-entries-differ-same-count | gap:open",
     "semantics/log-entries-differ-same-count | query",
@@ -1847,8 +1850,8 @@
     "semantics/ungrouped-sum-skips-unpack | compare:exact",
     "semantics/ungrouped-sum-skips-unpack | perf",
     "semantics/ungrouped-sum-skips-unpack | query",
-    "semantics/unknown-pipeline-stage-error-text | compare:observed",
-    "semantics/unknown-pipeline-stage-error-text | gap:open",
+    "semantics/unknown-pipeline-stage-error-text | compare:exact",
+    "semantics/unknown-pipeline-stage-error-text | gap:fixed",
     "semantics/unpack-error-details-of-another-line | compare:observed",
     "semantics/unpack-error-details-of-another-line | gap:fixed",
     "semantics/unpack-error-details-of-another-line | query",
@@ -3148,6 +3151,7 @@
     "internal/proxy/listed_window_chunks_test.go | metric-series-identity",
     "internal/proxy/listed_window_chunks_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/proxy/log_body_test.go | observability-slow-query-log",
+    "internal/proxy/log_cutoff_test.go | semantics/log-cutoff-stream-order",
     "internal/proxy/log_drop_keep_test.go | architecture-syntax-package-layering",
     "internal/proxy/log_parse_error_labels_bench_test.go | semantics/json-error-labels-on-log-rows",
     "internal/proxy/log_parse_error_labels_test.go | semantics/json-error-labels-on-log-rows",
@@ -5262,6 +5266,7 @@
     "test/e2e-compat/query_semantics_matrix_test.go | range_function-rate",
     "test/e2e-compat/query_semantics_matrix_test.go | semantics/empty-label-list-omits-data",
     "test/e2e-compat/query_semantics_matrix_test.go | semantics/json-parser-error-conditional-unpack",
+    "test/e2e-compat/query_semantics_matrix_test.go | semantics/log-cutoff-stream-order",
     "test/e2e-compat/query_semantics_matrix_test.go | semantics/logfmt-level-group-membership-residual",
     "test/e2e-compat/query_semantics_matrix_test.go | semantics/metric-sample-precision",
     "test/e2e-compat/query_semantics_matrix_test.go | semantics/regexp-cold-tier-inexact-below-vl-1-56",
@@ -5603,14 +5608,14 @@
   "counts": {
     "case_consumers": {
       "any": 66,
-      "api": 134,
+      "api": 135,
       "drilldown": 91,
       "explore": 435,
       "grafana-datasource": 5,
       "operator": 33
     },
     "claiming_tests": {
-      "go": 1343,
+      "go": 1344,
       "playwright": 3
     },
     "page_kinds": {
@@ -5624,8 +5629,8 @@
       "any_non_empty": 4,
       "detected_field_sample": 5,
       "empty_label_list": 3,
-      "expect:client_error": 12,
-      "log_entries": 62,
+      "expect:client_error": 13,
+      "log_entries": 64,
       "metric_points": 192,
       "ordered_metric_points": 1,
       "pattern_samples": 1,
@@ -5635,7 +5640,7 @@
     "shape_covers_distinct": 187,
     "shapes_path_only": 10,
     "unwired_items": 208,
-    "wired_items": 719
+    "wired_items": 720
   },
   "gates": [
     "A/B shape selection",
@@ -6093,6 +6098,7 @@
     "invalid_rate_missing_range",
     "invalid_sort_desc_on_log_query",
     "invalid_sort_on_log_query",
+    "invalid_terminal_stage",
     "invalid_topk_on_log_query",
     "json_detected_level_volume_exact_filter",
     "json_detected_level_volume_placeholder_filter",
@@ -6125,6 +6131,8 @@
     "line_format_line_function",
     "line_format_sprig_functions",
     "line_format_timestamp_function",
+    "log_cutoff_backward",
+    "log_cutoff_forward",
     "logfmt_detected_level_exact_filter",
     "logfmt_detected_level_volume_backtick_filter",
     "logfmt_detected_level_volume_escape_lines_filter",
