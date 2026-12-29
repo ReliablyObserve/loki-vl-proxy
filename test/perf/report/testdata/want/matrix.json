@@ -1,0 +1,2861 @@
+{
+ "label": "synthetic",
+ "date": "2026-12-29",
+ "set": "synthetic",
+ "description": "every branch of summarize",
+ "baseline": "base",
+ "candidate": "pr",
+ "reference": "loki",
+ "profile": "loki-defaults",
+ "not_like_for_like": [],
+ "runs": 3,
+ "valid": true,
+ "restart_before": 0,
+ "restart_after": 1,
+ "noise": 0.25,
+ "refresh_s": null,
+ "refresh_runs": null,
+ "timing": "warm",
+ "verdicts": {
+  "faster": 1,
+  "broken": 2,
+  "fixed": 5,
+  "same": 4,
+  "slower": 1
+ },
+ "result_differs_from_reference": 5,
+ "result_differs_preexisting": 1,
+ "stale_answers": {
+  "base": 9,
+  "pr": 10,
+  "loki": 9
+ },
+ "rows": [
+  {
+   "shape": "S1 faster",
+   "range": "1h",
+   "p50": {
+    "base": 0.825,
+    "pr": 0.11,
+    "loki": 0.425
+   },
+   "p95": {
+    "base": 0.847,
+    "pr": 0.119,
+    "loki": 0.448
+   },
+   "cold": {
+    "base": 0.9,
+    "pr": 0.2,
+    "loki": 0.5
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 3.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 3,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 2,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "reuse": {
+    "base": {
+     "cold": {
+      "vl_calls": 0.0,
+      "vl_bytes": 0.0,
+      "rss_max_sampled_bytes": 50.0,
+      "rss_samples": 2,
+      "cpu_samples": 2,
+      "cpu_seconds": 0.01
+     },
+     "repeat": {
+      "cpu_samples": 2.0,
+      "rss_max_sampled_bytes": 50.0,
+      "rss_samples": 2.0,
+      "vl_bytes": 15.0,
+      "vl_calls": 1.5,
+      "cpu_seconds": 0.025,
+      "metric_runs_expected": 2,
+      "rss_runs_measured": 2,
+      "cpu_runs_measured": 2
+     },
+     "exact_repeat_problem": "the repeat called VictoriaLogs"
+    },
+    "pr": {
+     "cold": null,
+     "repeat": {
+      "cpu_samples": 2.0,
+      "rss_max_sampled_bytes": 41.5,
+      "rss_samples": 2.0,
+      "vl_bytes": 20.0,
+      "vl_calls": 2.0,
+      "cpu_seconds": 0.002,
+      "metric_runs_expected": 2,
+      "rss_runs_measured": 2,
+      "cpu_runs_measured": 2
+     },
+     "exact_fill": {
+      "vl_calls": 2.0,
+      "vl_bytes": 20.0,
+      "rss_max_sampled_bytes": 50.0,
+      "rss_samples": 2,
+      "cpu_samples": 2,
+      "cpu_seconds": 0.1
+     },
+     "exact_repeat": {
+      "vl_calls": 0.0,
+      "vl_bytes": 0.0,
+      "rss_max_sampled_bytes": 50.0,
+      "rss_samples": 2,
+      "cpu_samples": 2,
+      "cpu_seconds": 0.0
+     }
+    }
+   },
+   "stale": [
+    "base",
+    "pr",
+    "loki"
+   ],
+   "cache": {
+    "loki": {
+     "cold": {
+      "result": {
+       "entriesFound": 2,
+       "entriesRequested": 4,
+       "bytesReceived": 0.0
+      },
+      "statsResult": {
+       "entriesFound": 9,
+       "entriesRequested": 9
+      }
+     },
+     "warm": {
+      "result": {
+       "entriesFound": 0,
+       "entriesRequested": 8,
+       "bytesReceived": 0
+      },
+      "statsResult": {
+       "entriesFound": 18,
+       "entriesRequested": 18
+      }
+     }
+    }
+   },
+   "cold_cache_served": [
+    "loki"
+   ],
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "same",
+   "verdict": "faster",
+   "speedup": 7.5
+  },
+  {
+   "shape": "S2 broken",
+   "range": "1h",
+   "p50": {
+    "base": 0.3,
+    "pr": 0.3,
+    "loki": 0.3
+   },
+   "p95": {
+    "base": 0.3,
+    "pr": 0.3,
+    "loki": 0.3
+   },
+   "cold": {
+    "base": 0.3,
+    "pr": 0.3,
+    "loki": 0.3
+   },
+   "status": {
+    "base": "200",
+    "pr": "500",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 500,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 500,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 500,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": false,
+      "measured": 0,
+      "resource_runs": 0,
+      "start": null,
+      "end": null
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base",
+    "loki"
+   ],
+   "parity_vs_reference": "differs",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "differs",
+   "verdict": "broken",
+   "reuse": {
+    "pr": {
+     "exact_repeat_problem": "second wins"
+    }
+   },
+   "speedup": null
+  },
+  {
+   "shape": "S3 base rejects",
+   "range": "1h",
+   "p50": {
+    "base": 0.01,
+    "pr": 0.2,
+    "loki": 0.25
+   },
+   "p95": {
+    "base": 0.01,
+    "pr": 0.2,
+    "loki": 0.25
+   },
+   "cold": {
+    "base": 0.01,
+    "pr": 0.2,
+    "loki": 0.25
+   },
+   "status": {
+    "base": "400",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120,
+      "corrected_rejections": [
+       {
+        "run": 0,
+        "status": 400,
+        "proof": "rejection:p1",
+        "signature": "ERR 400 parse"
+       },
+       {
+        "run": 1,
+        "status": 400,
+        "proof": "rejection:p1",
+        "signature": "ERR 400 parse"
+       },
+       {
+        "run": 2,
+        "status": 400,
+        "proof": "rejection:p1",
+        "signature": "ERR 400 parse"
+       }
+      ]
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "pr",
+    "loki"
+   ],
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "differs",
+   "parity_vs_baseline": "n/a",
+   "base_comparison_note": "Base-relative cost and speedup unavailable: base rejected the query.",
+   "verdict": "fixed",
+   "speedup": null
+  },
+  {
+   "shape": "S4 rejected like Loki",
+   "range": "1h",
+   "p50": {
+    "base": 0.2,
+    "pr": 0.01,
+    "loki": 0.02
+   },
+   "p95": {
+    "base": 0.2,
+    "pr": 0.01,
+    "loki": 0.02
+   },
+   "cold": {
+    "base": 0.2,
+    "pr": 0.01,
+    "loki": 0.02
+   },
+   "status": {
+    "base": "200",
+    "pr": "400",
+    "loki": "400"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 400,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 400,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 400,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base"
+   ],
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "differs",
+   "parity_vs_baseline": "differs",
+   "note": "now rejected exactly as the reference rejects it",
+   "verdict": "fixed",
+   "speedup": null
+  },
+  {
+   "shape": "S5 stale | piped",
+   "range": "1h",
+   "p50": {
+    "base": 0.2,
+    "pr": 0.21,
+    "loki": 0.3
+   },
+   "p95": {
+    "base": 0.2,
+    "pr": 0.21,
+    "loki": 0.3
+   },
+   "cold": {
+    "base": 0.2,
+    "pr": 0.21,
+    "loki": 0.3
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "cache"
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "ranked"
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "cache"
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "ranked"
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": false,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "pr"
+   ],
+   "cache": {
+    "loki": {
+     "cold": {
+      "result": {
+       "entriesFound": 4,
+       "entriesRequested": 4
+      }
+     },
+     "warm": null
+    }
+   },
+   "cold_cache_served": [
+    "loki"
+   ],
+   "reference_skipped": {
+    "cache": 1,
+    "ranked": 1
+   },
+   "parity_vs_reference": "differs",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "differs",
+   "verdict": "same",
+   "speedup": 0.95
+  },
+  {
+   "shape": "S6 stitched",
+   "range": "1h",
+   "p50": {
+    "base": 1.0,
+    "pr": 1.0,
+    "loki": 30.0
+   },
+   "p95": {
+    "base": 1.0,
+    "pr": 1.0,
+    "loki": 30.0
+   },
+   "cold": {
+    "base": 1.0,
+    "pr": 1.0,
+    "loki": 30.0
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "0"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 0,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "unavailable"
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 0,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "unavailable"
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": false,
+      "measured": 2,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000060,
+      "stitched": 2
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base",
+    "pr"
+   ],
+   "parity_vs_reference": "differs",
+   "baseline_parity_vs_reference": "differs",
+   "parity_vs_baseline": "same",
+   "verdict": "same",
+   "speedup": 1.0
+  },
+  {
+   "shape": "S7 corrects base",
+   "range": "1h",
+   "p50": {
+    "base": 0.1,
+    "pr": 0.5,
+    "loki": 0.4
+   },
+   "p95": {
+    "base": 0.1,
+    "pr": 0.5,
+    "loki": 0.4
+   },
+   "cold": {
+    "base": 0.1,
+    "pr": 0.5,
+    "loki": 0.4
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": false,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": false,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": false,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "original_window_correctness": {
+    "matrix": {
+     "proof": {
+      "complete": true,
+      "end": 1800000000,
+      "targets": {
+       "base": {
+        "parity_vs_reference": "differs"
+       },
+       "pr": {
+        "parity_vs_reference": "same"
+       }
+      }
+     },
+     "target_urls": {
+      "base": "http://b",
+      "pr": "http://p",
+      "loki": "http://l"
+     },
+     "measured": {
+      "base": {
+       "status": 200,
+       "end": 1800000000,
+       "history_start": 1799990000,
+       "response_bytes": 100,
+       "body_sha256": null,
+       "answer_proof": "answer",
+       "request_url": null
+      },
+      "pr": {
+       "status": 200,
+       "end": 1800000000,
+       "history_start": 1799990000,
+       "response_bytes": 100,
+       "body_sha256": null,
+       "answer_proof": "answer",
+       "request_url": null
+      },
+      "loki": {
+       "status": 200,
+       "end": 1800000000,
+       "history_start": 1799990000,
+       "response_bytes": 100,
+       "body_sha256": null,
+       "answer_proof": "answer",
+       "request_url": null
+      }
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base",
+    "pr",
+    "loki"
+   ],
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "differs",
+   "parity_vs_baseline": "differs",
+   "note": "the base's answer differs from the reference's and the candidate's equals it",
+   "verdict": "fixed",
+   "speedup": 0.2
+  },
+  {
+   "shape": "S8 error series",
+   "range": "1h",
+   "p50": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "p95": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "cold": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null,
+      "error_series": {
+       "verified": true,
+       "same_series_bytes": true,
+       "lines": 3,
+       "metric_sha256": "a",
+       "proxy_sha256": "a"
+      }
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null,
+      "error_series": {
+       "verified": false,
+       "same_series_bytes": true,
+       "lines": 3,
+       "metric_sha256": "a",
+       "proxy_sha256": "a",
+       "problem": "series differ"
+      }
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null,
+      "error_series": {
+       "verified": true,
+       "same_series_bytes": true,
+       "lines": 3,
+       "metric_sha256": "a",
+       "proxy_sha256": "a"
+      }
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base",
+    "pr",
+    "loki"
+   ],
+   "parity_vs_reference": "differs",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "same",
+   "verdict": "broken",
+   "speedup": null,
+   "note": "Unverified Loki HTTP 400 response",
+   "error_series_failures": [
+    {
+     "phase": "matrix",
+     "run": 1,
+     "problem": "series differ"
+    }
+   ]
+  },
+  {
+   "shape": "S9 base unwell",
+   "range": "1h",
+   "p50": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "p95": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "cold": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "status": {
+    "base": "200/500",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 500,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": false,
+      "measured": 2,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120,
+      "corrected_rejections": [
+       {
+        "run": 1,
+        "status": 500,
+        "proof": "failure:f",
+        "signature": "ERR boom"
+       }
+      ]
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base",
+    "pr",
+    "loki"
+   ],
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "differs",
+   "parity_vs_baseline": "same",
+   "verdict": "fixed",
+   "speedup": null
+  },
+  {
+   "shape": "S10 \u00fcn\u00efcode \u2014 \ud835\udd18 \u2713",
+   "range": "24h",
+   "p50": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "p95": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "cold": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "unavailable"
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": false,
+      "measured": 2,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000060
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base",
+    "pr",
+    "loki"
+   ],
+   "parity_vs_reference": "same series, sum \u00b10.50%",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "same series, sum \u00b10.50%",
+   "verdict": "same",
+   "speedup": 1.0
+  },
+  {
+   "shape": "S11 base fails always",
+   "range": "1h",
+   "p50": {
+    "base": 0.05,
+    "pr": 0.2,
+    "loki": 0.2
+   },
+   "p95": {
+    "base": 0.05,
+    "pr": 0.2,
+    "loki": 0.2
+   },
+   "cold": {
+    "base": 0.05,
+    "pr": 0.2,
+    "loki": 0.2
+   },
+   "status": {
+    "base": "500",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 500,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 500,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 500,
+      "loki_status": 200,
+      "code_match": false,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120,
+      "corrected_rejections": [
+       {
+        "run": 0,
+        "status": 500,
+        "proof": "failure:same",
+        "signature": "ERR boom"
+       },
+       {
+        "run": 1,
+        "status": 500,
+        "proof": "failure:same",
+        "signature": "ERR boom"
+       },
+       {
+        "run": 2,
+        "status": 500,
+        "proof": "failure:same",
+        "signature": "ERR boom"
+       }
+      ]
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "pr",
+    "loki"
+   ],
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "differs",
+   "parity_vs_baseline": "n/a",
+   "base_comparison_note": "Base-relative cost and speedup unavailable: base failed on the query with an internal error.",
+   "verdict": "fixed",
+   "speedup": null
+  },
+  {
+   "shape": "S12 slower",
+   "range": "1h",
+   "p50": {
+    "base": 1.0,
+    "pr": 2.0,
+    "loki": 1.0
+   },
+   "p95": {
+    "base": 1.0,
+    "pr": 2.0,
+    "loki": 1.0
+   },
+   "cold": {
+    "base": 1,
+    "pr": 2,
+    "loki": 1
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": false,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": false,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": false,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "stale": [
+    "base",
+    "pr",
+    "loki"
+   ],
+   "parity_vs_reference": "differs",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "differs",
+   "verdict": "slower",
+   "speedup": 0.5
+  },
+  {
+   "shape": "S13 loki rejects",
+   "range": "1h",
+   "p50": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "p95": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "cold": {
+    "base": 0.1,
+    "pr": 0.1,
+    "loki": 0.1
+   },
+   "status": {
+    "base": "400",
+    "pr": "400",
+    "loki": "400"
+   },
+   "vl_cpu_max": {
+    "base": 1.5,
+    "pr": 1.5,
+    "loki": 1.5
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1800000000,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1800000060,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1800000120,
+      "covers": [],
+      "route": "r",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "hit",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": null,
+      "status": 400,
+      "loki_status": 400,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null
+     }
+    ]
+   },
+   "runtime_samples": {
+    "matrix": {
+     "base": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "pr": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     },
+     "loki": {
+      "complete": true,
+      "measured": 3,
+      "resource_runs": 0,
+      "start": 1799990000,
+      "end": 1800000120
+     }
+    }
+   },
+   "response_bytes": {
+    "base": 100,
+    "pr": 100,
+    "loki": 100
+   },
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "n/a",
+   "verdict": "same",
+   "speedup": null
+  }
+ ],
+ "pattern_waits": [
+  {
+   "shape": "S1 faster",
+   "waited_s": 1.5
+  }
+ ]
+}
