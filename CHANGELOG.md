@@ -9,15 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Buffered, unsplit log queries in the Loki-compatible profile check tied streams at the result limit.
-  This can require another VictoriaLogs read for the cutoff timestamp. A final label rename removes
-  its source, and streams merged by a drop retain their order at equal timestamps.
-- A bare, unknown pipeline name reports the missing operator at the next token or the end of the query.
 - An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
   `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
   range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the
   total of every line. The inner `without` is read as for a lone `without` aggregation, and each `sum`, `count`, `min`,
   `max` or `avg` above it folds that answer again as it is built, as Loki does.
+
+## [2.502.0] - 2026-12-29
+
+### Fixed
+
+- After an upgrade, log range queries now ignore earlier cached answers and windows that could
+  omit a stream at a tied timestamp. Existing metric cache keys stay valid.
+- Buffered, unsplit log queries in the Loki-compatible profile check tied streams at the result limit.
+  This can require another VictoriaLogs read for the cutoff timestamp. A final label rename removes
+  its source, and streams merged by a drop retain their order at equal timestamps.
+- A bare, unknown pipeline name reports the missing operator at the next token or the end of the query.
 
 ## [2.501.0] - 2026-12-28
 

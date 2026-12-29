@@ -1,0 +1,9 @@
+# name | summarize arguments after RAW (the raw file first, relative to testdata)
+matrix | raw-matrix.json --baseline base --candidate pr --label synthetic
+matrix-refresh | raw-matrix.json --baseline base --candidate pr --label synthetic-refresh --refresh raw-refresh.json
+matrix-cold | raw-matrix.json --baseline base --candidate pr --label cold --cold --tolerance 0.001 --noise 0.1 --min-delta 0.01
+matrix-swapped | raw-matrix.json --baseline pr --candidate base --reference loki --label swapped --noise 0.5
+unlike | raw-unlike.json --baseline base --candidate pr --label unlike --refresh raw-refresh.json
+recorded-a | raw-recorded-a.json --baseline base --candidate pr --label pr-smoke-a --noise 0.25 --min-delta 0.05
+recorded-b | raw-recorded-b.json --baseline base --candidate pr --label pr-smoke-b
+recorded-c | raw-recorded-c.json --baseline base --candidate pr --label pr-smoke-c

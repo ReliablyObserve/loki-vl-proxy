@@ -84,8 +84,96 @@ jobs:
           python3 scripts/ci/changelog_release.py notes --repo . --rev HEAD --prev-tag "${LATEST_TAG}" --version "${NEXT_VERSION}" > "${RUNNER_TEMP}/release-section.md"
           grep -qE '^(### |- )' "${RUNNER_TEMP}/release-section.md"
 
-  validate-release:
+  # The release validation tests, in parallel jobs: one `go test ./...` passed its 30 minute
+  # package timeout in internal/proxy (runs 52506957325 and 52512158852, December 29, 2026; the
+  # green runs before took 22 to 32 minutes). Each job runs a share of the top-level tests of
+  # internal/proxy and internal/querycorpus (`rest`: every other package) through
+  # scripts/ci/go_test_unit.sh, the runner of the CI test shards, without -race and with -count=1,
+  # as the one run did. Every test of the commit runs in exactly one job (validate-release checks
+  # it). A failing test fails its job, which is named with its output, and no release follows.
+  #
+  # The jobs check out main, the harness, and test the release commit in a tree of its own, added
+  # only after the commit is shown to be in main's history: the commit prepare-release computed
+  # the version from is the one tested, and nothing but main's code runs outside its tests.
+  release-tests:
+    name: release-tests (${{ matrix.shard }})
     needs: prepare-release
+    if: needs.prepare-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [rest, "1", "2", "3", "4", "5", "6"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0
+          ref: main
+          persist-credentials: false
+
+      - name: Add the release commit's tree
+        env:
+          RELEASE_SHA: ${{ needs.prepare-release.outputs.release_sha }}
+          TREE: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a commit: ${RELEASE_SHA}"; exit 1; }
+          git merge-base --is-ancestor "$RELEASE_SHA" origin/main || { echo "::error::${RELEASE_SHA} is not in main's history"; exit 1; }
+          git worktree add --detach "$TREE" "$RELEASE_SHA"
+          test "$(git -C "$TREE" rev-parse HEAD)" = "$RELEASE_SHA"
+
+      # No Go cache: this job runs a commit chosen at run time, and a release
+      # build must neither read nor write a cache that commit's code could shape.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+
+      - name: Run release validation tests
+        shell: bash
+        env:
+          UNIT_ROOT: ${{ runner.temp }}/release
+          UNIT_SHARD: ${{ matrix.shard }}
+          UNIT_SHARDS: "6"
+          UNIT_RACE: "0"
+          UNIT_COUNT1: "1"
+          UNIT_TIMEOUT: 30m
+          UNIT_SHARD_DIR: ${{ github.workspace }}/shard-out
+          COVERPROFILE: ${{ github.workspace }}/shard-out/coverage.out
+        run: |
+          set -uo pipefail
+          mkdir -p shard-out
+          status=0
+          scripts/ci/go_test_unit.sh > test-results.json 2> test-stderr.log || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::unit tests of shard ${UNIT_SHARD} failed while validating the release"
+            python3 scripts/ci/failing_test_output.py test-results.json || true
+            tail -20 test-stderr.log || true
+            exit "$status"
+          fi
+          # The outcome of every test, for the check that the shards ran each one exactly once and for the count.
+          jq -cR 'fromjson? | select(.Test != null and (.Action == "pass" or .Action == "skip"))
+                  | {Action, Package, Test, Elapsed}' test-results.json > shard-out/unit-results.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: release-tests-${{ matrix.shard }}
+          path: shard-out/
+          retention-days: 1
+          if-no-files-found: error
+
+  # The shards together: they gate the release (this job runs only when every one passed) and
+  # give the test count and the coverage of the metadata pull request, as the one run did. Like
+  # release-tests it checks out main and reads the release commit in a tree of its own; it runs
+  # no code of that tree.
+  validate-release:
+    needs: [prepare-release, release-tests]
     if: needs.prepare-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -98,11 +186,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           fetch-depth: 0
-          ref: ${{ needs.prepare-release.outputs.release_sha }}
+          ref: main
           persist-credentials: false
 
-      # No Go cache: this job runs a commit chosen at run time, and a release
-      # build must neither read nor write a cache that commit's code could shape.
+      - name: Add the release commit's tree
+        env:
+          RELEASE_SHA: ${{ needs.prepare-release.outputs.release_sha }}
+          TREE: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a commit: ${RELEASE_SHA}"; exit 1; }
+          git merge-base --is-ancestor "$RELEASE_SHA" origin/main || { echo "::error::${RELEASE_SHA} is not in main's history"; exit 1; }
+          git worktree add --detach "$TREE" "$RELEASE_SHA"
+          test "$(git -C "$TREE" rev-parse HEAD)" = "$RELEASE_SHA"
+
+      # No Go cache, as in release-tests.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
           go-version: "1.27.5"
@@ -111,23 +209,31 @@ jobs:
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
 
-      # The release validation tests. One run of the suite gates the release and gives the
-      # test count and the coverage; a failing test fails the step and is named. It ran twice
-      # before (about 23 minutes each), which held every queued release behind it.
-      # internal/proxy alone takes 7 to 10 minutes on a hosted runner, at Go's default 10m timeout.
-      - name: Run release validation tests and collect metrics
+      - name: Download the release test shards
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: release-tests-*
+          path: ${{ runner.temp }}/release-tests
+
+      # Fails when a test of the split packages ran in no shard or in two, or a shard left nothing.
+      # The count is of the passed tests of every package, the coverage that of the merged profile
+      # (a block several shards cover counts once as covered) and the lines those of the release
+      # commit's tree, as from the one `go test ./...`.
+      - name: Collect the release metrics
         id: metrics
+        shell: bash
+        env:
+          SHARDS: rest 1 2 3 4 5 6
+          FROM: ${{ runner.temp }}/release-tests
+          MERGED: ${{ runner.temp }}/release-tests-merged
+          TREE: ${{ runner.temp }}/release
         run: |
           set -euo pipefail
-          if ! go test ./... -count=1 -timeout=30m -json -coverprofile=coverage.out > test-results.json 2> test-stderr.log; then
-            echo "::error::unit tests failed while collecting release metrics"
-            python3 scripts/ci/failing_test_output.py test-results.json || true
-            tail -20 test-stderr.log || true
-            exit 1
-          fi
-          TESTS=$(jq -r 'select(.Action=="pass" and .Test != null) | .Test' test-results.json | wc -l | tr -d ' ')
-          COV=$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}' | tr -d '%')
-          CODE_LINES=$(git ls-files '*.go' | xargs wc -l | tail -1 | awk '{print $1}')
+          python3 scripts/ci/merge_unit_shards.py --shards-dir "$FROM" --dir-prefix release-tests- \
+            --out-dir "$MERGED" --shards "$SHARDS" --no-cache-profile --require-complete
+          TESTS=$(jq -r 'select(.Action=="pass" and .Test != null) | .Test' "$MERGED/unit-results.json" | wc -l | tr -d ' ')
+          COV=$(cd "$TREE" && go tool cover -func="$MERGED/coverage.out" | tail -1 | awk '{print $NF}' | tr -d '%')
+          CODE_LINES=$(cd "$TREE" && git ls-files '*.go' | xargs wc -l | tail -1 | awk '{print $1}')
           {
             echo "tests=${TESTS}"
             echo "coverage_pct=${COV}"
@@ -135,7 +241,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Helm lint
-        run: helm lint charts/loki-vl-proxy/
+        env:
+          TREE: ${{ runner.temp }}/release
+        run: helm lint "$TREE/charts/loki-vl-proxy/"
 
   # GitHub refuses the release bot's tag on a commit whose workflow files main has
   # changed since (its token has no workflow scope). Such a run ends here, green and

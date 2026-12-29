@@ -1,0 +1,1952 @@
+{
+ "set": "sub-second-step",
+ "description": "A step under a second, the one Grafana sends for a short panel (intervalMs 200 over 5 minutes, 1,500 points): every sample is a point at Loki's millisecond time (semantics/sub-second-step-grid). SS1 is a window of 5 s over the 200 ms step, SS2 the unwrap average over a 5 minute window that the CI trace of the Explore unwrap test asked, SS3 a window of 1 s. Run with the control set.",
+ "end": 1798475880,
+ "runs": 4,
+ "runtime_proof": false,
+ "targets": [
+  "base",
+  "pr",
+  "loki"
+ ],
+ "target_urls": {
+  "base": "http://127.0.0.1:23190",
+  "pr": "http://127.0.0.1:23192",
+  "loki": "http://127.0.0.1:23101"
+ },
+ "restart_before": "0",
+ "restart_after": "0",
+ "valid": true,
+ "cpu_samples_missed": 0,
+ "mode": "shifted",
+ "refresh_s": 0,
+ "profile": "loki-defaults",
+ "not_like_for_like": [],
+ "quiet_wait_s": 6.0,
+ "exact_repeat_age_s": null,
+ "exact_repeats": [],
+ "timeouts": [],
+ "rows": [
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.012,
+   "signature": "series=1 points=750 sum=107775",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484731,
+   "response_bytes": 18992,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.007,
+   "signature": "series=1 points=750 sum=107775",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 18992,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.018,
+   "signature": "series=1 points=750 sum=107775",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 19083,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 187
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.006,
+   "signature": "series=1 points=750 sum=107350",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 18969,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 343
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=750 sum=107350",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 18970,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 343
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.011,
+   "signature": "series=1 points=750 sum=107350",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 19084,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 13878
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 187
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=750 sum=109250",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 18970,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 389
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=750 sum=109250",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 18970,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 389
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.011,
+   "signature": "series=1 points=750 sum=109250",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 19084,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 16585
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 187
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=750 sum=108625",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 18969,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 455
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.006,
+   "signature": "series=1 points=750 sum=108625",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 18970,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 455
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS1 count_over_time 5s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.01,
+   "signature": "series=1 points=750 sum=108625",
+   "vl_cpu_max": 1.21,
+   "vl_cpu_avg": 1.21,
+   "at": 1798484732,
+   "response_bytes": 19095,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 19292
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 187
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.017,
+   "signature": "series=1 points=1501 sum=370591",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 4.205,
+   "at": 1798484733,
+   "response_bytes": 56456,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.014,
+   "signature": "series=1 points=1501 sum=370591",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 7.2,
+   "at": 1798484734,
+   "response_bytes": 56456,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.043,
+   "signature": "series=1 points=1501 sum=370591",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 7.2,
+   "at": 1798484734,
+   "response_bytes": 56590,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 2,
+     "entriesRequested": 2,
+     "bytesReceived": 374
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.007,
+   "signature": "series=1 points=1501 sum=366953",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 7.2,
+   "at": 1798484734,
+   "response_bytes": 56558,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 1345
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.007,
+   "signature": "series=1 points=1501 sum=366953",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 7.2,
+   "at": 1798484734,
+   "response_bytes": 56557,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 1345
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.036,
+   "signature": "series=1 points=1501 sum=366953",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 4.04,
+   "at": 1798484734,
+   "response_bytes": 56693,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 27495
+    },
+    "statsResult": {
+     "entriesFound": 2,
+     "entriesRequested": 2,
+     "bytesReceived": 374
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.008,
+   "signature": "series=1 points=1501 sum=364371",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 4.04,
+   "at": 1798484735,
+   "response_bytes": 56708,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 1455
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.007,
+   "signature": "series=1 points=1501 sum=364371",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 4.04,
+   "at": 1798484735,
+   "response_bytes": 56708,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 1455
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.029,
+   "signature": "series=1 points=1501 sum=364371",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 4.04,
+   "at": 1798484735,
+   "response_bytes": 56845,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 32900
+    },
+    "statsResult": {
+     "entriesFound": 2,
+     "entriesRequested": 2,
+     "bytesReceived": 374
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.009,
+   "signature": "series=1 points=1501 sum=363496",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 4.04,
+   "at": 1798484735,
+   "response_bytes": 56656,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 1562
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.007,
+   "signature": "series=1 points=1501 sum=363496",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 4.04,
+   "at": 1798484735,
+   "response_bytes": 56657,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 1562
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS2 json duration_ms avg by service, 5m window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.035,
+   "signature": "series=1 points=1501 sum=363496",
+   "vl_cpu_max": 7.2,
+   "vl_cpu_avg": 4.04,
+   "at": 1798484735,
+   "response_bytes": 56793,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 38303
+    },
+    "statsResult": {
+     "entriesFound": 2,
+     "entriesRequested": 2,
+     "bytesReceived": 374
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.007,
+   "signature": "series=1 points=150 sum=21555",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.88,
+   "at": 1798484736,
+   "response_bytes": 6719,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.007,
+   "signature": "series=1 points=150 sum=21555",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6719,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 0,
+   "end": 1798475880,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.018,
+   "signature": "series=1 points=150 sum=21555",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6812,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 1,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 187
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.006,
+   "signature": "series=1 points=150 sum=21470",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6696,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 374
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=150 sum=21470",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6697,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 374
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 1,
+   "end": 1798475820,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.01,
+   "signature": "series=1 points=150 sum=21470",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6821,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 3115
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 187
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=150 sum=21850",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6697,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 421
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=150 sum=21850",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6696,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 421
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 2,
+   "end": 1798475760,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.01,
+   "signature": "series=1 points=150 sum=21850",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6812,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 3659
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 187
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "pr",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=150 sum=21725",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6696,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 488
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "base",
+   "status": 200,
+   "seconds": 0.005,
+   "signature": "series=1 points=150 sum=21725",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6696,
+   "step_headers": {
+    "route": null,
+    "planner": "on",
+    "response_cache": "miss",
+    "eligibility": "phase"
+   },
+   "covers": [
+    "semantics/sub-second-step-grid",
+    "loki_api_v1_query_range"
+   ],
+   "vl_calls_header": 1,
+   "cache": {
+    "result": {
+     "entriesFound": 0,
+     "entriesRequested": 2,
+     "bytesReceived": 0
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 488
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  },
+  {
+   "shape": "SS3 rate by service, 1s window on a 200ms step",
+   "range": "5m-200ms",
+   "run": 3,
+   "end": 1798475700,
+   "target": "loki",
+   "status": 200,
+   "seconds": 0.011,
+   "signature": "series=1 points=150 sum=21725",
+   "vl_cpu_max": 0.88,
+   "vl_cpu_avg": 0.465,
+   "at": 1798484737,
+   "response_bytes": 6810,
+   "cache": {
+    "result": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 4203
+    },
+    "statsResult": {
+     "entriesFound": 1,
+     "entriesRequested": 1,
+     "bytesReceived": 187
+    },
+    "volumeResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "seriesResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "labelResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    },
+    "instantMetricResult": {
+     "entriesFound": 0,
+     "entriesRequested": 0,
+     "bytesReceived": 0
+    }
+   }
+  }
+ ],
+ "step_matrix": true
+}

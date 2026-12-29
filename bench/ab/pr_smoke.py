@@ -175,7 +175,7 @@ def raw_path(out, set_name, profile="", suffix=""):
 
 def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", ranges=None, label="pr-smoke",
                extra=(), refresh=None, profile="", unlike=()):
-    """perf_matrix.py for one set, then report.py summarize; returns the summary.
+    """perf_matrix.py for one set, then perfreport summarize (test/perf/cmd/perfreport); returns the summary.
 
     targets are (name, url) pairs: baseline, candidate, then Loki as 'loki'.
     refresh is (end, seconds per run, runs) for an extra refresh-mode pass whose
@@ -198,7 +198,7 @@ def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", rang
     subprocess.run(matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, initial_extra),
                    cwd=ROOT, check=True, stdout=sys.stderr)
     summary = os.path.join(out, f"summary-{set_name}{tag}.json")
-    report_cmd = [PY, os.path.join(HERE, "report.py"), "summarize", raw, "--baseline", targets[0][0],
+    report_cmd = ["go", "run", "./test/perf/cmd/perfreport", "summarize", raw, "--baseline", targets[0][0],
                   "--candidate", targets[1][0], "--label", f"{label}-{set_name}{tag}", "--save", summary,
                   "--noise", str(args.noise), "--min-delta", str(args.min_delta)]
     if refresh:

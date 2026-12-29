@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -384,4 +385,91 @@ func cutoffPipelineBackend(t *testing.T, ns int64) *httptest.Server {
 			}
 		}
 	}))
+}
+
+// conformance: semantics/log-cutoff-stream-order, cache-response-key-versions
+func TestLogCutoffOldCacheEntry(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+	}))
+	defer backend.Close()
+	p := newCompatTestProxy(t, backend.URL)
+	query := `{app="api"}`
+	target := "/loki/api/v1/query_range?" + url.Values{"query": {query}, "start": {"1700000000"}, "end": {"1700003600"}, "limit": {"2"}, "step": {"15"}}.Encode()
+	r := httptest.NewRequest(http.MethodGet, target, nil)
+	r.Header.Set("X-Scope-OrgID", "team-a")
+	key, ok := p.compatCacheKey("query_range", r)
+	if !ok {
+		t.Fatal("expected a cacheable request")
+	}
+	const fence = "@log-cutoff-v1:"
+	old := strings.Replace(key, fence, "", 1)
+	p.compatCache.Set(old, []byte(`{"status":"success","data":{"resultType":"streams","result":[{"stream":{"app":"stale"},"values":[["1700000000000000000","old"]]}]}}`))
+	for range 2 {
+		rec := doCompatProxyRequest(p, target, map[string]string{"X-Scope-OrgID": "team-a"})
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "stale") {
+			t.Fatalf("answer from stale peer: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if key == old {
+		t.Fatal("a peer can still supply an old answer at a tied limit")
+	}
+	if _, ok := p.compatCache.Get(key); !ok {
+		t.Fatal("the new response was not cached under the fenced key")
+	}
+	for _, q := range []string{query, query + " | drop pod", query + ` | label_format alias=pod`} {
+		if !strings.Contains(responseKeyFences(nil, q, responseKeyLogWindowShape), fence) {
+			t.Errorf("a window can reuse stale %q", q)
+		}
+		if !strings.Contains(p.queryRangeCacheKey(r, q), fence) {
+			t.Errorf("inner response can reuse stale %q", q)
+		}
+	}
+	if strings.Contains(p.queryRangeCacheKey(r, `count_over_time({app="api"}[1m])`), fence) {
+		t.Error("a metric cache entry was invalidated")
+	}
+}
+
+// conformance: semantics/log-cutoff-stream-order, cache-restart-handover
+func TestLogCutoffRestoredKeys(t *testing.T) {
+	a, b := newPeerRestorePair(t)
+	peers := []string{a.addr(), b.addr()}
+	// The backend address is part of the routing scope of both keys.
+	cfg := Config{
+		BackendURL: healthyBackend(t).URL, LabelStyle: LabelStyleUnderscores,
+		MetadataFieldMode: MetadataFieldModeTranslated, EmitStructuredMetadata: true,
+	}
+	a.open(t, peers, "peer-secret", cfg)
+	cfg.CacheStartupWarmBytes = 1 << 20
+	cfg.CacheStartupWarmTimeout = 10 * time.Second
+	cfg.CacheStartupPeerRestore = true
+	b.open(t, peers, "peer-secret", cfg)
+	key := func(p *Proxy, query string) string {
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+url.Values{
+			"query": {query}, "start": {"1700000000"}, "end": {"1700003600"}, "limit": {"2"},
+		}.Encode(), nil)
+		r.Header.Set("X-Scope-OrgID", "team-a")
+		return p.queryRangeCacheKey(r, query)
+	}
+	const query = `{app="api"} | drop pod`
+	current := key(b.p, query)
+	old := strings.Replace(key(a.p, query), "@log-cutoff-v1:", "", 1)
+	if current == old || current != key(a.p, query) {
+		t.Fatal("only replicas with cutoff selection may share log response keys")
+	}
+	// The old key is still a valid disk record. Even if a peer restores it,
+	// it must stay unreachable to a reader that selects across streams.
+	a.c.SetLocalAndDiskWithTTL(old, []byte("before-cutoff"), time.Minute)
+	a.dc.Flush()
+	if _, ok := a.dc.Get(old); !ok {
+		t.Fatal("old entry was not persisted")
+	}
+	b.p.Init()
+	waitWarmDone(t, b.p)
+	if v, ok := b.c.Peek(old); !ok || string(v) != "before-cutoff" {
+		t.Fatalf("old entry did not reach the cold replica: %+v", b.c.HandoverStats().PeerRestore)
+	}
+	if _, ok := b.c.Get(current); ok {
+		t.Fatal("current lookup accepted a restored old selection")
+	}
 }
