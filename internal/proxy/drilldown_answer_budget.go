@@ -723,7 +723,7 @@ func (p *Proxy) serveDrilldownLastAnswer(w http.ResponseWriter, r *http.Request,
 			return metadataEdgeAnswer{served: true}
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", cachedJSONContentType(ref.endpoint))
 	markStaleResponse(w.Header())
 	outcome := "stale"
 	if partial {
@@ -761,7 +761,7 @@ func (p *Proxy) writeDrilldownResult(w http.ResponseWriter, ctx context.Context,
 		return metadataEdgeAnswer{err: err}
 	}
 	body, _ := val.([]byte)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	_, _ = w.Write(body)
 	p.metrics.RecordRequest(endpoint, http.StatusOK, time.Since(started))
 	p.observeInternalOperation(ctx, "drilldown_answer", "exact", time.Since(started))

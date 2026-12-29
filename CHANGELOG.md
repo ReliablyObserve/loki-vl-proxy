@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enclosing hour first no longer changes the list. The unfiltered inventory
   includes sparse stream labels from the preceding hour on UTC days with data
   in the request. This can read more data on the first request.
+- Label names and values keep Loki's UTF-8 JSON content type during a refresh,
+  including when Drilldown receives the previous answer within its staleness limit.
 
 ## [2.502.0] - 2026-12-29
 

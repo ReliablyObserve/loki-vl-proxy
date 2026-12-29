@@ -1027,7 +1027,11 @@ func (p *Proxy) writeFlightAnswer(endpoint, route string, w http.ResponseWriter,
 	// The body is another request's answer, the client's query text possibly
 	// echoed in it: it is written only as Loki's text/plain error (nosniff) or
 	// as JSON, never sniffed.
-	setReplayContentType(w, a.Status)
+	if a.Status == http.StatusOK {
+		h.Set("Content-Type", cachedJSONContentType(endpoint))
+	} else {
+		setReplayContentType(w, a.Status)
+	}
 	w.WriteHeader(a.Status)
 	if len(a.Body) > 0 {
 		_, _ = w.Write(a.Body)
