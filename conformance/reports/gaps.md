@@ -52,9 +52,9 @@ Loki's query-frontend shape: the status and the text, `text/plain`, no errorType
 | 405 | 3 | 3 | 0 | 0 | 0 | 0 |
 | 429 | 1 | 1 | 0 | 0 | 0 | 0 |
 | 500 | 6 | 6 | 0 | 0 | 0 | 0 |
-| set at run time | 219 | 1 | 215 | 2 | 1 | 1 |
+| set at run time | 224 | 1 | 220 | 2 | 1 | 1 |
 
-The registry holds one item per status (12) and one per Loki error message (57) under `conformance/registry/loki/errors/`; the messages are checked against recorded Loki answers, route by route and error kind by error kind, in the generated [error compatibility coverage](../../docs/error-compatibility-coverage.md).
+The registry holds one item per status (12) and one per Loki error message (58) under `conformance/registry/loki/errors/`; the messages are checked against recorded Loki answers, route by route and error kind by error kind, in the generated [error compatibility coverage](../../docs/error-compatibility-coverage.md).
 
 The error-layer gate (`TestErrorLayer_NoVictoriaLogsLeak`, every route through every VictoriaLogs failure mode) lists 0 route × failure-mode cells that still leak (0 cell × case pairs, ceiling 0) in `conformance/registry/error-layer-known-leaks.json`; the list may only shrink. Sites outside those routes and modes are not driven by the gate.
 
@@ -66,7 +66,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | Track | Item | Cases named | Wired | State |
 |---|---|---:|---:|---|
 | architecture | `ab-loki-process-deaths` — The A/B harness records how each Loki process ended from Docker's events, not from the restarted container's state | 4 | 0 | unknown |
-| architecture | `ab-loki-reads-each-line-once` — The A/B harness measures a Loki that holds the seed once, in storage, and proves it from Loki's statistics | 7 | 0 | unknown |
+| architecture | `ab-loki-reads-each-line-once` — The A/B harness measures a Loki that holds the seed once, in storage, and proves it from Loki's statistics | 8 | 0 | unknown |
 | architecture | `ab-over-base-gate` — The pull request perf gate fails a cold or warm row above 2x Loki that is also slower than the base build beyond noise, with no 50 ms floor | 4 | 0 | unknown |
 | architecture | `ab-reference-slow-read` — The A/B harness treats a Loki query_range read answered after Loki's query timeout as an unavailable reference and stitches it | 4 | 1 | unknown |
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 4 | 118 | unknown |
@@ -101,7 +101,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `limits-group-d-resolver` — The bounds of binary metric expressions and proxy-evaluated windows go through one limit resolver | 14 | 7 | unknown |
 | semantics | `line-format-template-functions` — A line_format template runs every function the request validation accepts, from one list of names, with Loki's answers | 12 | 0 | partial |
 | semantics | `loki-compatible-profile` — The Loki-compatible profile holds requests and responses to Loki's contract | 14 | 7 | partial |
-| semantics | `loki-error-phases` — Loki's error phases and which metric queries fail on a pipeline error | 8 | 0 | unknown |
+| semantics | `loki-error-phases` — Loki's error phases and which metric queries fail on a pipeline error | 9 | 0 | unknown |
 | architecture | `matrix-link-report` — The compatibility matrix report and its JSON are written by a Go command | 4 | 2 | unknown |
 | identity | `metric-series-identity` — A metric series is named by the stream, its metadata and its parsed labels | 6 | 53 | partial |
 | semantics | `numeric-and-response-formatting` — Timestamps, number formatting and empty shapes | 5 | 1 | gap |
@@ -125,7 +125,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | resource_control | `peer-cache-read-hedge` — A peer-cache read never waits on a paused or hung replica longer than the read hedge delay | 3 | 3 | partial |
 | resource_control | `peer-cache-replication` — Every peer-cache key has a backup replica, so losing one replica's disk or the owner costs no recompute | 3 | 9 | partial |
 | resource_control | `peer-cache-stats-extent` — Stats extent buckets read on one replica are served by every replica without VictoriaLogs | 3 | 1 | partial |
-| semantics | `query-complexity-limits` — Operator limits on query size and on the proxy's own planning time | 8 | 10 | unknown |
+| semantics | `query-complexity-limits` — Operator limits on query size and on the proxy's own planning time | 8 | 11 | unknown |
 | observability | `query-stats-envelope` — Every query, query_range, volume and volume_range answer carries Loki's whole data.stats object, filled with measurements of that request in Loki's accounting | 14 | 8 | unknown |
 | semantics | `release-image-pinned-by-digest` — The chart can pin the released image by digest, and each release publishes that digest as a file | 4 | 1 | unknown |
 | semantics | `secrets-outside-process-arguments` — The proxy's secrets need no process argument, and never reach logs or admin answers | 4 | 3 | unknown |
