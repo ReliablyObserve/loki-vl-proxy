@@ -34,6 +34,8 @@ compare:
     HTTP 200 and all 25 sorted names from labels_explore_15m_loki.json,
     including names with leading and repeated underscores. Compare empty
     recent and historical controls against the same publication state.
+    TestLabelsInventoryShortWindowMergedCap checks the combined response
+    exactly at the byte limit and one byte over it after an uncapped fill.
 gap:
   status: open
   impact: explore-visible

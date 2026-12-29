@@ -352,3 +352,32 @@ func TestLabelsInventoryShortWindowWalk(t *testing.T) {
 		t.Fatalf("ten moves: %d calls, %v read", calls, reads)
 	}
 }
+
+// conformance: semantics/short-label-inventory-history, limits/label-values-response-cap
+func TestLabelsInventoryShortWindowMergedCap(t *testing.T) {
+	end := shortListingHour().Add(52 * time.Minute)
+	start := end.Add(-15 * time.Minute)
+	vl := &fakeVictoriaLogs{}
+	for i, age := range []time.Duration{25 * time.Minute, 5 * time.Minute} {
+		name := strings.Repeat("x", 120) + strconv.Itoa(i)
+		vl.add(fakeVLRow{ts: end.Add(-age).UnixNano(), stream: map[string]string{name: "v"}})
+	}
+	p := newMemoryInventoryProxy(t, vl, 10*time.Second)
+	read := func(limit int) ([]vlValueHits, error) {
+		ctx := withLabelValuesResponseCap(withNamesOnlyListing(context.Background()), limit)
+		return p.fetchVLListing(ctx, "/select/logsql/stream_field_names", url.Values{
+			"query": {"*"}, "start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(end.Add(time.Millisecond).UnixNano(), 10)},
+		})
+	}
+	items, err := read(0)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("uncapped: %v, %v", items, err)
+	}
+	size := int(vlListingEncodedSize(items))
+	if got, err := read(size); err != nil || len(got) != 2 {
+		t.Fatalf("at cap %d: %v, %v", size, got, err)
+	}
+	if got, err := read(size - 1); !isLabelValuesResponseTooLarge(err) || len(got) != 0 {
+		t.Fatalf("cached union at cap %d: %d names, error %v", size-1, len(got), err)
+	}
+}

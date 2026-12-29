@@ -717,6 +717,12 @@ func (p *Proxy) fetchListingWindow(ctx context.Context, path string, params url.
 	// The request line counts the pieces a covering hour made it read again as
 	// scanned buckets (the metric's outcome above is unchanged).
 	recordInventoryPlan(ctx, false, tally.reused, tally.revalidated, tally.scanned+reread, tally.edges)
+	return p.mergeInventoryListing(ctx, path, parts)
+}
+
+// Check the final union too. Every window can fit individually even when
+// the combined listing exceeds the request's response cap.
+func (p *Proxy) mergeInventoryListing(ctx context.Context, path string, parts [][]vlValueHits) ([]vlValueHits, error) {
 	merged := mergeVLValueHits(parts...)
 	if err := p.checkMergedListingCap(ctx, path, merged); err != nil {
 		return nil, err

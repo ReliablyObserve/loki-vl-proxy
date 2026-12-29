@@ -102,5 +102,5 @@ func (p *Proxy) shortLabelNames(ctx context.Context, path string, params url.Val
 		}
 		lo = hi
 	}
-	return mergeVLValueHits(parts...), nil
+	return p.mergeInventoryListing(ctx, path, parts)
 }
