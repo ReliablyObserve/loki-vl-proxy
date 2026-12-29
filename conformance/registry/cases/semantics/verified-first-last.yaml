@@ -33,7 +33,10 @@ why: |
   fields cannot supply internal counts, values or labels.
   The live test rejects forged validation markers, escaped keys and repeated
   literal keys, including identical values and quoted positions. It accepts
-  similarly named keys and values that contain a key name.
+  similarly named keys and values that contain a key name. It checks
+  quoted and unquoted positions above 2^53, numeric grouping labels,
+  reordered members, malformed delimiters and forged alternate captures.
+  Both stream and parsed groups use the same flat JSON projection.
   TestLogOrderMetricExtremaRejects covers partial groups, duplicate positions,
   invalid values, collisions, timestamp ambiguity and aggregate bounds.
   TestLogOrderMetricPositionBoundary checks a trusted JSON field across

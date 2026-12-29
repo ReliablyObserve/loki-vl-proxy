@@ -787,6 +787,33 @@
     "reviews": []
   },
   {
+    "mechanism": "verified-json-extrema-fields",
+    "package": "internal/proxy",
+    "helper": "extremaFields",
+    "uses": [
+      {
+        "family": "first and last samples grouped by stream or parsed label",
+        "callers": ["log_order_extrema.go#extremaQuery"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricExtremaAggregation"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "full identity and ungrouped samples",
+        "status": "excluded",
+        "reason": "A projection of two or three keys cannot establish every label in a full JSON identity.",
+        "case": "semantics/verified-first-last"
+      },
+      {
+        "family": "small groups with writer positions",
+        "status": "excluded",
+        "reason": "The bounded raw page already supplies the original messages and checks values and positions in one pass. Another aggregate would duplicate that read.",
+        "case": "semantics/verified-first-last"
+      }
+    ]
+  },
+  {
     "mechanism": "verified-json-labels",
     "package": "internal/proxy",
     "helper": "rowLabels",

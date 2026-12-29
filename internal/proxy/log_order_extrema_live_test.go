@@ -132,7 +132,7 @@ func TestLogOrderMetricExtremaLive(t *testing.T) {
 }
 
 func extremaGuardApps() []string {
-	return []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed", "forged", "nested", "trailing", "unicode", "escaped", "samevalue", "quotedseq", "repeatedtag", "similar", "farDuplicate", "internalNames"}
+	return []string{"valid", "duplicate", "missing", "invalid", "repeated", "collision", "malformed", "forged", "nested", "trailing", "unicode", "escaped", "samevalue", "quotedseq", "repeatedtag", "similar", "farDuplicate", "internalNames", "encodings", "longNumber", "badQuote", "leadingZero", "badPrefix", "wrongCase", "repeatedMixed", "forgedAlternate"}
 }
 
 func extremaGuardSize(app string) int {
@@ -148,6 +148,15 @@ func seedExtremaGuards(t *testing.T, input *bytes.Buffer, end int64) {
 		for i := range extremaGuardSize(app) {
 			msg := fmt.Sprintf(`{"seq":%d,"tag":"a","ms":9}`, i)
 			row := map[string]string{"app": app, "_time": time.Unix(end, 1).UTC().Format(time.RFC3339Nano)}
+			if app == "encodings" {
+				// Alternate the encoding and member order. The first and last
+				// positions use different encodings, both beyond float precision.
+				n := 9007199254740993 + int64(i)
+				msg = fmt.Sprintf(`{"tag":123,"ms":"%d","seq":%d}`, i+3, n)
+				if i%2 == 1 || i == 128 {
+					msg = fmt.Sprintf(`{"seq":"%d","extra":"漢字,東京","ms":%d,"tag":"123"}`, n, i+3)
+				}
+			}
 			if i == 1023 {
 				// The first row already used position zero with a different tag.
 				if app == "farDuplicate" {
@@ -160,6 +169,22 @@ func seedExtremaGuards(t *testing.T, input *bytes.Buffer, end int64) {
 			}
 			if i == 50 {
 				switch app {
+				case "longNumber":
+					msg = `{"seq":50,"tag":"a","ms":"10000000000000000000"}`
+				case "badQuote":
+					msg = `{"seq":50","tag":"a","ms":9}`
+				case "leadingZero":
+					msg = `{"seq":"050","tag":"a","ms":9}`
+				case "badPrefix":
+					msg = `,"seq":50,"tag":"a","ms":9}`
+				case "wrongCase":
+					msg = `{"seq":50,"tag":"a","Ms":9}`
+				case "repeatedMixed":
+					msg = `{"seq":"50","tag":"a","ms":"9","seq":50}`
+				case "forgedAlternate":
+					row["_lvp_alt_ms"] = "9"
+					row["p_ms"] = "9"
+					msg = `{"seq":50,"tag":"a"}`
 				case "quotedseq":
 					msg = `{"seq":"50","tag":"東京","ms":9,"seq":"130"}`
 				case "samevalue":
@@ -219,8 +244,11 @@ func checkExtremaGuards(t *testing.T, backend string, end int64) {
 				t.Fatalf("%s %s %v %s", app, resp.Status, err, data)
 			}
 			samples := m.decodeExtrema(data, size, 64, 256)
-			if (samples != nil) != (app == "internalNames" || app == "valid" || app == "unicode" || app == "similar" || app == "repeatedtag" && group == "app") {
+			if (samples != nil) != (app == "encodings" || app == "internalNames" || app == "valid" || app == "unicode" || app == "similar" || app == "repeatedtag" && group == "app") {
 				t.Fatalf("unexpected verification for %s/%s: %s", group, app, data)
+			}
+			if app == "encodings" {
+				checkEncodingWinners(t, m, data, size)
 			}
 			if app == "internalNames" {
 				m.fn = "last"
@@ -278,5 +306,21 @@ func waitExtremaStream(t *testing.T, backend, app string, origin int, want strin
 	}
 	if !ready {
 		t.Fatalf("test stream %q never became visible", app)
+	}
+}
+
+func checkEncodingWinners(t *testing.T, m orderMetric, data []byte, size int) {
+	t.Helper()
+	for fn, want := range map[string]float64{"first": 3, "last": 131} {
+		m.fn = fn
+		got := m.decodeExtrema(data, size, 64, 256)
+		if got == nil || len(got.series) != 1 {
+			t.Fatalf("mixed encodings %s by %s: %s", fn, m.group, data)
+		}
+		for _, s := range got.series {
+			if len(s.Samples) != 1 || s.Samples[0].value != want || m.group == "tag" && s.Metric[m.group] != "123" {
+				t.Fatalf("mixed encodings %s by %s: %+v", fn, m.group, s)
+			}
+		}
 	}
 }

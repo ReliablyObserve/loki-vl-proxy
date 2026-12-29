@@ -75,7 +75,18 @@ func TestLogOrderMetricExtremaAggregation(t *testing.T) {
 	for _, group := range []string{"app", "tag"} {
 		m.group = group
 		q := m.extremaQuery(`{app="test"}`, "seq", 1024, 64)
-		if !strings.Contains(q, "| extract_regexp ") || !strings.Contains(q, "NOT _lvp_valid:*") {
+		if strings.Count(q, "| extract_regexp ") != 1 || strings.Contains(q, "unpack_json") {
+			t.Fatalf("expected one flat projection: %s", q)
+		}
+		for _, name := range []string{"seq", "ms", "tag"} {
+			want := name != "tag" || group == "tag"
+			for _, prefix := range []string{"p_", "_lvp_alt_"} {
+				if strings.Contains(q, "(?P<"+prefix+name+">") != want {
+					t.Fatalf("wrong capture for %s%s: %s", prefix, name, q)
+				}
+			}
+		}
+		if !strings.Contains(q, "NOT _lvp_valid:*") {
 			t.Fatalf("missing bounded validation: %s", q)
 		}
 		if !strings.Contains(q, logsqlTwiceFilter([]string{`"seq":`})) || strings.Contains(q, "_msg:~") {

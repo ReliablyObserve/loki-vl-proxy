@@ -890,6 +890,11 @@ aggregation when the raw page cannot prove the result. Concurrent first
 and last requests sharing the same admission count and grouping can use
 one in-flight aggregation. A later count starts a new read, even when
 the number of entries has stayed the same.
+VictoriaLogs validates the entire flat object while extracting just the
+position, value and optional grouping label. This avoids unpacking unrelated
+fields. A missing or malformed field, duplicate required key or invalid
+object disqualifies the whole reduction. The original evaluator handles
+these cases, including conversion errors.
 The reduction accepts one stream, compact flat JSON with literal keys,
 unsigned decimal positions and values of up to 19 digits, at most 4096
 input rows and 64 output groups. It requires space for a sentinel under

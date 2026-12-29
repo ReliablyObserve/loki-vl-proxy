@@ -32,16 +32,9 @@ func (m orderMetric) extremaQuery(base, position string, rows, limit int) string
 	if rows > limit*limit || position == m.field || position == m.group || position == m.source || strings.Contains(base, "|") {
 		return ""
 	}
-	// Restrict extraction to flat objects with literal keys and no escapes.
-	// Unsupported representations need the ordinary conversion/error path.
-	const member = `"[A-Za-z][A-Za-z0-9_]*":("[^"\\[:cntrl:]]*"|0|[1-9][0-9]*)`
-	// Use a capture rather than a regexp filter. On VL 1.56, preparing
-	// the Unicode complement as a filter costs more than the entire scan.
-	// The fields stage drops any input marker and unpack_json prefixes keys.
-	// Keep invalid rows in the aggregate so even one makes it ineligible.
-	const flat = `^(?P<_lvp_valid>\{)` + member + `(,` + member + `)*\}$`
-	const number = `"^(0|[1-9][0-9]{0,18})$"`
-	bad := []string{`NOT _lvp_valid:*`, `NOT p_` + position + `:~` + number, `NOT p_` + m.field + `:~` + number}
+	// The grammar extracts only literal top-level fields. Missing or
+	// malformed captures invalidate the whole reduction, never just a row.
+	bad := []string{`NOT _lvp_valid:*`, `NOT p_` + position + `:*`, `NOT p_` + m.field + `:*`}
 	group := `p_` + m.group
 	names := []string{position, m.field}
 	if m.group != m.source {
@@ -57,7 +50,7 @@ func (m orderMetric) extremaQuery(base, position string, rows, limit int) string
 	}
 	input := base + " | limit " + strconv.Itoa(rows+1) +
 		` | fields _time,_stream,_stream_id,_msg,` + strconv.Quote(m.field) + "," + strconv.Quote(m.group) +
-		` | unpack_json result_prefix "p_" | extract_regexp ` + strconv.Quote(flat)
+		extremaFields(names)
 	invalid := "(" + strings.Join(bad, " OR ") + " OR " + strconv.Quote(m.field) + ":*)"
 	extrema := `, row_min(p_` + position + `,_lvp_v) as lo, row_max(p_` + position + `,_lvp_v) as hi | limit ` + strconv.Itoa(limit+1)
 	// Grouping by the physical source keeps all positions together. The
@@ -78,6 +71,36 @@ func (m orderMetric) extremaQuery(base, position string, rows, limit int) string
 		" | fields _time,_stream,_stream_id,p_" + position + ",g,_lvp_v,_lvp_bad" +
 		" | running_stats by (_time,p_" + position + ") count() as _lvp_seen" +
 		" | stats by (_time,_stream,_stream_id,g) count() as n, max(_lvp_seen) as dup, count() if (_lvp_bad:*) as invalid" + extrema
+}
+
+// extremaFields validates a compact flat object and projects its position,
+// sample and optional grouping label in the same pass. The first member
+// must capture the opening brace. Later members must start with a comma.
+// Match requested keys before the generic member. A generic match cannot
+// supply a required field. The caller separately rejects repeated keys.
+func extremaFields(names []string) string {
+	const integer = `(?:0|[1-9][0-9]*)`
+	const number = `(?:0|[1-9][0-9]{0,18})`
+	const text = `[^"\\[:cntrl:]]*`
+	const other = `"[A-Za-z][A-Za-z0-9_]*":(?:"` + text + `"|` + integer + `)`
+	var members, alternatives strings.Builder
+	for i, name := range names {
+		quoted, bare := number, number
+		if i == 2 {
+			quoted, bare = text, integer
+		}
+		// Prefer a quoted position and label, and a bare numeric
+		// sample. Accept the other encoding without rounding it.
+		main, alt := "p_"+name, "_lvp_alt_"+name
+		q, n := main, alt
+		if i == 1 {
+			q, n = alt, main
+		}
+		members.WriteString(`"` + name + `":(?:"(?P<` + q + `>` + quoted + `)"|(?P<` + n + `>` + bare + `))|`)
+		alternatives.WriteString(` | format if (` + alt + `:*) "<` + alt + `>" as ` + main)
+	}
+	pattern := `^(?:(?:(?P<_lvp_valid>^\{)|,)(?:` + members.String() + other + `))+\}$`
+	return " | extract_regexp " + strconv.Quote(pattern) + alternatives.String()
 }
 
 type metricExtremaRow struct {
