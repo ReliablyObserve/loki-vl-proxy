@@ -257,6 +257,11 @@ var namedLineSecondV156 = map[string]namedLinePair{
 	"step>range": {"r6-80", "r6-73"},
 }
 
+// namedLineFirstWindow are the failing lines of Loki's first failing evaluation window (22:55, 23:00] of the range
+// requests: Loki names one of them at random, and the proxy must name one of them too (#2215; it named r6-101 and
+// r6-150, lines of later steps, before the lookup kept the rows of the flagged bucket's first step).
+var namedLineFirstWindow = map[string]bool{"r6-73": true, "r6-80": true, "r6-87": true}
+
 // SHA-256 of each complete observed engine or handler error including its
 // final newline. The same row has the same body in every retained observation.
 var namedLineBodies = map[string]string{
@@ -281,7 +286,7 @@ func (pair namedLinePair) check(loki metricLokiAnswer, run metricHandlerRun) err
 	return nil
 }
 
-// conformance: quality/unwrap-named-line-replay, semantics/unwrap-conversion-error-names-another-line
+// conformance: quality/unwrap-named-line-replay, semantics/unwrap-conversion-error-names-another-line, semantics/unwrap-conversion-error-first-failing-window
 func TestExtractionListNamedLineGuards(t *testing.T) {
 	rec := readMetricAnswersFrom(t, namedLineSecondPath)[namedLineQuery]
 	if rec == nil {
@@ -343,6 +348,9 @@ func checkExtractionNamedLines(t *testing.T, mq metricQuery, original *metricRec
 				seen[mr.kind] = true
 				if err := pair.check(rec.Loki[mr.kind], run); err != nil {
 					t.Errorf("%s %s %s: %v", observation.path, version, mr.kind, err)
+				}
+				if observation.path == namedLineSecondPath && mr.kind != "instant" && !namedLineFirstWindow[pair.proxy] {
+					t.Errorf("%s %s %s: the proxy names %s, a line outside Loki's first failing window", observation.path, version, mr.kind, pair.proxy)
 				}
 				t.Logf("%s %s %s Loki=%s proxy=%s", observation.path, version, mr.kind, pair.loki, pair.proxy)
 			}
@@ -435,7 +443,7 @@ var extractionListKnownRuns = []struct {
 // TestExtractionListIdentityMatchLoki replays the recorded answers through the handlers and holds every run to Loki's
 // answer, or to its listed difference.
 //
-// conformance: quality/unwrap-named-line-replay, semantics/unwrap-extraction-list-conversion-error, semantics/unwrap-extraction-list-series-identity, semantics/unwrap-bare-range-exposes-parsed-labels, semantics/unwrap-per-series-identity-raw-rows, semantics/unwrap-over-time-range-windows-residual-forms, semantics/unwrap-conversion-error-names-another-line, semantics/count-over-stdvar-answers-variance
+// conformance: quality/unwrap-named-line-replay, semantics/unwrap-extraction-list-conversion-error, semantics/unwrap-extraction-list-series-identity, semantics/unwrap-bare-range-exposes-parsed-labels, semantics/unwrap-per-series-identity-raw-rows, semantics/unwrap-over-time-range-windows-residual-forms, semantics/unwrap-conversion-error-names-another-line, semantics/count-over-stdvar-answers-variance, semantics/unwrap-conversion-error-first-failing-window
 func TestExtractionListIdentityMatchLoki(t *testing.T) {
 	short := testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1"
 	t.Cleanup(querycorpus.PauseRecording())
