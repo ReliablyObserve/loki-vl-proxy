@@ -201,6 +201,13 @@ jobs:
           name: perf-plan
           path: /tmp/ab-plan
 
+      # The merge's gate decision is a Go command (bench/cmd/gate2x, built once by bench/ab/over2x.py).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        if: env.RAN == 'true'
+        with:
+          go-version: "1.27.5"
+          cache: true
+
       # One directory per shard artifact (perf-ab-shard-<i>) when the pattern matches several; a single match is
       # unpacked into /tmp/ab-shards itself, and the merge reads it there (pr_smoke.shard_dir).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2

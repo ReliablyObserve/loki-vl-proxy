@@ -403,6 +403,10 @@ type Config struct {
 	// PatternsTrainHorizon is how far back a selector's pattern state starts training (-patterns-train-horizon);
 	// at least Loki's retention (3h), 0 uses DefaultPatternsTrainHorizon.
 	PatternsTrainHorizon time.Duration
+	// PatternsLokiRetainFor and PatternsLokiMaxChunkAge mirror Loki's pattern_ingester retain_for and max_chunk_age
+	// (-patterns-loki-retain-for, -patterns-loki-max-chunk-age); 0 is Loki's default (3h, 1h).
+	PatternsLokiRetainFor   time.Duration
+	PatternsLokiMaxChunkAge time.Duration
 	// PatternsSelectorScope mines a selector's /patterns lines with one miner per level across all its streams,
 	// rather than Loki's one per stream and level: streams that each hold a few lines (a stream label that changes
 	// per line, a short-lived pod) then share patterns. Off is Loki's answer.
@@ -1112,12 +1116,15 @@ type Proxy struct {
 	patternsExactMaxLines             int
 	patternProbeHolds                 patternProbeHolds
 	patternState                      *patternStateStore
-	patternsOwnerForwardTimeout       time.Duration
-	patternsOwnerForwardMargin        time.Duration
+	// patternSnapshotPart is the most bytes of a pattern state snapshot cached under one key; 0 is the default.
+	patternSnapshotPart         int
+	patternsOwnerForwardTimeout time.Duration
+	patternsOwnerForwardMargin  time.Duration
 	// fleetFlight is the fleet single flight for cold keys (fleet_flight.go).
 	fleetFlight               fleetFlight
 	patternsFullRange         bool
 	patternsTrainHorizon      time.Duration
+	patternsModel             patternModel
 	patternsSelectorScope     bool
 	exactParserSeriesIdentity bool
 	alignQueriesWithStep      bool
@@ -1239,6 +1246,8 @@ type Proxy struct {
 	// statsExtentStores bounds and tracks the extent
 	// cache stores running off the request path (stats_extent_cache.go).
 	statsExtentStores *statsExtentStoreGroup
+	// queryStepsHeld is the oversize budget in use (queryStepsReserve).
+	queryStepsHeld atomic.Int64
 	// statsExtentPending holds the extent stores in progress per extent key,
 	// which a lookup of the same key waits for (stats_extent_cache.go).
 	statsExtentPending                 statsExtentPendingStores
@@ -2023,7 +2032,8 @@ func New(cfg Config) (*Proxy, error) {
 		patternsOwnerForwardMargin:            cfg.PatternsOwnerForwardMargin,
 		fleetFlight:                           newFleetFlight(cfg.FleetFlight),
 		patternsFullRange:                     cfg.PatternsFullRange,
-		patternsTrainHorizon:                  patternsTrainHorizon(cfg.PatternsTrainHorizon),
+		patternsTrainHorizon:                  patternsTrainHorizon(cfg.PatternsTrainHorizon, patternModel{retain: cfg.PatternsLokiRetainFor, chunkAge: cfg.PatternsLokiMaxChunkAge}),
+		patternsModel:                         patternModel{retain: cfg.PatternsLokiRetainFor, chunkAge: cfg.PatternsLokiMaxChunkAge},
 		patternsSelectorScope:                 cfg.PatternsSelectorScope,
 		exactParserSeriesIdentity:             cfg.ExactParserSeriesIdentity,
 		alignQueriesWithStep:                  cfg.AlignQueriesWithStep,
@@ -2157,6 +2167,9 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownMaxBackgroundRefreshes:       max(cfg.DrilldownMaxBackgroundRefreshes, 0),
 		drilldownChartMaxBytes:                max(cfg.DrilldownChartMaxBytes, 0),
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
+	}
+	if p.patternState != nil {
+		p.patternState.model = p.patternsModel
 	}
 	p.observeLearnedAliases(p.labelTranslator)
 	if p.enableQueryAnalytics {
@@ -3643,10 +3656,25 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	r = p.dynamicIdentityWindows(r, logqlQuery)
 
 	if postAgg, ok := parseInstantMetricPostAggQuery(logqlQuery); ok {
-		if postAgg.name == "topk" || postAgg.name == "bottomk" {
+		if postAgg.name == "topk" || postAgg.name == "bottomk" || postAgg.name == "stddev" || postAgg.name == "stdvar" || postAgg.name == "sort" || postAgg.name == "sort_desc" {
 			stepsRun.arm() // ranked per step (applyTopKToMatrix)
 		}
-		p.handleRangeMetricPostAggregation(w, withQueryStepsSilent(r, stepsRun), start, logqlQuery, postAgg)
+		// A ranked answer is kept in the response cache as every other range answer is: an exact repeat reads nothing.
+		rankedWriter := w
+		var rankedCapture *compatCacheCaptureWriter
+		if cacheable && (stepsRun == nil || !stepsRun.inner) {
+			rankedCapture = newCompatCacheCaptureWriter(w, p.cache.MaxEntrySizeBytes())
+			rankedWriter = rankedCapture
+		}
+		p.handleRangeMetricPostAggregation(rankedWriter, withQueryStepsSilent(r, stepsRun), start, logqlQuery, postAgg)
+		if rankedCapture != nil {
+			if r.Context().Err() == nil && !unwrapAnswerFailed(r.Context(), unwrapLookup) && !unwrapAnswerUncertain(r.Context(), unwrapLookup) && compatCacheCaptureAllowed(rankedCapture.code, rankedCapture.flushed, rankedCapture.Header()) {
+				if body := rankedCapture.CapturedBody(); len(body) > 0 {
+					storeRangeAnswer(body)
+				}
+			}
+			rankedCapture.Release()
+		}
 		return
 	}
 	logsqlQuery, err := p.translateLogResponseQuery(r.Context(), logqlQuery)
@@ -3761,6 +3789,10 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		} else {
 			p.proxyBinaryMetricQueryRangeVM(sc, r, binOp.Op, leftLogsql, rightLogsql, binOpExprToVMInfo(binOp))
 		}
+	} else if lr := p.rootLabelReplaceOperand(r, len(labelReplaceSpecs), parsedForRouting); lr != nil {
+		// A sum over time with the root dynamic identity under label_replace: the sum is a query of its own, which names
+		// Loki's series; the transforms are applied to its answer below.
+		p.serveOperandAsQuery(sc, lr, parsedForRouting, "matrix")
 	} else if p.proxyBinaryAggregation(sc, r, parsedForRouting, "matrix") {
 		withoutLabels = nil // folded by the aggregation itself
 	} else if translatedBin, isBin := binaryOfStats(stats, isStats); isBin {
@@ -3847,7 +3879,12 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) queryRangeCacheKey(r *http.Request, logqlQuery string) string {
+	return p.queryRangeCacheKeyNamed(r, logqlQuery, true)
+}
 
+// queryRangeCacheKeyNamed is queryRangeCacheKey, without the stream label names the query is translated with when
+// named is false: for what is kept under a key that names its upstream read (identity_fold_hours).
+func (p *Proxy) queryRangeCacheKeyNamed(r *http.Request, logqlQuery string, named bool) string {
 	var key strings.Builder
 	key.Grow(len(logqlQuery) + 256)
 	key.WriteString("query_range:v3:" + logLineCacheKeyVersion + ":")
@@ -3869,7 +3906,9 @@ func (p *Proxy) queryRangeCacheKey(r *http.Request, logqlQuery string) string {
 	key.WriteByte(':')
 	key.Write(profile)
 	writePart(p.fingerprintFromCtx(r.Context(), r))
-	writePart(p.responseNamesCacheKey(r, logqlQuery))
+	if named {
+		writePart(p.responseNamesCacheKey(r, logqlQuery))
+	}
 	return key.String()
 }
 
@@ -4223,6 +4262,8 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		} else {
 			p.proxyBinaryMetricQueryVM(sc, r, binOp.Op, leftLogsql, rightLogsql, binOpExprToVMInfo(binOp))
 		}
+	} else if lr := p.rootLabelReplaceOperand(r, len(labelReplaceSpecs), parsedForRoutingQ); lr != nil {
+		p.serveOperandAsQuery(sc, lr, parsedForRoutingQ, "vector")
 	} else if p.proxyBinaryAggregation(sc, r, parsedForRoutingQ, "vector") {
 		withoutLabels = nil // folded by the aggregation itself
 	} else if translatedBin, isBin := binaryOfStats(stats, isStats); isBin {

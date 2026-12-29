@@ -1,0 +1,44 @@
+id: semantics/json-fold-diagnostic
+title: Aggregating JSON pipelines changes parser diagnostics
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The full HTTP 400 JSONParserErr text differs.
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+  The discovery query is not in the request: the plan delegates it and the
+  proxy's answer differs from Loki's recorded answer, and a new corpus row
+  whose delegated answer differs from Loki's is refused (the plan coverage
+  ratchet, delegated_differ_rows). Put it back with the fix:
+  sort(count_over_time({service_name="nginx-ingress"} | pattern `<ip> - <_>` | line_format "{{ .a | float64 }}" | unpack [5m]))
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    start: "1798289160"
+    end: "1798292760"
+    step: "60"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: HTTP 400 and the full pipeline error from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 400 and the full pipeline error
+  proxy: The full HTTP 400 JSONParserErr text differs.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
+  clusters:
+    - '5b73721f'
+    - 'bdfa90bc'
+    - '3d77fea7'
+    - '4af67d5b'

@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	stdjson "encoding/json"
 	"io"
@@ -278,13 +279,13 @@ func (p *Proxy) resolveRootAlike(ctx context.Context, c rootChunkRead, n *rootNa
 				delete(rowsByKey, key)
 				continue
 			}
-			entry := rootRowPartials(c.manualFunc, rows, from, c.bucket)
+			entry := rootRowEntry(c, rows, from)
 			if prev, held := out[key]; held {
 				if prev.PresentBuckets == nil {
 					entry.PresentBuckets = nil // the read kept no presence for this function
 				}
 				var ok bool
-				if entry, ok = mergeAlikeRootSeries(c.manualFunc, prev, entry); !ok {
+				if entry, ok = mergeAlikeRootSeries(c.alikeFunc(), prev, entry); !ok {
 					return false
 				}
 			}
@@ -376,6 +377,25 @@ func rootTimedSamples(picks []rootTimedBucket) []rangeMetricSample {
 		out[i] = rangeMetricSample{ts: b.ts, value: b.value}
 	}
 	return out
+}
+
+// rootRowEntry is the series entry of rows of one canonical value: each row a sample in time order for an exact read,
+// the bucket partials otherwise.
+func rootRowEntry(c rootChunkRead, rows []rootRow, from time.Time) manualSeriesSamples {
+	if !c.exact {
+		return rootRowPartials(c.manualFunc, rows, from, c.bucket)
+	}
+	sorted := slices.Clone(rows)
+	slices.SortStableFunc(sorted, func(a, b rootRow) int { return cmp.Compare(a.at, b.at) })
+	entry := manualSeriesSamples{MetricKey: true}
+	for _, row := range sorted {
+		ts := rootBucketOf(row.at, from.UnixNano(), c.bucket)
+		entry.Samples = append(entry.Samples, rangeMetricSample{ts, row.value})
+		if c.manualFunc == "avg" {
+			entry.Counts = append(entry.Counts, rangeMetricSample{ts, 1})
+		}
+	}
+	return entry
 }
 
 // rootRowPartials is the bucket partials of rows as the stats read keeps them (unwrapBucketAgg): the sum and count of
@@ -812,8 +832,8 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 		delete(read, values[v].canonical)
 	}
 	for _, filter := range filters {
-		again, err := p.collectRangeMetricHits(ctx, excluded+" "+filter, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel},
-			false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
+		again, err := p.rootBuckets(ctx, c, excluded+" "+filter, []string{dynamicSeriesHashLabel},
+			c.startT.Add(-c.window), c.endT)
 		if err != nil {
 			return nil, "", false
 		}
@@ -1122,7 +1142,7 @@ func (p *Proxy) rootSpelledExtrema(ctx context.Context, c rootChunkRead) (map[st
 	started = time.Now()
 	pipe := logsql.PipeFormat{If: rootSpellingsHidden, Template: "!<" + dynamicSeriesHashLabel + ">\n<_msg>", ResultField: dynamicSeriesHashLabel}.String()
 	labels := []string{dynamicSeriesHashLabel}
-	read, err := p.collectRangeMetricHits(ctx, c.base+" "+pipe, labels, labels, false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
+	read, err := p.rootBuckets(ctx, c, c.base+" "+pipe, labels, c.startT.Add(-c.window), c.endT)
 	p.rootStage("stats_read", map[bool]string{true: "ok", false: "failed"}[err == nil], started)
 	if err == nil && len(read) <= rootSpellingMaxGroups && p.rootAlikeSeriesBound(ctx, len(read)) {
 		n := p.newRootNamer(ctx, c.exposure, c.spec)
@@ -1160,7 +1180,7 @@ func (p *Proxy) rootNameExtrema(ctx context.Context, n *rootNamer, c rootChunkRe
 		}
 		entry.Metric, entry.MetricKey = nil, true
 		if prev, held := out[key]; held {
-			if entry, ok = mergeAlikeRootSeries(c.manualFunc, prev, entry); !ok {
+			if entry, ok = mergeAlikeRootSeries(c.alikeFunc(), prev, entry); !ok {
 				return nil, false
 			}
 		}

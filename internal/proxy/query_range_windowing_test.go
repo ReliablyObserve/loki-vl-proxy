@@ -217,11 +217,14 @@ func TestQueryRangeWindow_ExpandingRangeReusesCachedWindows(t *testing.T) {
 	start := time.Now().Add(-48 * time.Hour).UTC().Truncate(time.Hour).UnixNano()
 	// Use 3 windows initially, then expand to 4 windows. Every window is
 	// read with the request's whole limit, so the three windows already read
-	// are reused and only the new one is fetched.
+	// are reused and only the new one is fetched. The ranges end on the hour:
+	// a window reads up to its end left out, so the last window of a range
+	// ending 1 ns before the hour is not the hour window of a longer range
+	// (it lacks that nanosecond's rows).
 	const initialRangeDuration = 3 * time.Hour
 	const expandedRangeDuration = 4 * time.Hour
-	endA := start + int64(initialRangeDuration) - 1
-	endB := start + int64(expandedRangeDuration) - 1
+	endA := start + int64(initialRangeDuration)
+	endB := start + int64(expandedRangeDuration)
 
 	reqA := httptest.NewRequest("GET", fmt.Sprintf("/loki/api/v1/query_range?query=%s&start=%d&end=%d&limit=100", url.QueryEscape(`{app="nginx"}`), start, endA), nil)
 	wA := httptest.NewRecorder()
@@ -1224,7 +1227,7 @@ func TestQueryRangeWindow_PartialResponseOnRetryableFailure(t *testing.T) {
 	start := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Hour).UnixNano()
 	end := start + int64(3*time.Hour) - 1
 	oldestWindowStart := start
-	oldestWindowEnd := start + int64(time.Hour) - 1
+	oldestWindowEnd := start + int64(time.Hour) // windows are read [start, end): an interior one ends where the next starts
 
 	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/select/logsql/query" {

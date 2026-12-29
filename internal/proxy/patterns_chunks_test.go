@@ -49,7 +49,7 @@ func TestPatternChunkPrunedWhenItsLastSampleIsOlderThanTheRetention(t *testing.T
 	for _, at := range []int64{0, 10, 3590, 3600, 7190, 7200, 7210} {
 		samples[at] = 2
 	}
-	dropPrunedPatternChunks(samples, time.Unix(3590+3*3600+1, 0)) // only chunk one is older than 3h
+	dropPrunedPatternChunks(samples, time.Unix(3590+3*3600+1, 0), patternModel{}) // only chunk one is older than 3h
 	if _, ok := samples[3590]; ok || len(samples) != 4 {
 		t.Fatalf("samples after pruning chunk one: %v", samples)
 	}
@@ -59,7 +59,7 @@ func TestPatternChunkPrunedWhenItsLastSampleIsOlderThanTheRetention(t *testing.T
 }
 
 func stepGrid(start, end time.Time, step time.Duration) *patternStepGrid {
-	return newPatternStepGrid(patternQueryScope{startNs: start.UnixNano(), endNs: end.UnixNano(), step: step})
+	return newPatternStepGrid(patternQueryScope{startNs: start.UnixNano(), endNs: end.UnixNano(), step: step}, patternModel{})
 }
 
 // The steps between a chunk's first and last sample are zero-filled; those between two chunks are not.
@@ -74,7 +74,8 @@ func TestPatternStepGridFillsInsideAChunkOnly(t *testing.T) {
 	g.endStream()
 	e := g.sums[patternStepKey{"info", "a b c d"}]
 	var present []int
-	for i, ok := range e.present {
+	_, presentSteps := e.dense(g.steps)
+	for i, ok := range presentSteps {
 		if ok {
 			present = append(present, i*100)
 		}
@@ -106,7 +107,7 @@ func TestMergePatternSamplePartsAddsTheSamePatternOfAStream(t *testing.T) {
 
 func TestPatternsTrainHorizonIsNeverUnderTheRetention(t *testing.T) {
 	for in, want := range map[time.Duration]time.Duration{0: DefaultPatternsTrainHorizon, time.Hour: lokiPatternRetention, 12 * time.Hour: 12 * time.Hour} {
-		if got := patternsTrainHorizon(in); got != want {
+		if got := patternsTrainHorizon(in, patternModel{}); got != want {
 			t.Errorf("horizon %v: %v, want %v", in, got, want)
 		}
 	}
@@ -157,6 +158,37 @@ type lokiPatternHistoryFile struct {
 //
 // conformance: drilldown/patterns-dp-service-plain, drilldown/patterns-dp-environment, drilldown/patterns-dp-level-selector, drilldown/patterns-retention-edge, loki_api_v1_patterns, patterns-loki-mining
 func TestPatternStateMatchesLokisRecordedHistory(t *testing.T) {
+	matchLokisRecordedHistory(t, func(p *Proxy) {})
+}
+
+// TestPatternReadsWithoutStateMatchLokisRecordedHistory is the cold wide ask: a fresh proxy with no state
+// (its build declined or not started) answers the recorded 6h range from the exact tier, and from the counts
+// tier when the exact one is off, with the patterns and samples Loki recorded for it from its first step on.
+func TestPatternReadsWithoutStateMatchLokisRecordedHistory(t *testing.T) {
+	t.Run("exact", func(t *testing.T) {
+		matchLokisRecordedHistory(t, func(p *Proxy) { p.patternState = nil }, true)
+	})
+	t.Run("counts", func(t *testing.T) {
+		matchLokisRecordedHistory(t, func(p *Proxy) { p.patternState = nil; p.patternsExactMaxLines = 0 }, true)
+	})
+}
+
+// TestColdWideAskBuildsTheStateInTheRequestAndMatchesLokisRecordedHistory is the cold wide ask of the default
+// (-patterns-full-range=false) with the lines of the retention past the exact tier's bound: the state is built
+// inside the request, up to the build cap, and the answer is Loki's recorded one from its first step on, as
+// the answer of a state built before.
+//
+// conformance: drilldown/patterns-cold-wide-ask, drilldown/patterns-retention-edge, loki_api_v1_patterns, patterns-loki-mining
+func TestColdWideAskBuildsTheStateInTheRequestAndMatchesLokisRecordedHistory(t *testing.T) {
+	matchLokisRecordedHistory(t, func(p *Proxy) {
+		p.patternsExactMaxLines = 50
+		p.patternState.maxBuildLines = 1_000_000
+	})
+}
+
+func matchLokisRecordedHistory(t *testing.T, configure func(*Proxy), dropZeros ...bool) {
+	t.Helper()
+	skipZeros := len(dropZeros) > 0 && dropZeros[0]
 	f, err := os.Open(lokiPatternHistory)
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +213,7 @@ func TestPatternStateMatchesLokisRecordedHistory(t *testing.T) {
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternsTrainHorizon = DefaultPatternsTrainHorizon
 	p.patternsFullRange = false
+	configure(p)
 	body := statePatternAnswer(t, p, `{app="history"}`, end.Add(-time.Duration(rec.RangeMs)*time.Millisecond), end)
 	step := int64(86) // Loki's step for 6h without one: the range over 250 points, in whole seconds
 	first := int64(1) << 62
@@ -199,6 +232,9 @@ func TestPatternStateMatchesLokisRecordedHistory(t *testing.T) {
 			var total int64
 			kept := map[int64]int64{}
 			for at, n := range samples {
+				if skipZeros && n == 0 {
+					continue
+				}
 				if at >= cut {
 					kept[at] = n
 					total += n
@@ -298,7 +334,18 @@ func TestDropPatternSamplesBeforeKeepsThePattern(t *testing.T) {
 	if len(got) != 1 || got[0].Pattern != "a <_>" || len(got[0].Samples) != 2 {
 		t.Fatalf("got %v", got)
 	}
-	if end := patternHistoryEndNs(5 * int64(time.Hour)); end != 6*int64(time.Hour) {
+	if end := patternHistoryEndNs(5*int64(time.Hour), time.Hour); end != 6*int64(time.Hour) {
 		t.Fatalf("history end %d", end)
 	}
+}
+
+// patternChunks (the tests' view of the default model) splits a cluster's 10 s sample times (unix seconds, ascending) into the chunks Loki's pattern
+// ingester keeps them in: a chunk starts at the first sample and holds the samples less than lokiPatternChunkAge
+// after it. Each chunk is a sub-slice of at.
+func patternChunks(at []int64) [][]int64 { return patternModel{}.chunks(at) }
+
+// patternChunkPruned reports whether Loki prunes a chunk whose last sample starts at lastSec when the time is now:
+// its last sample is older than the retention.
+func patternChunkPruned(lastSec int64, now time.Time) bool {
+	return patternModel{}.pruned(lastSec, now)
 }

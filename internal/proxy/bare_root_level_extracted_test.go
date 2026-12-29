@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,14 +48,15 @@ func rootSeriesLabelSetsWithProbe(t *testing.T, s dynWindowScenario, lowering, s
 	}
 	reads := emu.EndpointCalls("/select/logsql/query")
 	if spellingProbe {
+		reads = slices.DeleteFunc(slices.Clone(reads), func(q string) bool { return strings.Contains(q, `| filter __lvp_bad:="1"`) })
 		// JSON level_extracted can hide a dotted or nested spelling. Only the
 		// filtered spelling probe is expected, never the full raw evaluator.
 		if len(reads) != 1 || !strings.Contains(reads[0], ") AND _msg:~") ||
 			!strings.Contains(reads[0], "extracted") || !strings.Contains(reads[0], "| fields _time, _msg, __lvp_sid, __lvp_v | limit ") {
 			t.Fatalf("%s: expected one filtered level_extracted probe, got %v", s.query(), reads)
 		}
-	} else if lowering && len(reads) != 0 {
-		t.Fatalf("%s: the merge read raw rows", s.query())
+	} else if lowering {
+		requireRootBucketStatsRead(t, emu, s.query())
 	}
 	var out []string
 	for _, m := range parseMatrix(t, res.Body.Bytes()) {

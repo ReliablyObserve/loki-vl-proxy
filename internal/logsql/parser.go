@@ -790,6 +790,9 @@ func (p *parser) valueRaw() (string, error) {
 //
 //nolint:gocyclo
 func (p *parser) parseFieldOp(field string) (FilterExpr, error) {
+	// A keyword read bare as the first filter's field (or:~"x") is kept quoted: printed bare after another filter
+	// it would read as the operator.
+	field = QuoteKeywordField(field)
 	if (field == "_stream" || field == `"_stream"`) && p.peek().Typ != TokColon {
 		return nil, fmt.Errorf("logsql: _stream takes a stream filter {...}")
 	}

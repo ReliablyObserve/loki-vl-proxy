@@ -78,14 +78,14 @@ func (v *settleVL) tailOffsets() []string {
 	return append([]string(nil), v.offsets...)
 }
 
-// visibleIn returns the rows of [start, end] searchable now, oldest first.
+// visibleIn returns the rows of [start, end) searchable now, oldest first (VictoriaLogs leaves the end out).
 func (v *settleVL) visibleIn(start, end int64) []settleRow {
 	now := time.Now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	var out []settleRow
 	for _, r := range v.rows {
-		if ts := r.ts.UnixNano(); ts >= start && ts <= end && !now.Before(r.visible) {
+		if ts := r.ts.UnixNano(); ts >= start && ts < end && !now.Before(r.visible) {
 			out = append(out, r)
 		}
 	}

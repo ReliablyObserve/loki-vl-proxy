@@ -61,6 +61,37 @@ func extractionListSeriesIdentityQueries() []string {
 	return out
 }
 
+// extractionListRootJSONLines are json lines of a list: an id and a nested object beside the listed currency and
+// amount, a currency missing, and a level key in the line (the level the stream's entry holds), which the list does not
+// extract: a series has no level label of its own.
+var extractionListRootJSONLines = []string{
+	`{"amount":%d,"currency":"USD","id":"a","level":"info"}`,
+	`{"currency":"EUR","amount":%d,"id":"b"}`,
+	`{"amount":%d,"id":"c","level":"info"}`,
+	`{"amount":%d,"currency":"USD","extra":{"currency":"JPY"}}`,
+}
+
+// extractionListRootLevelLines are logfmt lines of a list with a level key in the line.
+var extractionListRootLevelLines = []string{
+	"currency=USD amount=%d level=info",
+	"currency=EUR amount=%d",
+	"amount=%d level=info id=c",
+	"amount=%d currency=USD level=info",
+}
+
+// extractionListRootDetectedLines are lines of a list with a detected_level key in the line: Loki's series keep the
+// detected_level of the stream's entry, as the root route does; the raw evaluator (the lowering off, and a window
+// shorter than the step) reads the line with a bare unpack of every key (the translator writes each json and logfmt
+// list that way), which writes the line's key over the stored field: an open difference of the raw evaluator that was
+// there before the lists took the root route (semantics/unwrap-parsed-series-identity).
+var extractionListRootDetectedLines = []string{
+	`{"amount":%d,"currency":"USD","detected_level":"warn"}`,
+	`currency=EUR amount=%d detected_level=trace`,
+}
+
+// extractionListRootFunctions are the range functions the root bucket merge serves over a list.
+var extractionListRootFunctions = []string{"sum_over_time", "avg_over_time", "max_over_time", "min_over_time", "first_over_time", "last_over_time", "stddev_over_time"}
+
 // extractionListParentHintsDuplicates are lines with a listed key twice, under hints and without.
 var extractionListParentHintsDuplicates = []string{
 	"currency=USD amount=%d currency=EUR",
@@ -176,6 +207,34 @@ func extractionListParentHintsRows(t *testing.T) []metricQuery {
 	for i := range single.Streams {
 		single.Streams[i]["app"] = "till-one"
 	}
+	// A range function at the root over a list: the series are the stream and the listed labels, over every shape of
+	// line (the key orders, a key missing, a key twice, a quoted value that holds a pair).
+	// json lines with keys beside the listed ones: the list extracts the listed keys only, so no other key is part of a series.
+	jsonLines := extractionListParentHintsFixture(extractionListRootJSONLines)
+	for i := range jsonLines.Streams {
+		jsonLines.Streams[i]["app"] = "till-json"
+	}
+	levelLines := extractionListParentHintsFixture(extractionListRootLevelLines)
+	for i := range levelLines.Streams {
+		levelLines.Streams[i]["app"] = "till-level"
+	}
+	detectedLines := extractionListParentHintsFixture(extractionListRootDetectedLines)
+	for i := range detectedLines.Streams {
+		detectedLines.Streams[i]["app"] = "till-detected"
+	}
+	add(`sum_over_time({app="till-detected"} | json currency, amount | unwrap amount [5m])`, detectedLines)
+	add(`sum_over_time({app="till-detected"} | logfmt currency, amount | unwrap amount [5m])`, detectedLines)
+	for _, fn := range extractionListRootFunctions {
+		add(fn+`({app="till-json"} | json currency, amount | unwrap amount [5m])`, jsonLines)
+		add(fn+`({app="till-level"} | logfmt currency, amount | unwrap amount [5m])`, levelLines)
+	}
+	for _, fn := range extractionListRootFunctions {
+		root := fn + `({app="till"} | logfmt currency, amount | unwrap amount [5m])`
+		add(root, orders)
+		add(strings.ReplaceAll(root, `{app="till"}`, `{app="till-other"}`), others)
+		add(strings.ReplaceAll(root, `{app="till"}`, `{app="till-dup"}`), dups)
+		add(fn+`({app="till-one"} | logfmt amount | unwrap amount [5m])`, single)
+	}
 	for _, q := range extractionListParentHintsSingleQueries {
 		add(strings.ReplaceAll(q, `{app="till"}`, `{app="till-one"}`), single)
 	}
@@ -196,6 +255,8 @@ var extractionListParentHintsKnown = []struct {
 	q, id string
 	kinds []string
 }{
+	{`sum_over_time({app="till-detected"} | json currency, amount | unwrap amount [5m])`, extractionListIdentityCase, []string{"instant lowering off", "step<range lowering off", "step=range lowering off", "step>range lowering off", "step>range"}},
+	{`sum_over_time({app="till-detected"} | logfmt currency, amount | unwrap amount [5m])`, extractionListIdentityCase, []string{"instant lowering off", "step<range lowering off", "step=range lowering off", "step>range lowering off", "step>range"}},
 	{`avg(max_over_time({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, []string{"instant lowering off", "step<range lowering off", "step=range lowering off", "step>range lowering off"}},
 	{`avg(max_over_time({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, []string{"instant lowering off", "step<range lowering off", "step=range lowering off", "step>range lowering off"}},
 	{`avg(quantile_over_time(0.5, {app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
@@ -230,8 +291,6 @@ var extractionListParentHintsKnown = []struct {
 	{`stddev(quantile_over_time(0.5, {app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`stddev(rate({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`stddev(rate({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
-	{`stddev(sum_over_time({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
-	{`stddev(sum_over_time({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`sum by (amount) (sum_over_time({app="till-one"} | logfmt amount | unwrap amount [5m]))`, extractionListHintsCase, nil},
 	{`sum by (currency) (bytes_over_time({app="till"} | logfmt currency, amount [5m]))`, extractionListHintsCase, nil},
 	{`sum by (currency) (bytes_over_time({app="till-other"} | logfmt currency, amount [5m]))`, extractionListEmptyCase, nil},
@@ -269,8 +328,6 @@ var extractionListParentHintsKnown = []struct {
 	{`topk(1, quantile_over_time(0.5, {app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`topk(1, rate({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`topk(1, rate({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
-	{`topk(1, sum_over_time({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
-	{`topk(1, sum_over_time({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 }
 
 // TestExtractionListParentHintsMatchLoki replays the recorded answers of logfmt lists under a parent sum through the

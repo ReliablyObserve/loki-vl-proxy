@@ -1,7 +1,6 @@
 {
  "_doc": "Rows whose original-window answer differs from Loki on the base exactly as on a pull request (pr_smoke.same_difference_on_base), by set/shape, with the cause, the issue and the registry case that track it. pr_smoke reports such a row as a base difference with this entry; a row not listed here, or listed without an issue, fails the runtime proof. Remove an entry when its cause is fixed.",
  "rows": {
-  "json-parser-error-fail-fast/F3 stddev of json count": {"cause": "pipeline error text differs from Loki's", "issue": 2167, "case": "quality/stddev-json-count-pipeline-error-text"},
   "control/drilldown service landing": {"cause": "Loki reference undercounts the oldest buckets", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
   "extracted-pushdown/X4 json bytes, level_extracted regexp": {"cause": "Loki reference undercounts the oldest buckets", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
   "parenthesized-range-or-filters/PR6 doubly parenthesised range": {"cause": "Loki reference undercounts the oldest buckets", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
@@ -9,7 +8,6 @@
   "json-filter-pushdown/H field breakdown service_version (drilldown)": {"cause": "Loki reference undercounts the oldest buckets (one edge point fewer)", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
   "nested-aggregation/N16 innermost without under by, tumbling": {"cause": "Loki reference undercounts the oldest buckets (one edge point fewer)", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
   "numeric-filter-guard/NG5 count, json status >= 1s (Loki: conversion error)": {"cause": "duration ordering retains the unmarked read: Loki rejects the failed conversion with LabelFilterErr while both proxy builds answer 200", "issue": 2205, "case": "semantics/label-filter-numeric-error-label"},
-  "plain-name-after-parser/P4 logfmt count by level": {"cause": "bare logfmt level-group membership differs identically on both proxy builds; the cause remains unisolated", "issue": 2206, "case": "semantics/logfmt-level-group-membership-residual"},
   "parenthesized-range-or-filters/PR1 count by level, parenthesised json": {"cause": "Loki's first reference undercounts a short bucket span; a fresh reference spelling matches both proxy builds at every differing point", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
   "parser-sum/PS3 rate, json, logfmt, drop": {"cause": "Loki's first reference undercounts a short bucket span; a fresh reference spelling matches both proxy builds at every differing point", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"}
  }

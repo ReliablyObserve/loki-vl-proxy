@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,7 +55,8 @@ type answerStreamFoldLink interface {
 	answerStreamFoldParent() http.ResponseWriter
 }
 
-// answerStreamKeeper is a link that keeps some of what passes through it: a streamed answer is not kept.
+// answerStreamKeeper is a link that keeps some of what passes through it: a streamed answer is not kept (the settled
+// steps tee keeps its copy within the oversize budget instead, and is not one).
 type answerStreamKeeper interface {
 	answerStreamed()
 }
@@ -537,6 +537,15 @@ func (s *answerStream) addEncoded(item []byte) error {
 
 // add writes one series of the answer.
 func (s *answerStream) add(metric any, values []byte) error {
+	if raw, ok := metric.(json.RawMessage); ok {
+		// As appendItem writes the item {"metric": raw, "values": values}, with no map built for it.
+		if s.items > 0 {
+			s.buf = append(s.buf, ',')
+		}
+		s.items++
+		s.buf = append(append(append(append(append(s.buf, `{"metric":`...), raw...), `,"values":`...), values...), '}')
+		return s.flushFull()
+	}
 	s.appendItem(map[string]interface{}{"metric": metric, "values": json.RawMessage(values)})
 	return s.flushFull()
 }
@@ -764,8 +773,9 @@ func (t *queryStepsTee) answerStreamParent() http.ResponseWriter { return t.Resp
 // WriteHeader decide first) and then passes every byte unchanged, or writes Loki's error and drops the answer.
 func (l *unwrapLookupWriter) answerStreamParent() http.ResponseWriter { return l.out }
 
-// answerStreamed: the settled steps of a streamed answer are not kept.
-func (t *queryStepsTee) answerStreamed() { t.over, t.buf = true, bytes.Buffer{} }
+// The settled steps tee is no answerStreamKeeper: a streamed answer passes its chunks through Write like any other and
+// the tee keeps a copy of it up to the buffered bound plus what the oversize budget has room for
+// (queryStepsReserve), then stops copying (queryStepsTee.over); the answer itself is never held by it.
 
 func (t *flightTap) answerStreamParent() http.ResponseWriter { return t.ResponseWriter }
 

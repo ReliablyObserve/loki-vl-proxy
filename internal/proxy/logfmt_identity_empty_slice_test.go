@@ -30,7 +30,7 @@ func TestLogfmtIdentityWithoutAfterAnEmptySlice(t *testing.T) {
 		body                                                                       string
 	}
 	run := func(t *testing.T, sliceLines, distinct int64, otherHoldsSlot bool) seen {
-		srv, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%12) }, distinct, time.Minute, 0)
+		srv, _ := flaggedWindowBackend(t, withoutTestLine(distinct), distinct, time.Minute, 0)
 		defer srv.Close()
 		target, _ := url.Parse(srv.URL)
 		fwd := httputil.NewSingleHostReverseProxy(target)

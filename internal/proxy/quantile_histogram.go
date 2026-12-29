@@ -148,7 +148,13 @@ func (p *Proxy) collectQuantileHistogram(ctx context.Context, spec statsCompatSp
 		if byFields {
 			labels = p.statsGroupMetric(metric.GetObject(), vlToLoki)
 		} else {
-			labels = p.manualSeriesEntry(lt, cache, metric, string(metric.GetStringBytes("_stream")), strings.TrimSpace(string(metric.GetStringBytes("level"))), nil, "", spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit, true, false).translated
+			// VictoriaLogs' derivation, for a stream without a level label (withLevelLessStreams).
+			derived := statsGroupDerivedLevel(metric.GetObject(), false)
+			derivedKey := ""
+			if derived != nil {
+				derivedKey = "|dl:" + *derived
+			}
+			labels = p.manualSeriesEntry(lt, cache, metric, string(metric.GetStringBytes("_stream")), strings.TrimSpace(string(metric.GetStringBytes("level"))), derived, derivedKey, spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit, true, false).translated
 		}
 		key := canonicalLabelsKey(labels)
 		current, seen := series[key]
@@ -677,6 +683,9 @@ func (p *Proxy) fetchQuantileCounts(ctx context.Context, spec statsCompatSpec, s
 			return nil, ctx.Err()
 		}
 	}
+	// A stream without a level label is one series per level its lines carry, as every other per-stream stats read
+	// of a metric answers it (withLevelLessStreams).
+	params = p.levelLessFirstRead(ctx, path, params)
 	resp, err := p.vlPost(ctx, path, params)
 	if err != nil {
 		return nil, err
@@ -699,6 +708,9 @@ func (p *Proxy) fetchQuantileCounts(ctx context.Context, spec statsCompatSpec, s
 	}
 	if status, _ := jsonparser.GetString(body, "status"); status != "success" {
 		return nil, fmt.Errorf("stats response non-success status: %s", status)
+	}
+	if body, err = p.withLevelLessStreams(ctx, path, params, body, 0); err != nil {
+		return nil, p.levelLessErr("stats backend", err)
 	}
 	return body, nil
 }

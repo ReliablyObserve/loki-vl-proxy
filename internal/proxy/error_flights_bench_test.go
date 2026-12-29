@@ -15,7 +15,7 @@ import (
 // BenchmarkSuccessPathFlights measures a successful log query_range through
 // every middleware, one request at a time: a response cache hit (the
 // repeat), a miss that runs the handler against a stub VictoriaLogs (a new
-// limit each time), a form POST (never cached, so it always runs), and a GET
+// start each time), a form POST (never cached, so it always runs), and a GET
 // with -stream-response. The request flights sit on every one of these paths;
 // none may get slower.
 func BenchmarkSuccessPathFlights(b *testing.B) {
@@ -63,11 +63,14 @@ func BenchmarkSuccessPathFlights(b *testing.B) {
 		}
 	})
 	b.Run("miss", func(b *testing.B) {
+		// A new start each time, one second earlier than the last: a limit raised each time passes Loki's
+		// max_entries_limit_per_query (10000) after 9000 iterations, and the 400 ended the run.
+		const missBase = "/loki/api/v1/query_range?query=%7Bapp%3D%22api%22%7D&end=1700003600&limit=100&start="
 		b.ReportAllocs()
-		i := 1000
+		start := 1700000000
 		for b.Loop() {
-			i++
-			get(buffered, base+strconv.Itoa(i))
+			start--
+			get(buffered, missBase+strconv.Itoa(start))
 		}
 	})
 	b.Run("post", func(b *testing.B) {

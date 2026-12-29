@@ -164,6 +164,9 @@ func refDynamicIdentityScreen(query string) bool {
 	if !strings.Contains(query, "unwrap") || !strings.Contains(query, "json") && !strings.Contains(query, "logfmt") {
 		return false
 	}
+	if strings.Contains(query, "sum_over_time") {
+		return true
+	}
 	for _, fn := range dynamicIdentityFuncs {
 		if strings.Contains(query, fn) {
 			return true

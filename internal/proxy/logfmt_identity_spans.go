@@ -99,7 +99,7 @@ func (p *Proxy) wrappedSpansOf(ctx context.Context, plan *queryplan.Plan, rng ti
 		return nil
 	}
 	from := start.Add(-rng)
-	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(foldedGroupsSeriesCeiling)...), from, end, foldedGroupsSeriesCeiling)
+	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(foldedGroupsSeriesCeiling)...), logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(foldedGroupsSeriesCeiling)...), from, end, foldedGroupsSeriesCeiling)
 	if !known || within {
 		return nil
 	}

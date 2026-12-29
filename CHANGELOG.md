@@ -14,6 +14,240 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its source, and streams merged by a drop retain their order at equal timestamps.
 - A bare, unknown pipeline name reports the missing operator at the next token or the end of the query.
 
+## [2.501.0] - 2026-12-28
+
+### Fixed
+
+- A `sum`, `count`, `min`, `max` or `avg` `without (...)` over `count_over_time`, `rate`, `bytes_over_time` or
+  `bytes_rate` of a bare `| logfmt` now keeps every parsed key, as Loki does, on a window of more than 2,000 distinct
+  lines (a busy service whose lines carry their own ids). Such a window answered the stream labels alone. For
+  `sum without (pod) (bytes_rate({app="payment-service"} | logfmt [5m]))` that was 3 series where Loki answers about
+  23,000 at 1h and 520,000 at 24h. The proxy first counts whether the window holds a line with `=`, the only lines
+  Loki's logfmt reader takes a key from. A window without one keeps the previous answer, and its settled hours are
+  remembered with the flag screens' verdicts. A window with one reads its distinct lines and names them as the answer
+  arrives. A sum adds them into its groups at once, so the memory held grows with the answer, not with the lines read.
+  The series limit is held on the aggregation's groups, where Loki holds it, so past the limit the answer is Loki's
+  400. An answer past `-backend-max-buffered-response-bytes` streams to the client. A sum keeps its settled buckets
+  with the stats extent cache (`-query-range-extent-cache-ttl`, never the buckets newer than `-query-range-freshness`):
+  a repeated window reads nothing from VictoriaLogs and a moved one reads only the minutes no earlier read holds. Another
+  replica reads the kept buckets, and whether the window is past 2,000 lines, from their peer owners. Past 32 MB of
+  groups a sum writes them as compressed runs sorted by key and merges the runs as the answer is written, so a 24h
+  window of 520,000 series holds about 570 MB at its peak (2.1 GB before) and three such requests at once about 950 MB
+  (2.6 GB before); the series limit counts the groups of every run as they are named. A window ending at now reads only the minutes past its kept
+  buckets on each refresh. An aggregation over such a `without`,
+  an instant query and a Logs Drilldown request keep the previous answer; the registry tracks them as an open case.
+
+## [2.500.1] - 2026-12-28
+
+### Fixed
+
+- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
+  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
+  beside the window's line count could start before that count was registered and sent a narrower count of its own.
+  Answers are unchanged.
+
+## [2.500.0] - 2026-12-28
+
+### Changed
+
+- A binary operation over two range queries (`sum by (x) (rate(...)) / sum by (x) (rate(... offset 5m))`, with or
+  without `sort` around it) works out each series' matching labels once per request, not once per step, and reads the
+  samples of its two sides without a generic JSON decode. A refresh of such a panel spent about three quarters of the
+  proxy's CPU there. The join of two 50-series, 360-step operands takes 6.6 ms against 46 ms, with 8,400 allocations
+  against 945,000; answers, their order and the many-to-many errors are unchanged (#2177).
+
+## [2.499.1] - 2026-12-27
+
+### Fixed
+
+- The LogsQL parser keeps a field named like a keyword (`or`, `and`, `not`, `in`, `options` and the filter functions)
+  quoted when it reads it bare as the first filter's field (`or:~"0.00"`, which VictoriaLogs accepts there). Before,
+  the regexp guard wrote such a filter back bare after the `NOT` it adds, and the result did not parse. No query the
+  proxy builds reaches it: its texts begin with a stream filter, after which a bare `or` reads as the operator, and the
+  plan writes these names quoted. Found by the regexp guard fuzz target. A side effect, on the string translator's
+  path only: a bare `in` or filter-function field that the regexp guard writes again is now quoted, which VictoriaLogs
+  reads as the field (it rejects the bare name).
+
+## [2.499.0] - 2026-12-27
+
+### Changed
+
+- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
+  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
+  Instant queries still rank by value.
+
+### Fixed
+
+- A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
+  `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that
+  differ only in it are one series whose samples are merged. Before, every series kept the label and the pair was two
+  series. The streams are merged in VictoriaLogs by one pipe ahead of the stats, so the answer is smaller: on 500k rows
+  over 40 streams the read took 17 ms against 16 ms and the response 11.5 KB against 55 KB. A function alone, a `by`
+  over the stream, an outer `count` or `avg` and `quantile_over_time` over a stream without a level label (whose
+  detected level was `unknown`) answer as Loki on every window, step and moved range.
+- An exact repeat of a `sort`, `sort_desc`, `stddev` or `stdvar` over a range function no longer asks VictoriaLogs
+  again (it sent two requests, now none), and a moved window under a step shorter than the range reads only the steps it
+  does not hold; a window moved by whole steps under a step equal to or over the range reads only the new buckets.
+- The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
+- A push the peer-cache replay takes from the push buffer now enters the pending count as the buffer gives it up, and
+  one it puts back leaves the count as the buffer holds it again, both under the buffer's lock. For a moment a replayed
+  push was counted nowhere, so a fleet waiting for the count to reach 0 could go on while it was still being sent.
+- A root `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, and `avg_over_time` of one after an extraction list of plain keys, answer Loki's digits. The proxy now reads each sample's value text and adds the samples one by one in time order, as Loki does, instead of adding VictoriaLogs' per-bucket sums, which were computed in another order from values VictoriaLogs' decimal parse can read one unit off (`1.89` as `1.8900000000000001`). A large window of whole numbers still takes VictoriaLogs' sum. A window whose samples need listing moves more bytes from VictoriaLogs, and a large window that holds decimals costs one more request on its first read. `stddev_over_time` and `stdvar_over_time` over an extraction list are answered as before. Known limits: samples of one series with the same nanosecond timestamp are added in the order of their texts, not Loki's push order, and other shapes keep their last-digit differences (registry cases `semantics/sum-over-time-same-timestamp-order`, `semantics/unwrap-exact-digits-other-shapes`). Cached answers of these queries are not served again (`@unwrap-root-sum-series-v2:`).
+- A top-level parser range query such as `sum_over_time({app="api"} | json | unwrap duration_ms [5m])` can stream more than 5,500,000 samples when the configured series limit permits it. Previously the proxy could return HTTP 400 where Loki returned 200. This applies to bucket results with a bounded write deadline. Explicit positive sample limits, tenant limits and the limits on buffered answers still apply. Refs #2072.
+- `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. A label filter after the parser (`| json | status="500" | unwrap ...`) is read from the same buckets, no longer row by row, and `topk`, `bottomk`, `sort`, `sort_desc` and `label_replace` around such a sum rank and relabel Loki's series, where they ranked one series per line (68 to 1,500 series where Loki answers its 15). Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
+- A range function over an unwrapped label at the root of a JSON or logfmt extraction list of plain keys that names the unwrapped label and at least one more (`sum_over_time({app="api"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m])`, `| logfmt route,amount`; `sum`, `avg`, `max`, `min`, `first`, `last` and `stddev` over time) now names Loki's series on a range query: one per stream and set of listed labels, less the unwrapped one. Before, a window the proxy read from VictoriaLogs' stats instead of row by row had one series per stream and level (2 series where Loki answers 8, 5 where it answers 20 on the same data). A line without a listed key now stays in a series that carries the label empty (`route=""`), as Loki's does, where the proxy left the label out. The lists share the per-series stats buckets, the series limit and the unwrap conversion check of the bare parser. An alias (`a="amount"`) or a path in the list, and a list of the unwrapped label alone, are unchanged. So are `sum`, `max` and `min` over a list when the selected rows store fields beyond their stream and level labels (a JSON line pushed with VictoriaLogs' default message parsing, or structured metadata): the series cannot be proven there, so they stay one per stream and level. Cached answers of these queries are not served again.
+- A direct `sum_over_time` with a plain JSON or logfmt extraction list such as `| logfmt currency,provider,amount | unwrap amount`
+  now returns Loki's 400 and error series when a listed value fails conversion. Previously it could return 200.
+  The error includes missing keys as empty strings and omits unlisted keys. For a numeric filter on a JSON value,
+  an earlier JSON parsing error can also take precedence over a conversion error. With plan lowering disabled,
+  numeric comparisons now retain rejected values for the same error check (semantics/unwrap-bare-root-sum-series).
+- A range metric over an unwrapped label whose range is shorter than the step, such as `sum_over_time({app="x"} | logfmt | unwrap n [1m])` at a 3m step, now answers Loki's `pipeline error: 'SampleExtractionErr'` where its first rejected values fall between two windows and a later one inside a window. The proxy counted the rows between windows as errors to look up and stopped after four lookups, so it answered `200` where Loki answers `400` (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
+
+### Performance
+
+- A moved window of `sum_over_time` of an unwrapped label after `| json` or `| logfmt` with an extraction list, whose series pass the stats read so that the raw read answers the window, reads only the steps it does not hold; before, the whole window was read again on every request. Once a window of the query was answered by the raw read, the replica keeps the settled steps (older than `-query-range-freshness`) under the row evaluator's key, and an exact repeat reads VictoriaLogs 0 times. The youngest steps are always read again; a line that arrives late inside a step older than that bound is not seen while the kept step lives, as for every settled-steps route. The answer is byte-equal to the one without the steps (registry case `quality/query-range-settled-steps`).
+- A verdict probe for a bare range function over an unwrapped label after `| json` or `| logfmt` whose window holds more series than the series limit (a request id on every line over a day) is added and ships off (`rootSeriesVerdictOn`). When on, one VictoriaLogs count of the window's series, a key listing and the stream label listing beside the first chunk reads answer Loki's `maximum number of series (1000000) reached for a single query` 400 without waiting for the chunks, only when the request's own naming gives every parsed key its own new label (a renamed key counts: a stream label's name takes `_extracted`); any other window is read by the chunks as before. It is off because on the measured full-parser 24h window the parsed `level` key is shadowed by the stored level, so the proof never decided and the extra calls only cost about 1 s. Same status and text as Loki (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
+- Naming the series of a large root window (tens of thousands of series from a 12-hour `sum_over_time({...} | json | unwrap duration_ms [5m])`) runs on up to four goroutines, each with its own namer, instead of one: the profile of that window spent 2.8 s of a request there. The answer is the same series, keys and samples (`semantics/unwrap-bare-root-sum-series`).
+- A moved or refreshed window of a root range function whose answer holds so many series that the answer of its new steps, held whole, would pass `-binary-metric-max-operand-samples` (the full-parser `sum_over_time({...} | json | unwrap duration_ms [5m])` over an hour with tens of thousands of series) is read once. Before, each new step range was asked first, answered that bound's 400 after its read, and the whole window was read again (17 VictoriaLogs reads instead of 7 and twice the time on the local stack). The decision comes from the series live at the last stored step times the missing steps (`semantics/unwrap-bare-root-sum-series`).
+- A moved window of `sum_over_time` of an unwrapped label after `| json` or `| logfmt` with a filter on a string label between the parser and the unwrap (`| json status="status",duration_ms="duration_ms" | status="500" | unwrap duration_ms [5m]`) reads only the steps it does not hold and an exact repeat reads VictoriaLogs 0 times; before, the window was read whole again on every request. A failed conversion in a gap still answers the whole window again with Loki's 400. The row evaluator now lists its series in Prometheus' label order, as Loki writes a matrix, whichever window read them (semantics/unwrap-bare-root-sum-series).
+- A repeat or a moved window of `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, bare or with an extraction list of plain keys, keeps its settled steps like `min_over_time` and `max_over_time` do after `| json`. The per-bucket sums fold in time order from the first bucket of each step's window, so a step is the same number whichever request evaluated it. An exact repeat reads VictoriaLogs 0 times; a window moved by a few steps reads only the gap and merges it with the kept steps, the answer byte-equal to the one without the steps. A window too large for one stats read (read in time chunks) keeps its steps too. A unit conversion or a guarded filter is still evaluated over the whole window.
+- A range metric answer above `-backend-max-buffered-response-bytes` streams to the client as before, and its settled steps are now kept too, so an exact repeat reads VictoriaLogs 0 times and a moved window reuses them as any other answer does. Before, an answer that streamed was never kept. The bytes the steps hold above that limit are bounded on each replica by the new `-query-range-steps-oversize-bytes` (default 128 MiB; `1` restores the earlier behaviour); out of that budget an answer is written and its steps are not kept, with the reason `budget` on `query_steps_admission`, and an answer above the limit is not copied into the response cache.
+- A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
+- Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
+
+## [2.498.0] - 2026-12-26
+
+### Fixed
+
+- The size of the parts a pattern state snapshot is cached in is a setting of the proxy instead of a package variable, so a test that changes it no longer races with a snapshot written in the background. The answers and the size used by default (4 MiB) are unchanged.
+- A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
+  own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was
+  still counted as pending.
+
+- A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
+  in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
+  value in line order. The answer had put every such line under one spelling, so a series carried another series'
+  count with the same total (`east 90 / west 30` was `east 60 / west 60`). A line of plain logfmt (bare keys and values)
+  is now read by the one stats read, which takes the label from the line's first non-empty key of the label; a window
+  with another such line (a quoted value or key, an escape, a multibyte key, an unterminated quote) is read line by
+  line with Loki's reader, or, past the distinct-line bound, split into the lines without them (the unchanged fast
+  answer) and the lines with them. The check is one count read per settled hour of the window; its clean verdict is
+  kept. A window the check finds with such lines is remembered by the time of its newest line (a dirty index shared
+  with the other replicas), the distinct-line bound of a moved window is decided from the kept counts of its settled
+  hours, and the check that every line reads alike with and without `--strict` keeps a verdict per settled hour, so a
+  moved or repeated window reads only the part no kept answer covers instead of the whole window again. A window
+  near now keeps the settled part of its newest hour the same way, so a refresh reads only the rows since the last
+  verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
+  its checks on the next request, so a repeat costs one round of reads.
+
+### Changed
+
+- The pull request perf gate no longer lets an over-base finding pass silently: in the closing judgement (the merged comment and verdict) a cold or warm row above 2x Loki that is slower than the base build beyond noise but was never repeated by the re-measure (a warm row the confirm pass did not replace, a cold row without flushed samples) fails as `worsened` with the note "not re-measured, so not confirmed" (`unconfirmed: true`); before, it stayed `over_base_pending` and disappeared from the comment. On the recorded shards of run 51534751820 the LI6 6h and 24h and LI7 24h rows (both Loki profiles, 24 -> 72 ms against Loki 5 ms) and a P4 3h row are caught from first-pass data alone. `bench/cmd/gate2x -serve` is one process per run (the adapter keeps it open) instead of one per call, and the cold-versus-base check and the merge of the failing findings (`over2x.cold_vs_base`, `merge_failing` with its ratio table) are now Go (`bench/ab/gate`), equal to the Python functions byte for byte on 10266 recorded and forced inputs. A change to the gate's Go command or its registry items now selects `perf-smoke` (`scripts/ci/change_scope.py` rule `J13g`), and `bench/ab/gate/**` and `bench/cmd/gate2x/**` are harness paths for `bench/ab/selection.py`; `over2x.py replay` prints `over_base_pending` and takes `--final`. A cold row of a shape that cannot be re-sampled (`end_offset`: a historical window, two control shapes today) is not judged by the over-base rule, since no re-measure could repeat it. A gate-only pull request needs the `ci-full` label to select perf-smoke (documented in CONTRIBUTING.md and AGENTS.md).
+
+## [2.497.0] - 2026-12-25
+
+### Added
+
+- `-patterns-loki-retain-for` and `-patterns-loki-max-chunk-age` set the pattern retention and chunk age the proxy's
+  pattern state follows, for a Loki whose pattern ingester is configured with other values than its defaults (3h and
+  1h). Both default to Loki's own values, so a proxy without them answers as before. The state, its snapshot and the
+  peers' state key carry the model, so a fleet never mixes the bytes of two models.
+
+### Changed
+
+- `-patterns-full-range` now defaults to `false`: a `/loki/api/v1/patterns` range longer than Loki's pattern retention
+  (3h) is answered with the retention's samples alone, as Loki answers it, instead of being charted over the whole
+  range with samples Loki no longer holds. Set `-patterns-full-range=true` to keep the previous whole-range chart; it
+  stays an opt-in difference from Loki. With the default, a cold ask for a selector within
+  `-patterns-state-max-build-lines` builds its state in the request (the cold floor is the VictoriaLogs read plus the
+  mining time) instead of answering from a tier that mines differently.
+
+### Fixed
+
+- A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
+  selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
+  and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
+  when the retention's lines are within `-patterns-state-max-build-lines`, and a read without the state mines only the
+  lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
+  state exists is not kept for a repeat.
+
+### Performance
+
+- A cold `/loki/api/v1/patterns` ask that builds the pattern state no longer waits for the state's snapshot: it is
+  written after the answer, and only its JSON is made under the tenant's lock; the compression and the cache writes
+  follow it, at gzip's fastest level (any reader reads it, the snapshot format is unchanged). The answer from a state
+  keeps a pattern's steps as pairs until the answer keeps the pattern, so the many patterns under Loki's 30-line
+  minimum no longer each take a row of steps (a state of a million lines and 48,000 streams answers in 42 ms, not
+  131 ms).
+
+## [2.496.0] - 2026-12-25
+
+### Fixed
+
+- A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
+  the lines at each window's last nanosecond (`hh:59:59.999999999` with hourly windows). Each window ended 1 ns before
+  the next one started and was read from VictoriaLogs with that nanosecond as the end, which VictoriaLogs leaves out, so
+  no window read it: a 3h query answered 306 lines where Loki answers 307. Windows now end where the next one starts,
+  the last one at the request's end, left out as Loki leaves it out. Proven against the Loki engine and real
+  VictoriaLogs v1.49.0 and v1.56.0 (recorded, replayed in CI) for both directions, limits that cut at a window's edge
+  and ranges from 1h to 25h.
+- `/patterns` over a range counted in windows (the counts flow and the sampled flow) counts the lines at each window's
+  last nanosecond too: 181 of 181 lines over 3h on real VictoriaLogs, 178 before. The sampled flow also reads the
+  request's last step whole from the newest window; it extended the oldest window by that step before, so the newest
+  window's last step was cut at the request's end.
+- Answers cached before the fix are not served: `query_range` answers of a log query carry a new key fence
+  (`@window-bounds-v1:`, one cold answer per cached request) and `/patterns` answers move to `patterns:v8:` and
+  `patterns:v7-selector:`. Window cache entries keep their keys: each holds the rows of the bounds in its key, which
+  differ for the windows whose reads changed.
+
+## [2.495.5] - 2026-12-24
+
+### Changed
+
+- The pull request perf gate (`perf-smoke`, `--over-2x-loki fail`) also fails a cold or warm row that is above 2x Loki
+  with no 50 ms floor and slower than the base build beyond noise (30%) and by at least 10 ms, with the PR time at least
+  10 ms (the one guard against 1-3 ms jitter), only after the shape's re-measure repeated it (a warm row the confirm pass replaced, a cold row whose flushed samples were taken); the refresh pass is not judged. Before, a row
+  such as a 24 ms base, a 72 ms PR and a 5 ms Loki (14x Loki, 3x the base) passed as "known, within noise of base",
+  because the gate's slowdown test needed 100 ms and the above-2x test 50 ms. The decision core of `bench/ab/over2x.py`'s
+  `gate` is now a Go package (`bench/ab/gate`, run through `bench/cmd/gate2x` behind a thin Python adapter); with the
+  new rule off it returns byte-for-byte what the Python function returned on 1711 recorded and hostile inputs (six
+  perf-smoke runs, the daily run of 2026-12-21, the committed result and profile fixtures, mutated and random
+  two-profile summaries). The `perf-smoke` fan-in job gets a `setup-go` step for it. Variant A
+  (PR above twice the base) stays behind `OverBaseVariant`, tested.
+
+## [2.495.4] - 2026-12-24
+
+### Security
+- The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
+  command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
+  `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
+  patched Pillow release exists). `pixeldiff.json` and the printed scores are byte-identical to the Python tool's on
+  recorded screenshots and hostile inputs (different sizes, alpha, grey and palette PNGs, 1x1, no Loki capture). The
+  montage images keep their layout, size and 300 KB cap; their PNG bytes differ (another encoder, quantizer and font),
+  held to a measured colour error. The one new dependency is `golang.org/x/image` (BSD-3-Clause, checksum-pinned in
+  `bench/go.sum`, used only by this tool, not part of the proxy module, binary or image); Dependabot now covers
+  `bench/go.mod`.
+
+## [2.495.3] - 2026-12-24
+
+### Security
+
+- The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
+  polynomial-time ReDoS on patterns holding several `**` (GHSA-5fhc-4v76-7q52); `bracex` moves to 3.2.4 with it. The
+  proxy binary, image and chart do not contain this dependency.
+- The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
+  instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
+  closed by the code, not by a suppression.
+
+## [2.495.2] - 2026-12-24
+
+### Fixed
+
+- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
+  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
+  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
+  answer; the lowered text no longer differs from the one the proxy sends.
+
 ## [2.495.1] - 2026-12-23
 
 ### Security

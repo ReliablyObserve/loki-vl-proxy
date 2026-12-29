@@ -277,3 +277,107 @@ func TestTerminalLabelRenameSource(t *testing.T) {
 		}
 	}
 }
+
+// Two Loki 3.7.10 servers returned these ordered results for four simultaneous
+// streams. Compare the full entries and error bodies, excluding execution stats.
+// conformance: semantics/log-cutoff-stream-order
+func TestLogCutoffPipelineHTTP(t *testing.T) {
+	const ns int64 = 1798055177000000000
+	raw, err := os.ReadFile("testdata/log_cutoff_pipeline_http.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct {
+		Query, Direction, Error string
+		Limit, Status           int
+		Result                  []any
+	}
+	if err = json.Unmarshal(raw, &rows); err != nil || len(rows) != 48 {
+		t.Fatalf("invalid oracle: %d rows, %v", len(rows), err)
+	}
+	backend := cutoffPipelineBackend(t, ns)
+	defer backend.Close()
+	for _, off := range []bool{false, true} {
+		c := cache.New(time.Minute, 1000)
+		t.Cleanup(c.Close)
+		p, err := New(Config{BackendURL: backend.URL, Cache: c, DisableQueryPlanLowering: off, EmitStructuredMetadata: true, MetadataFieldMode: MetadataFieldModeTranslated, LabelStyle: LabelStyleUnderscores, LogLevel: "error", AlignQueriesWithStep: true, StreamFields: []string{"cohort", "env", "zone", "Pod", "pod", "region", "service_name"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Shutdown(t.Context()) })
+		mux := http.NewServeMux()
+		p.RegisterRoutes(mux)
+		seen := map[string]bool{}
+		for _, row := range rows {
+			form := url.Values{"query": {row.Query}, "direction": {row.Direction}, "limit": {strconv.Itoa(row.Limit)}, "start": {strconv.FormatInt(ns-100e9, 10)}, "end": {strconv.FormatInt(ns+100e9, 10)}}
+			path := "/loki/api/v1/query_range?" + form.Encode()
+			if seen[path] {
+				t.Fatalf("duplicate oracle: %s", path)
+			}
+			seen[path] = true
+			for run := range 2 {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest("GET", path, nil)
+				req.Header.Set("X-Scope-OrgID", "0")
+				mux.ServeHTTP(w, req)
+				if w.Code != row.Status {
+					t.Fatalf("%s status %d, want %d: %s", path, w.Code, row.Status, w.Body)
+				}
+				if row.Status != http.StatusOK {
+					if w.Body.String() != row.Error || row.Error == "" {
+						t.Fatalf("%s error %q want %q", path, w.Body.String(), row.Error)
+					}
+					continue
+				}
+				var got struct {
+					Status string
+					Data   struct {
+						ResultType string
+						Result     []any
+					}
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Status != "success" || got.Data.ResultType != "streams" || len(row.Result) == 0 {
+					t.Fatalf("%s invalid body %s", path, w.Body)
+				}
+				answer, _ := json.Marshal(got.Data.Result)
+				want, _ := json.Marshal(row.Result)
+				if !bytes.Equal(answer, want) {
+					t.Fatalf("%s off=%v run=%d got %s want %s", path, off, run, answer, want)
+				}
+			}
+		}
+	}
+}
+
+// VL 1.56 returned all four rows for every requested limit on each query.
+// Keep the original row order, including the fields added or deleted by VL.
+func cutoffPipelineBackend(t *testing.T, ns int64) *httptest.Server {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/log_cutoff_pipeline_vl.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replies map[string][]json.RawMessage
+	if err = json.Unmarshal(raw, &replies); err != nil || len(replies) != 8 {
+		t.Fatalf("invalid VL recording: %v", err)
+	}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/select/logsql/stream_field_names" && r.FormValue("query") == "*" {
+			_, _ = w.Write([]byte(`{"values":[{"value":"cohort","hits":2445},{"value":"pod","hits":2445},{"value":"service_name","hits":2445},{"value":"env","hits":1897},{"value":"zone","hits":1579},{"value":"region","hits":1251},{"value":"Pod","hits":406}]}`))
+			return
+		}
+		rows := replies[r.FormValue("query")]
+		limit, err := strconv.Atoi(r.FormValue("limit"))
+		recorded := limit == 9 || limit == 10 || limit == 11 || limit == 18
+		if r.URL.Path != "/select/logsql/query" || len(rows) != 4 || err != nil || !recorded || r.FormValue("start") != strconv.FormatInt(ns-100e9, 10) || r.FormValue("end") != strconv.FormatInt(ns+100e9, 10) {
+			t.Errorf("unrecorded VL request %s", r.Form.Encode())
+			http.Error(w, "unrecorded", 500)
+			return
+		}
+		for _, row := range rows {
+			if err := json.NewEncoder(w).Encode(row); err != nil {
+				t.Error(err)
+			}
+		}
+	}))
+}

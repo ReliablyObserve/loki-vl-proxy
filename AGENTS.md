@@ -69,6 +69,10 @@ by default.
   `lokiEngineAnswerOf` (one request where the test needs it), `lokiProcessAnswers` (pipeline verdicts per line),
   `lokiPushdownMatrix`. Every answer is keyed by a digest of its data (streams in a canonical order) and request:
   a changed generator or request finds no answer and asks to record again.
+- Build the proxy of a comparison in `internal/proxy` with `lokiComparisonConfig`: the defaults of the binary's flags.
+  A comparison on other settings names `LabelStyle` and `MetadataFieldMode` and says why it needs them;
+  `TestLokiComparisonsNameTheirProfile` fails otherwise. `testdata/loki_comparison_profiles.json` lists the older
+  ones and only shrinks.
 - Record with `GOMODCACHE=<a clean module cache> LVP_RUN_ORACLES=1 go test -count=1 -run <tests> ./internal/proxy/`,
   in full mode (not `-short`), so the inline recordings hold the keys of both modes; then replay both modes.
 - Generated test data must be deterministic: never take an order from a map (sort keys before a seeded shuffle;
@@ -1057,4 +1061,24 @@ that starts the Go command. The first move is the surface inventory scan (`test/
 and the error registry (`test/registry/errorregistry`, with its 12.8 s of unit tests) followed; the Python-layout JSON writer they share
 is `test/registry/pyjson`. The census (`test/registry/census`) and the error call-site scan
 (`test/registry/syncerrors`) came next; the helpers they share are `test/registry/pyre` (patterns that read text the way Python does)
-and `test/registry/replay` (the harness that replays a script's recorded answers).
+and `test/registry/replay` (the harness that replays a script's recorded answers). The A/B harness's pattern-history wait
+(`bench/ab/perf_matrix.py` `settle_pattern_history`) is the Go command `test/registry/cmd/settlepatterns` behind a thin
+Python adapter: the wait's own work is 0.9 ms against the script's 11.8 ms per poll of two 3000-line bodies (the call
+through `go run` costs about 115 ms, a built binary about 26 ms, twice per patterns shape); the answers equal the
+script's on 334 recorded cases, and the history wait is skipped for a proxy run with `-patterns-full-range=false`.
+The harness's reference validity decision (`perf_matrix.py` `mark_incomplete_reference`) is the Go command
+`test/registry/cmd/refvalid` behind a thin adapter, asked only for a Loki 200 of at least the query timeout (`go run`
+about 55 ms): a `query_range` read answered after Loki's query timeout holds holes, so it is an unavailable reference
+and is stitched like a timed-out read; 437 recorded rows equal the old function's, but the 36 slow reads named as the
+intended difference.
+The perf gate's decision (`bench/ab/over2x.py` `gate`, with its base-elsewhere and kind rules) is the Go package
+`bench/ab/gate` behind a thin adapter (`bench/cmd/gate2x`, built once per source state and kept open as one `-serve` process per run: a gate call 0.53 ms A gate-only pull request needs the `ci-full` label to select perf-smoke (owner 2026-12-24); without it the classifier selects nothing to measure. A cold finding of a shape with `end_offset` cannot be re-sampled (no spare window), so the over-base rule does not judge its cold mode (`no_resample` in the gate input); every other cold finding is re-sampled by `cold.recold` before the closing judgement.
+through the pipe on the 1711 replay inputs (p50 of 7; 7.9 ms when a process started per call), against 0.10 ms for the
+Python function in process, because the summaries and the listed baseline are serialised; the Go function itself is
+about 5x faster than Python over the replay; `merge_failing` and `cold_vs_base` are Go too, 0.095 ms per call through
+the pipe against 0.019 ms in Python, and equal on 10266 recorded and forced inputs). With
+the over-base rule off it equals the Python function byte for byte on 1711 recorded and hostile inputs
+(`bench/ab/gate/testdata/gate-replay.json.gz`, 1711 inputs); the rule (owner 2026-12-24, variant B, constant `OverBaseVariant`)
+fails a cold or warm row above 2x Loki with no 50 ms floor that is slower than the base beyond noise and by 10 ms,
+after the shape's re-measure, and in the closing judgement (`final`) a finding no re-measure repeated fails as
+unconfirmed instead of passing silently.

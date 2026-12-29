@@ -120,6 +120,24 @@ why: |
   depends on its splits and shards. Tests: TestUnwrapFirstWindowAnswersBeforeTheHeavyRead,
   TestUnwrapFirstWindowScope (internal/proxy);
   TestCompat_UnwrapConversionErrorFirstWindowHeavyRead (test/e2e-compat, group core).
+
+  A bare range function whose series take the per-series stats buckets
+  (semantics/unwrap-bare-root-series-bucket-merge) starts with a series-limit
+  count, and the lookup of the first evaluation window runs beside it on
+  every such request. A row of that window that fails the conversion fails
+  Loki's first step, which Loki checks before the series limit, so the lookup
+  that finds it answers Loki's error at once, before the count ends and before
+  the merge's probes and stats parts; the count also reads its rows through the
+  counting gate, and a rejected value among them waits for the lookup. A query
+  whose values all fail sends 6 VictoriaLogs requests in process (VictoriaLogs
+  v1.54.0) for avg over time, where the merge sent 22, and for sum over time,
+  as its stats fast path did before the sum took the merge. A first window
+  without a rejected value goes on through the merge, whose reads decide the
+  error as before; its answer sends the one lookup more. A window over the
+  series limit whose first window fails answers the conversion error, as
+  Loki does, whether the lookup or the count ends first (the count over the
+  limit leaves the window to the raw evaluator). Test:
+  TestRootConversionErrorDecidedAtTheFirstRead (internal/proxy).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -146,7 +164,7 @@ gap:
   area: 'internal/proxy/unwrap_conversion_error.go (unwrapErrorProbes, unwrapCountingQuery, stripUnwrapCounter, unwrapCheck.confirm, unwrapLokiLabels, unwrapLookupWriter); the VictoriaLogs client hook (backend.go vlPostHTTP) and the raw-row evaluators'
   loki: 'a line whose unwrapped label is absent is skipped, a rejected conversion sets __error__=SampleExtractionErr and fails the query with a 400 text/plain pipeline error (captured on Loki 3.7.7, in this case; TestCompat_UnwrapConversionErrorParity)'
   proxy: '400 text/plain with Loki''s text, detected in the metric''s own VictoriaLogs scan'
-  planned_test: 'TestUnwrapExtremaFirstAttemptMatchesLoki (internal/querycorpus), TestCompat_UnwrapConversionErrorParity (test/e2e-compat, group core: TestCompat_.*); proxy TestUnwrapErrorProbePlans, TestUnwrapCountingQuery, TestStripUnwrapCounter, TestUnwrapLokiLabels, TestUnwrapConversionErrorAnswersLokiText, TestUnwrapAcceptablePatternCoversConversions, TestUnwrapConversionErrorDifferential; recorded Loki answers: TestUnwrapConversionMatchesRecordedLoki (every conversion over number, duration and size spellings, logfmt and JSON lines), TestUnwrapParsersMatchRecordedLoki (the labels of the logfmt, json, unpack and regexp parsers), TestUnwrapConversionErrorMatchesRecordedLoki (status and text over 39 query shapes); fuzz FuzzConvertUnwrap, FuzzLokiLogfmtPairs'
+  planned_test: 'TestUnwrapExtremaFirstAttemptMatchesLoki (internal/querycorpus), TestCompat_UnwrapConversionErrorParity (test/e2e-compat, group core: TestCompat_.*); proxy TestUnwrapErrorProbePlans, TestUnwrapCountingQuery, TestStripUnwrapCounter, TestUnwrapLokiLabels, TestUnwrapConversionErrorAnswersLokiText, TestUnwrapAcceptablePatternCoversConversions, TestUnwrapConversionErrorDifferential; recorded Loki answers: TestUnwrapConversionMatchesRecordedLoki (every conversion over number, duration and size spellings, logfmt and JSON lines), TestUnwrapParsersMatchRecordedLoki (the labels of the logfmt, json, unpack and regexp parsers), TestUnwrapConversionErrorMatchesRecordedLoki (status and text over 39 query shapes); TestRootConversionErrorDecidedAtTheFirstRead (internal/proxy, the error of a bare root decided at the series-limit count, with no more VictoriaLogs requests than the stats fast path); TestQuerySemanticsMatrixRootSum and TestVLCapability_UnwrapRootSum (test/e2e-compat, root_sum_error_instant, root_sum_error_first_window and root_sum_error_wider_step compare one rejected input line with Loki through the shared strict status/content-type/error-body comparator); fuzz FuzzConvertUnwrap, FuzzLokiLogfmtPairs'
   note: 'The stack Loki aligns queries with the step (align_queries_with_step); the proxy evaluates at start+k*step as a default Loki does, so the e2e grids start on a step multiple. Related: semantics/unwrap-sample-validity (missing and empty labels make no sample), semantics/unwrap-duration-seconds.'
   clusters: []
 perf:

@@ -30,7 +30,7 @@ proxy: |
   replica; in parts of at most 4 MB, a manifest under the key) when it is built
   and at most every minute as it refreshes; a peer without the state reads it
   from there (memory, disk, then the key's replicas) and continues it, reading
-  only the lines after it. Answers are cached under patterns:v7: and pushed to
+  only the lines after it. Answers are cached under patterns:v8: and pushed to
   their replicas as before, served as they were made. A peer rejects an older
   version that could have returned retained samples after a history failure.
   Completed history windows still use their original keys.

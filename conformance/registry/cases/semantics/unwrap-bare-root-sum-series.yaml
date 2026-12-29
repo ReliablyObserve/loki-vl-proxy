@@ -1,0 +1,154 @@
+id: semantics/unwrap-bare-root-sum-series
+title: sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label, or the labels an extraction list names), not one series per stream and level (issue #2072 item 2)
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  `sum_over_time({app="api"} | json | unwrap duration_ms [5m])` with no aggregation around
+  it has one series per stream and set of parsed labels in Loki, less the unwrapped one (15
+  series on a stream with three levels, three routes and five users). The proxy answered
+  one series per stream and level (3 series) from the stats fast path of the bare route,
+  which groups by the stream: a sum of the lines of every parsed label set under one
+  series. Same on a window shorter than the step (the raw evaluator was not asked).
+  Instant queries already named Loki's series.
+
+  Now sum over time takes the root dynamic identity of #2006 (lower.RootDynamicUnwrapIdentity,
+  semantics/unwrap-bare-root-series-bucket-merge): the plan writes the canonical value of the
+  stream, its level fields and the parsed labels into __lvp_sid, VictoriaLogs keeps a sum per
+  series and bucket, and the proxy merges the buckets into Loki's windows. A window shorter
+  than the step, and every shape the merge leaves, go to the raw evaluator, which already
+  names Loki's series. Under a vector aggregation (`sum by (x) (sum_over_time(...))`) the
+  sums add up whatever the series identity, so those queries keep their grouped stats.
+
+  An operand of a binary operation (`sum_over_time(...) * 2`, `sum_over_time(a) / sum_over_time(b)`)
+  is evaluated as a root of its own and names Loki's series too. The answers cached while the
+  series were the stream's and level's are fenced (`@unwrap-root-sum-series-v2:`,
+  lower.WritesRootSumIdentity) on the exact, compatibility and steps caches and on cache peers.
+
+  A label filter after the parser (`| json | status="500" | unwrap ...`, also `!=`, `=~` and a number comparison) is
+  served by the merge too: the filter is written into the stats read after the unpack, on the label the parser gave the
+  row, so the buckets are those of the rows it keeps; a filter before the parser, or on a name the stages before it
+  do not expose, is read row by row by the raw evaluator (the exposure check, filtersAfterParser).
+
+  A ranking (`topk`, `bottomk`, `sort`, `sort_desc`) or a `label_replace` around such a sum evaluates the sum as a query
+  of its own (serveOperandAsQuery, lower.RootSumOperand), so it names Loki's series and the ranking keeps Loki's;
+  before, the operand's stats grouped by the stream and each line (68 to 1,500 series where Loki answers its 15).
+  The fence above covers these queries.
+
+  At a step wider than the range (`[1m]` at a 3m step) the sum is read raw, and the unwrap
+  conversion check of the raw read counted every rejected row as a hit to look up, four at
+  most, in time order. Rows between two windows fail no sample in Loki; when they came
+  first, a rejected row inside a window was never looked up, and the proxy answered 200
+  where Loki answers `pipeline error: 'SampleExtractionErr'` (the recorded parser-error
+  differential). A row no window of the probe holds is no longer a hit (rawRowRejected).
+  `main` answered such a sum from the stats fast path, which missed the error as well: on
+  a local stack, rejected rows at +2m, +3m, +3m30s, +4m and one at +4m50s, `[1m]` at a 5m
+  step, `main` answered 200, Loki and this change 400. avg, max, min, first and stddev over
+  time matched Loki there on `main` already.
+  For a direct JSON or logfmt list of plain keys that includes the unwrapped label,
+  confirmation replays the listed keys on the rejected line. A missing key contributes
+  the empty string to the error series; keys outside the list contribute nothing.
+  When the lookup returns several rejected lines across windows, the earliest window
+  decides. The same cache fence covers a previous 200 where Loki returns a 400.
+  Renames, flags and stored-label collisions remain outside this confirmation
+  (semantics/unwrap-conversion-error-undetected-shapes).
+
+  A numeric filter on the unwrapped JSON field can let through a value on a line
+  that fails parsing later. In the sort_desc controls q-cc6eab765014 and
+  q-b795a1b5d886, the earlier JSONParserErr takes precedence over a later
+  SampleExtractionErr. TestPlanMatchesLokiOnMetricQueries compares status and
+  error text on both selectors. TestRootSumEarlierJSONMatchesLoki exercises
+  the first failing line with lowering enabled and disabled. All 32 combinations
+  of selector, backend version, evaluation grid and mode check the full 400 body.
+  The legacy numeric comparison retains invalid numbers for confirmation on
+  both the raw read and the counted stats read.
+
+  TestRootSumStreamMatchesLoki checks the complete HTTP matrix against an
+  engine digest above the default sample budget. TestRootSumStreamBeyondDefault
+  checks the same threshold with a positive instance or tenant cap, a buffered
+  reader and a writer with no deadline. The RS1 benchmark exercises a large
+  label set on a live stack. Above the A/B retention cap, RS1 and DL3 share
+  the matrix reader. It checks every series and compares the SHA-256 digest
+  of all label sets and timestamped samples in the original window. The top
+  100 series are retained for diagnosis. BoundedCompareTest checks that
+  changing a timestamp outside those 100 still fails the comparison.
+
+  An extraction list of plain keys that names the unwrapped label and at least one more (`| json method="method",
+  status="status",duration_ms="duration_ms"`, `| logfmt route,amount`) takes the same root identity for every function the merge
+  serves (sum, avg, max, min, first, last, stddev over time): the identity unpacks the keys the list names and no others
+  (`unpack_json fields (...)`, `unpack_logfmt fields (...)` under the identity's prefix), so a series is the stream, its
+  level fields and the listed labels, less the unwrapped one. Loki keeps a listed label on a line without the key,
+  empty, in the series of that line: the series are named with the label empty (rootNamer.listed, logql.ListedLabels).
+  Before, a window the proxy read from the stats fast path had one series per stream and level (measured 2026-12-19 on
+  generated data whose listed keys vary per line: 2 series against 8 for a json list, 5 against 20 for a logfmt list);
+  the cached answers of these functions are fenced with the sum's (lower.WritesRootSumIdentity). A list of the unwrapped label alone (the stream's and level's series; the stats fast path and the listed read answer it) and a list that leaves
+  the unwrapped label out, an alias (`a="amount"`), a json path, a list name that is a stream label or a level, and a
+  list with a label filter after it other than the unwrap's error filter keep the raw evaluator or the stats fast path:
+  those series are an open difference tracked by semantics/unwrap-parsed-series-identity.
+  A sum, max or min over a list over rows that store more than their stream and level labels (a JSON line pushed with
+  VictoriaLogs' default message parsing, or structured metadata) cannot prove its series: it keeps the stats fast path,
+  one series per stream and level, without the listed labels (open, same case). The raw evaluator would name every
+  stored field on the series. Proof: TestListOverStoredJSONFieldsAnswersAsMain (sum, max and min of a json list give
+  Loki's points; every answer is the main branch's).
+  Proof: TestExtractionListIdentityMatchLoki (every root function over logfmt and json lists, instant and the three
+  range kinds, VictoriaLogs v1.49.0 and v1.56.0) and TestExtractionListParentHintsMatchLoki (root rows over lines with
+  the keys in every order, a key missing, a key twice and a quoted value that holds a pair, lowering on and off)
+  compare the recorded Loki engine answers with the handlers.
+corpus:
+  dimensions:
+    shapes:
+      - query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])'
+      - query: 'sum_over_time({app="payment-service"} | logfmt | unwrap amount [5m])'
+      - query: 'sum_over_time({app="api-gateway",env="production"} | json | status="500" | unwrap duration_ms [5m])'
+      - query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [1m])'
+      - query: 'topk(2, sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m]))'
+      - query: 'sort_desc(sum_over_time({app="api-gateway",env="production"} | json | duration_ms>=3 | unwrap duration_ms [5m]))'
+      - query: 'label_replace(sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m]), "method_copy", "$1", "method", "(.*)")'
+      - query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m]) * 2'
+      - query: 'sum_over_time({app="api-gateway",env="production"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m])'
+      - query: 'sum_over_time({app="payment-service"} | logfmt currency,provider,amount | unwrap amount [5m])'
+      - query: 'sum_over_time({app="api-gateway",env="production"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m]) * 2'
+      - query: 'topk(2, sum_over_time({app="api-gateway",env="production"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m]))'
+      - query: 'label_replace(sum_over_time({app="api-gateway",env="production"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m]), "method_copy", "$1", "method", "(.*)")'
+      - query: 'sort_desc(sum_over_time({app="matrix-root-sum-json",env="production"} | json | duration_ms>=3 | unwrap duration_ms [5m]))'
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [series count, series labels, values]
+  expect: |
+    Loki's series (the stream, its level fields and every parsed label less the unwrapped
+    one) and Loki's values.
+gap:
+  status: fixed
+  fixed_by: '#2085'
+  visual: explore-unwrap-root-sum-series
+  visual_reason: 'Explore scene declares the complete root sum labels and values; current-branch native Grafana captures and API A/B remain pending until run against Loki'
+  impact: explore-visible
+  effort: S
+  area: 'internal/queryplan/lower/unwrap_dynamic.go (RootDynamicUnwrapIdentity) and internal/proxy/bare_root_bucket_merge.go (bareRootMergeFunc)'
+  loki: 'one series per stream and parsed label set'
+  proxy: 'one series per stream and level (the stats fast path grouped by the stream)'
+  planned_test: 'TestRootSumStreamMatchesLoki and TestRootSumStreamBeyondDefault (large HTTP matrix and explicit limits); TestPlanMatchesLokiOnMetricQueries and TestRootSumEarlierJSONMatchesLoki (internal/querycorpus, extraction-list and numeric-filter status and error text); TestListedRootSumConversionErrorSeries and TestUnwrapLokiLabels (internal/proxy); TestBareRootBucketMergeMatchesLoki and TestRootSumRankedMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus, recorded Loki engine answers) and TestRawRowRejectedSkipsRowsBetweenWindows (internal/proxy) for the conversion error at a step wider than the range; TestCompat_UnwrapBareRootBucketMerge, TestQuerySemanticsMatrixRootSum and TestVLCapability_UnwrapRootSum (test/e2e-compat, the exact reported query plus strict JSON/logfmt, instant/sliding/tumbling/wider-step, filter/ranking/relabel/scalar and deterministic first-window error rows); TestFleet_BareRootVerdictsReachPeers/sum_over_time (test/e2e-fleet, full-label Loki comparison and peer reply/rebuild)'
+  note: 'Reported in issue #2072 (item 2). TestBareRootBucketMergeMatchesLoki, TestRootSumRankedMatchesLoki, TestPlanMatchesLokiOnMetricQueries and TestRootSumEarlierJSONMatchesLoki compare recorded Loki engine answers with proxy answers from VictoriaLogs v1.49.0 and v1.56.0. TestQuerySemanticsMatrixRootSum exercises the original query and 16 typed controls against live Loki on the translated profile. TestPlanRouteParity checks the VictoriaLogs call digest. TestRootSumStreamMatchesLoki checks the output sample limit at a 1 s step with a larger series allowance. Not covered here: two keys Loki names alike (item 3, its own change), and the other root functions (avg, max, min, first, last, stddev, stdvar over time) under a ranking or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception:
+    reason: 'Owner-accepted 2026-12-22, row by row, on the local A/B stack (loki-defaults, p50): RS3 1h 273 ms against Loki 190 ms (1.44x; cold 0.80x, refresh 1.60x), RS6 instant 49 ms against 28 ms (1.75x) and RS7 instant 56 ms against 34 ms (1.65x), base 30, 15 and 17 ms. The gaps are tens of milliseconds, and the exact read is what makes the answer equal to Loki: RS3 reads the unpacked rows (18 MB, 166-171 ms of VictoriaLogs time) because the selected rows store fields that name series (semantics/root-list-structured-metadata-series stays open), RS6 and RS7 list the samples (1.6 MB per 5-minute window) so that every value is read as Loki reads it'
+    follow_up: 'RS3: project the listed unpack to the listed keys through the planner route, with recorded Loki rows for empty values, absent keys, _extracted collisions, replacement characters and the multi-key identity; RS6 and RS7: a cheaper exact sample listing, or a whole-number sum asked first that keeps the conversion-error 400 on the listing (measured: an unguarded repeat memo answered 200 over a bad value)'

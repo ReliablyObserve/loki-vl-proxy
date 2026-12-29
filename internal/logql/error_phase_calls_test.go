@@ -28,3 +28,21 @@ func TestErrorPhaseOrderAcrossCalls(t *testing.T) {
 		}
 	}
 }
+
+// A selector regexp that parses only inside Loki's ^(?s:...)$ anchoring (").(" anchors to ^(?s:).()$, which
+// compiles) is a parse error: Loki reads the pattern's own syntax before it anchors it, so the query never runs
+// and no '.' outside the (?s:) group is ever matched. FuzzSelectorRegexpFilter relies on this to skip such patterns.
+// Loki's answers from the Loki oracle (test/oracle/loki check, Loki 3.7.10, recorded 2026-12-26): rejected, same text.
+//
+// conformance: profiles/stream-selector-regexp-anchoring
+func TestSelectorRegexpParsingOnlyWhenAnchoredIsAParseError(t *testing.T) {
+	for _, c := range []struct{ q, loki string }{
+		{`{v=~").("}`, "parse error : error parsing regexp: unexpected ): `).(`"},
+		{`{v!~").("}`, "parse error : error parsing regexp: unexpected ): `).(`"},
+		{`sum(count_over_time({v=~"a)|(b"}[1m]))`, "parse error : error parsing regexp: unexpected ): `a)|(b`"},
+	} {
+		if got := ValidateLogQL(c.q); got != c.loki {
+			t.Errorf("%s:\n  got  %q\n  loki %q", c.q, got, c.loki)
+		}
+	}
+}

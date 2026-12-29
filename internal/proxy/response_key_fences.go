@@ -78,6 +78,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(orderedJSONVectorFence(r, query, other, jsonWord))
 	b.add(bareJSONMetricFence(r, query, jsonWord))
 	b.add(sentParserFlagsFence(r, logfmtWord))
+	b.add(logfmtFirstWinsFence(r, logfmtWord))
 	if site == responseKeyInnerQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
 	}
@@ -150,11 +151,14 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
 	b.add(storedSpellingResponseKeyVersion(query))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
+	b.add(rootSumIdentityAfterParserVersion(query, jsonWord, logfmtWord))
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
+	// A log query's range answer read in windows (semantics/query-range-window-last-nanosecond): the range sites.
+	b.add(windowBoundsSiteFence(r, query, site))
 	return b.String()
 }
 
@@ -745,6 +749,9 @@ func hasSuffixFold(s, suffix string) bool {
 func dynamicIdentityFenceScreen(query string, other bool) bool {
 	if !containsWord(query, "unwrap", other) || !containsWord(query, "json", other) && !containsWord(query, "logfmt", other) {
 		return false
+	}
+	if containsWord(query, "sum_over_time", other) {
+		return true
 	}
 	for _, fn := range dynamicIdentityFuncs {
 		if containsWord(query, fn, other) {

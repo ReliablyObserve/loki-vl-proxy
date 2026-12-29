@@ -1029,8 +1029,8 @@
     },
     "00:07/1h/service_logs/cold": {
       "calls": [
-        16,
-        16
+        10,
+        10
       ],
       "complete_s": [
         8,
@@ -1105,8 +1105,8 @@
         8
       ],
       "calls": [
-        9,
-        9
+        3,
+        3
       ],
       "errors": [
         0,
@@ -2385,12 +2385,12 @@
     },
     "00:07/24h/service_logs/cold": {
       "calls": [
-        17,
-        17
+        9,
+        9
       ],
       "complete_s": [
-        12,
-        16
+        8,
+        8
       ],
       "errors": [
         0,
@@ -2457,20 +2457,20 @@
     },
     "00:07/24h/service_logs/cold/patterns": {
       "answer_s": [
-        12,
-        16
+        8,
+        8
       ],
       "calls": [
-        10,
-        10
+        2,
+        2
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        4
+        2,
+        2
       ]
     },
     "00:07/24h/service_logs/cold/volume_by_level": {
@@ -2647,8 +2647,8 @@
         0
       ],
       "calls": [
-        2,
-        2
+        0,
+        0
       ],
       "errors": [
         0,
@@ -3741,8 +3741,8 @@
     },
     "12:26/1h/service_logs/cold": {
       "calls": [
-        15,
-        15
+        9,
+        9
       ],
       "complete_s": [
         8,
@@ -3817,8 +3817,8 @@
         8
       ],
       "calls": [
-        9,
-        9
+        3,
+        3
       ],
       "errors": [
         0,
@@ -5097,12 +5097,12 @@
     },
     "12:26/24h/service_logs/cold": {
       "calls": [
-        16,
-        16
+        8,
+        8
       ],
       "complete_s": [
-        12,
-        16
+        8,
+        8
       ],
       "errors": [
         0,
@@ -5169,20 +5169,20 @@
     },
     "12:26/24h/service_logs/cold/patterns": {
       "answer_s": [
-        12,
-        16
+        8,
+        8
       ],
       "calls": [
-        10,
-        10
+        2,
+        2
       ],
       "errors": [
         0,
         0
       ],
       "rounds": [
-        3,
-        4
+        2,
+        2
       ]
     },
     "12:26/24h/service_logs/cold/volume_by_level": {

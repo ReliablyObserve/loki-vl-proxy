@@ -2,13 +2,19 @@ package proxy
 
 import (
 	"context"
+	stdjson "encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
 // Time chunks of the bare root bucket merge (bare_root_bucket_merge.go).
@@ -61,6 +67,11 @@ type rootChunkRead struct {
 	startT, endT             time.Time
 	step, window, bucket     time.Duration
 	rows                     int64
+	// exact reads every sample's text, so a window adds as Loki does (exact_sample_read.go).
+	exact bool
+	// pieces marks a window read in several calls: its whole-number sums would not add as their samples do beside
+	// another call's decimals.
+	pieces bool
 }
 
 // rootChunked is the construct of a window the bucket merge served from time chunks.
@@ -78,14 +89,33 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 		return p.rootVerdict(rootTooLarge)
 	}
 	noteReadGrid(ctx, "root-chunks", c.step, c.window, c.bucket, readGridBuckets(c.startT, c.endT, c.window, c.bucket))
-	markQueryStepsRoute(ctx, "root-chunks")
+	// The chunks hold every bucket from one read, so the merged values are the single read's: the settled steps keep
+	// them under the bucket merge's route and a moved window's gap, read in one piece, merges with them.
+	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-chunks")
-	ch := p.newRootChunks(ctx, c, n, bucketSteps, began, rootChunkReaders)
+	c.pieces = true
+	// The series verdict (root_series_verdict.go) runs beside the reads and stops them when the window's Loki series
+	// pass the limit; the reads run on a context of their own under the request's.
+	readCtx, stopReads := context.WithCancel(ctx)
+	defer stopReads()
+	ch := p.newRootChunks(readCtx, c, n, bucketSteps, began, rootChunkReaders)
+	stopVerdict := p.startRootSeriesVerdict(ctx, c, func(err error) {
+		ch.verdictErr.Store(&err)
+		stopReads()
+	})
+	defer stopVerdict()
 	first := min64(n, rootFirstChunk(n, bucketSteps, c.rows*rootStatsResults(c.statsAggFunc), ch.bound))
-	verdict := ch.readSpans(ctx, []timeSpan{{first: 0, last: first - 1}})
+	verdict := ch.readSpans(readCtx, []timeSpan{{first: 0, last: first - 1}})
 	if verdict == "" && first < n {
 		size := nextListedChunkSize(ch.lastSteps, ch.bucketSteps, ch.lastMeter, int(ch.limit), int(ch.bound))
-		verdict = ch.readSpans(ctx, chunkSpans(first, n-1, size))
+		verdict = ch.readSpans(readCtx, chunkSpans(first, n-1, size))
+	}
+	if verdict != "" && verdict != rootChunkedLimit {
+		// A window the verdict probe found over the limit answers Loki's error whatever its stopped reads ended with. A
+		// request whose reads merged the whole window keeps the chunks' own answer.
+		if err := ch.verdictErr.Load(); err != nil {
+			ch.limitErr, verdict = *err, rootChunkedLimit
+		}
 	}
 	if verdict == "" {
 		series, ok := p.rootSeriesLabels(ctx, ch.merge.series, c)
@@ -94,7 +124,7 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 		} else {
 			p.rootStage("chunks", "read_"+strconv.Itoa(min(ch.reads, 9)), began)
 			stage := time.Now()
-			status := p.writeRootMatrix(ctx, w, c, series)
+			status := p.writeRootMatrixSteps(ctx, w, c, series)
 			p.rootStage("merge", "chunks", stage)
 			p.recordRootChunksAnswer(ctx, c, status)
 			return true
@@ -161,6 +191,8 @@ type rootChunks struct {
 	lastMeter statsReadMeter
 	// named holds the Loki keys of the merged series once they passed the series limit.
 	named map[string]struct{}
+	// verdictErr is the series-limit error the verdict probe decided (root_series_verdict.go); nil until it does.
+	verdictErr atomic.Pointer[error]
 }
 
 // rootChunkResult is one chunk's read.
@@ -179,7 +211,7 @@ func (ch *rootChunks) read(ctx context.Context, first, last int64) rootChunkResu
 	from, to := c.startT.Add(time.Duration(first)*c.step), c.startT.Add(time.Duration(last)*c.step)
 	fetchFrom := from.Add(-c.window)
 	route := []statsBucketRoute{func(ctx context.Context, from, to time.Time) (map[string]manualSeriesSamples, bool, error) {
-		read, err := ch.p.collectRangeMetricHits(ctx, c.base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, c.statsAggFunc, from, to, c.bucket)
+		read, err := ch.p.rootBuckets(ctx, c, c.base, []string{dynamicSeriesHashLabel}, from, to)
 		return read, err == nil, err
 	}}
 	// A chunk read is not kept in the stats extent cache: its buckets are one request's, and storing and rendering them
@@ -346,6 +378,85 @@ func (p *Proxy) rootParserIdentity(query string) bool {
 	return plan != nil && lower.RootDynamicUnwrapIdentity(plan)
 }
 
+// rootFieldMemoKey carries the field listings one request has read (withRootFieldMemo): a ranking's operand asks
+// for one before the operand's own query does.
+type rootFieldMemoKey struct{}
+
+func withRootFieldMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, rootFieldMemoKey{}, &sync.Map{})
+}
+
+// rootFieldNames is the field_names listing of params, read once per memo.
+func (p *Proxy) rootFieldNames(ctx context.Context, params url.Values) ([]byte, error) {
+	memo, _ := ctx.Value(rootFieldMemoKey{}).(*sync.Map)
+	key := p.nativeCoalescerKey("root_stored_fields", ctx, params)
+	if memo != nil {
+		if body, ok := memo.Load(key); ok {
+			return body.([]byte), nil
+		}
+	}
+	body, err := p.vlGetCoalesced(ctx, key, "/select/logsql/field_names", params)
+	if err == nil && memo != nil {
+		memo.Store(key, body)
+	}
+	return body, err
+}
+
+// rootListUnproven reports a root function whose series the stored fields of the selected rows leave unproven, so it
+// keeps the route it had before the bucket merge served it. A sum, max or min over an extraction list: a row that
+// stores a field beyond its stream and level (a JSON line VictoriaLogs parsed at ingest, or structured metadata),
+// which the raw evaluator names on every series. A sum after logfmt: a row that stores the unwrapped field, so the
+// value is not the line's and the other stored fields would name the series. It costs one field listing; a listing
+// that fails proves nothing.
+func (p *Proxy) rootListUnproven(ctx context.Context, query string, spec bareParserMetricCompatSpec, startNanos, endNanos int64) bool {
+	merge := bareRootMergeFunc(spec.funcName)
+	if merge != "sum" && merge != "max" && merge != "min" {
+		return false
+	}
+	plan := resolvedPlan(bareRootQuery(query, spec))
+	if plan == nil {
+		return false
+	}
+	list := lower.RootListIdentity(plan)
+	if !list && (merge != "sum" || !lower.RootUnwrapLogfmtIdentity(plan)) {
+		return false
+	}
+	base, err := p.translateQueryWithContext(ctx, spec.baseQuery)
+	if err != nil {
+		return true
+	}
+	from, to := time.Unix(0, startNanos).Add(-spec.rangeWindow), time.Unix(0, endNanos)
+	if list {
+		return !p.rootStoredFieldsHeld(ctx, base, from, to, spec.unwrapField)
+	}
+	return p.rootFieldStored(ctx, base, from, to, spec.unwrapField)
+}
+
+// rootFieldStored reports a selected row that stores field (the listing rootStoredFields reads).
+func (p *Proxy) rootFieldStored(ctx context.Context, base string, from, to time.Time, field string) bool {
+	head := base
+	if at := translator.FirstTopLevelPipe(base); at >= 0 {
+		head = base[:at]
+	}
+	params := url.Values{}
+	params.Set("query", strings.TrimSpace(head))
+	params.Set("start", from.UTC().Format(time.RFC3339Nano))
+	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	ctx = context.WithValue(ctx, rootFieldListingKey{}, true)
+	body, err := p.rootFieldNames(ctx, params)
+	var names vlFieldNamesResponse
+	if err != nil || stdjson.Unmarshal(body, &names) != nil {
+		return true
+	}
+	toVL := p.labelsFor(ctx).ToVL(field)
+	for _, item := range names.Values {
+		if item.Value == toVL {
+			return true
+		}
+	}
+	return false
+}
+
 // rootTooLargeChunks follows a window the probes found too large for one stats read, or slower than the raw read: the
 // raw read answers when it can hold the window; otherwise the window is read in time chunks (serveBareRootChunks).
 // A window whose rows pass the read's body bound at the size of a stats row (rootChunkRowBytes) passes it as raw rows
@@ -396,12 +507,33 @@ func (p *Proxy) rootPartsRead(ctx context.Context, c rootChunkRead, parts int) (
 	if parts < 2 || n < int64(parts) || bucketSteps < 1 {
 		return nil, rootReadFailed, nil
 	}
+	c.pieces = true
 	ch := p.newRootChunks(ctx, c, n, bucketSteps, time.Now(), parts)
 	size := min64(bucketSteps, (n+int64(parts)-1)/int64(parts))
 	if verdict = ch.readSpans(ctx, chunkSpans(0, n-1, size)); verdict != "" {
 		return nil, verdict, ch.limitErr
 	}
 	return ch.merge.series, "", nil
+}
+
+// rootPartRows and rootSmallParts size the time parts of a window under rootSplitsRead's bounds: a part per
+// rootPartRows rows of the window (the field probe's count), at most rootSmallParts, none below two parts. VictoriaLogs
+// reads one block of a window on one core, so the parts of a short window run side by side on as many: one hour of
+// 7,800 JSON rows of 15 series was read in 20 ms in one call, in 10.4 ms in four parts and in 11.7 ms in six; a
+// quarter of an hour of 2,400 rows in 8.4 ms, and in 6.5 ms in two parts (VictoriaLogs v1.54.0, four cores). Each part
+// reads its steps' range windows, so a short part also reads the range before it again.
+const (
+	rootPartRows   = 1_200
+	rootSmallParts = 4
+)
+
+// rootPartsFor is how many time parts the stats read of a window of rows over buckets is read in (rootPartsRead), with
+// free the parts the replica's stats read slots allow now (rootReadPartsFor); 1 or less reads it in one call.
+func rootPartsFor(buckets, rows int64, free int) int {
+	if rootSplitsRead(buckets, rows) {
+		return free
+	}
+	return int(min64(min64(int64(free), rootSmallParts), rows/rootPartRows))
 }
 
 // rootSplitsRead reports a window the merge reads in time parts (rootPartsRead): at least rootPartsBuckets buckets,

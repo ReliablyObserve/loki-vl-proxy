@@ -586,6 +586,7 @@ The `Proxy` struct is decomposed into three explicit types (migration in progres
 | `metric_eval_limits.go` | Evaluation point/sample bounds and numeric helpers shared by proxy-side metric evaluation |
 | `range_metric_compat.go` | Range metric compatibility shims for Loki 2.x vs 3.x divergences |
 | `vector_matching.go` | Vector matching logic for binary metric operations |
+| `binary_matching.go` | The join of two evaluated operands: match keys and output labels found once per series, evaluations joined in time order |
 | `unwrap_convert.go` | `unwrap` expression conversion between LogQL and LogsQL forms |
 | `redact.go` | Token and credential redaction from logs and error messages |
 | `safety.go` | Query safety checks: cardinality limits, expression complexity guards |

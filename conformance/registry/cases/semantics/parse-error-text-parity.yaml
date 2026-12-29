@@ -36,27 +36,25 @@ gap:
   proxy: 'own / VictoriaLogs text, 422 for some'
   planned_test: 'TestCompat_ParseErrorText corpus (test/e2e-compat, bad_request_status_parity_test.go)'
   clusters:
-    - "15273179"
+    - '1d9fb292'
     - "1534bc34"
-    - "1597db8f"
-    - "19bb4804"
+    - '7685e76f'
+    - '21ae399e'
     - "32040d1c"
-    - "426d5c5b"
     - "58289f91"
     - "65c38ba5"
-    - "74f704b7"
+    - 'ce0663e5'
     - "76cc4a0b"
-    - "7d313786"
-    - "8a28e9cd"
+    - 'c8511849'
+    - 'cb3477ef'
     - "8a9cc948"
-    - "9e2e6496"
+    - '4dd03dc7'
     - "bfba1ae7"
-    - "c44d6ae3"
+    - '5771cf4d'
     - "cd3b52ba"
     - "d35a7ea0"
     - "d5738ed0"
-    - "e4fdf6d3"
-    - "ee58e663"
+    - 'e4e397d6'
+    - '6990d80c'
     - "f9346b45"
     - "ffab2f98"
-    - 'f16c1274'

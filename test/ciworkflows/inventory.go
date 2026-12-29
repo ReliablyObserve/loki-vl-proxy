@@ -58,6 +58,9 @@ type RunsFile struct {
 type WorkflowRuns struct {
 	Main      *Run `json:"main,omitempty"`
 	Scheduled *Run `json:"scheduled,omitempty"`
+	// Finished is the last run on main that ran to its end, kept when Main was cancelled: a workflow that runs one at a
+	// time drops the push run that waits when a newer one arrives, and that says nothing about what the workflow checks.
+	Finished *Run `json:"finished,omitempty"`
 }
 
 // Schedule is one cron entry with its cadence.

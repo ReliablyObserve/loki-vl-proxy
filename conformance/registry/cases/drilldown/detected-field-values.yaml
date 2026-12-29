@@ -32,6 +32,7 @@ gap:
   proxy: 'empty for stream-label fields; different sample'
   planned_test: 'TestCompat_DetectedFieldValues (test/e2e-compat, group drilldown)'
   clusters:
+    - '21448d22'
     - 0e9d9652
     - 4a75b280
     - '92699938'

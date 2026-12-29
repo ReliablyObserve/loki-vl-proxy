@@ -482,7 +482,7 @@ func TestPlainStreamLabel_TenantMapReloadForgetsNames(t *testing.T) {
 	}
 }
 
-// conformance: semantics/logfmt-level-group-membership-residual, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/logfmt-count-by-level-windows, loki_api_v1_query_range, loki_api_v1_query
 func TestBareLevelCountCold(t *testing.T) {
 	const query = `sum by (level) (count_over_time({service_name="cache-redis"} | logfmt [1m]))`
 	srv := httptest.NewServer(&plainLabelsBackend{names: []string{"level"}})

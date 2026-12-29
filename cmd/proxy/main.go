@@ -156,6 +156,8 @@ type proxyRuntimeConfig struct {
 	fleetFlightPeerRate                 int
 	patternsFullRange                   bool
 	patternsTrainHorizon                time.Duration
+	patternsLokiRetainFor               time.Duration
+	patternsLokiMaxChunkAge             time.Duration
 	patternsSelectorScope               bool
 	exactParserSeriesIdentity           bool
 	alignQueriesWithStep                bool
@@ -314,6 +316,7 @@ type proxyRuntimeConfig struct {
 	backendStatsSplitMaxParts           int
 	backendMaxConcurrentHeavyQueries    int
 	backendMaxBufferedResponseBytes     int
+	queryRangeStepsOversizeBytes        int
 	backendMaxDecodedResponseBytes      int
 	binaryMetricMaxOperandBytes         int
 	binaryMetricMaxArrays               int
@@ -765,12 +768,13 @@ func run(
 	backendHeavyQueryQueueWait := fs.Duration("backend-heavy-query-queue-wait", proxy.DefaultBackendHeavyQueryQueueWait, "How long the heavy VictoriaLogs calls of one request wait, together, for -backend-max-concurrent-heavy-queries slots, and how long each long-range metadata scan waits for a -backend-max-concurrent-metadata-scans slot, before the request fails with 429. 0 rejects immediately when all slots are busy")
 	backendMaxBufferedResponseBytes := fs.Int("backend-max-buffered-response-bytes", proxy.DefaultBackendMaxBufferedResponseBytes, "Maximum bytes the proxy reads from one VictoriaLogs response it buffers (stats, volume and binary-operand responses, the encoded metric result, the Drilldown field, stream and label-filter listings, and the cold backend's backward chunks). A gzip or zstd response may also decode to the larger of -backend-max-decoded-response-bytes (256 MiB by default) and this value. Exceeding it returns HTTP 502 naming this flag instead of a truncated result. Proxy memory grows with this value times the concurrent requests that buffer a response. 0 uses the built-in default of 64 MiB")
 	backendMaxDecodedResponseBytes := fs.Int("backend-max-decoded-response-bytes", proxy.DefaultBackendMaxDecodedResponseBytes, "Least decoded size of one gzip or zstd VictoriaLogs response, whichever route reads it (a raw rows read of a proxy-evaluated metric, a listing, a log query). The decoded limit is the larger of this value and -backend-max-buffered-response-bytes; a response above it fails with Loki's message-size error (HTTP 500) instead of a truncated result. Proxy memory grows with this value times the concurrent requests that read a large response, and a raw rows read is also bounded by -ordered-json-metric-max-bytes and -manual-range-metric-row-limit. 0 uses the built-in default of 256 MiB")
+	queryRangeStepsOversizeBytes := fs.Int("query-range-steps-oversize-bytes", proxy.DefaultQueryRangeStepsOversizeBytes, "Answer bytes above -backend-max-buffered-response-bytes that the settled steps of -query-range-extent-cache may hold at once on this replica, as the copy of an answer being stored or a merged answer being written. An answer is kept up to that limit plus this value, if the budget has room when it arrives. 0 = built-in default of 128 MiB; 1 keeps no answer above the buffered limit (the earlier behaviour). Out of budget, the answer is written as always and its steps are not kept (query_steps_admission outcome budget).")
 	binaryMetricMaxOperandBytes := fs.Int("binary-metric-max-operand-bytes", proxy.DefaultBinaryMetricMaxOperandBytes, "Maximum bytes of operand responses one binary metric expression may capture. 0 uses the built-in default of 256 MiB")
 	binaryMetricMaxArrays := fs.Int("binary-metric-max-arrays", proxy.DefaultBinaryMetricMaxArrays, "Maximum JSON arrays one binary metric expression may allocate while joining operands. 0 uses the built-in default of 2000000")
 	binaryMetricMaxEvaluations := fs.Int("binary-metric-max-evaluations", proxy.DefaultBinaryMetricMaxEvaluations, "Maximum operand evaluations of the binary metric expressions of one request; more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 1024")
 	binaryMetricMaxDepth := fs.Int("binary-metric-max-depth", proxy.DefaultBinaryMetricMaxDepth, "Maximum nesting depth of the binary metric expressions of one request; deeper returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 64")
 	binaryMetricMaxOperandSamples := fs.Int("binary-metric-max-operand-samples", proxy.DefaultBinaryMetricMaxOperandSamples, "Maximum samples of one binary metric operand the join reads. An operand over it is read again keeping only the series the join matches; still over it returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
-	binaryMetricMaxOutputSamples := fs.Int("binary-metric-max-output-samples", proxy.DefaultBinaryMetricMaxOutputSamples, "Maximum samples of the answers the proxy evaluates for one request (binary metric expressions, and range metrics the proxy evaluates itself); more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 5500000, Loki's largest answer (500 series at 11,000 points)")
+	binaryMetricMaxOutputSamples := fs.Int("binary-metric-max-output-samples", proxy.DefaultBinaryMetricMaxOutputSamples, "Maximum samples of the answers the proxy evaluates for one request (binary metric expressions, and range metrics the proxy evaluates itself); more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. When omitted or 0, the default is 5500000. A top-level parser bucket matrix above this default can stream within the series and per-series point limits. A positive flag or tenant value always caps the answer")
 	jsonErrorCheckMaxProbes := fs.Int("json-error-check-max-probes", proxy.DefaultJSONErrorCheckMaxProbes, "Maximum range aggregations of one metric query whose JSON parser errors the proxy checks (Loki fails the query on a JSON parser error under any function). Later ones are not checked. 0 uses the built-in default of 16")
 	jsonErrorCheckMaxProbeDepth := fs.Int("json-error-check-max-probe-depth", proxy.DefaultJSONErrorCheckMaxProbeDepth, "Maximum nesting depth of a metric query the JSON parser error check walks for range aggregations; deeper ones are not checked. 0 uses the built-in default of 64")
 	jsonErrorCheckMaxHits := fs.Int("json-error-check-max-hits", proxy.DefaultJSONErrorCheckMaxHits, "Maximum spans of data time one request records as holding a line the JSON parser error check must confirm; later spans are not recorded. 0 uses the built-in default of 256")
@@ -871,7 +875,7 @@ func run(
 	rangeMetricStepBudgetBytes := fs.Int64("range-metric-step-budget-bytes", 0, "Target bytes of one read after a read at the requested step passed -backend-max-buffered-response-bytes within its bucket bound: the adaptive mode picks a step whose read holds at most this share of the failed read's buckets. 0 (default): half of -backend-max-buffered-response-bytes, the margin the estimate needs")
 	rangeMetricMaxPointsPerSeries := fs.Int("range-metric-max-points-per-series", 0, "Buckets per series the adaptive mode (-range-metric-step-mode) aims a read at when a read at the requested step was past the bucket bound of the stats reads and read raw rows instead. 0 (default): 11,000, the bound itself; lower values pick coarser steps")
 	translateShadowSample := fs.Float64("translate-shadow-sample", 0, "Share (0-1) of the queries the string translator translates (cache misses) that the typed query-plan lowering also translates, in the background, to compare the two translations: counted in loki_vl_proxy_lowering_shadow_total by result and construct, a mismatch logged (the query redacted), at most 1 line per second. At most 2 comparisons run at once, each within 100 ms; the answer, the caches and the VictoriaLogs requests are never affected. 0 turns it off")
-	queryPlanLowering := fs.Bool("query-plan-lowering", true, "Translate the queries the typed query-plan lowering covers natively with it instead of the string translator: log queries with a stream selector, line filters, pattern filters (|> and !>) and label filters, no parser stage. The lowering writes the same VictoriaLogs query, byte for byte, under every translator option (held by the corpus shadow in CI), so answers, caches and VictoriaLogs requests do not change, except that a label called not, in, options, and, or, contains_all, contains_any, contains_common_case or equals_common_case is written quoted, which VictoriaLogs needs and the string translator leaves out; also a range function over an unwrapped label whose series a keep before the unwrap decides, which the lowering groups by the labels the keep leaves, as Loki does, where the string translator groups by the stream; also sum, max, min or avg over a range function taken per series of an unwrapped label after a json or logfmt parser with no keep, which the lowering groups by the stream and a hash of each line's parsed labels, Loki's series, where the string translator groups by the stream and each line; also first, last, avg, stddev or stdvar over time of an unwrapped label after a json or logfmt parser with no aggregation around it, which the proxy reads as one VictoriaLogs stats bucket per series (the stream, its level fields and the parsed labels) where the raw read took every line, and answers the raw read when the series cannot be named that way; every other query, and any query the lowering cannot translate, goes to the string translator. Counted as result=flipped in loki_vl_proxy_lowering_shadow_total. false is the rollback: every query is translated by the string translator. The rollback answers are the string translator's, which differ from Loki's on the shapes the lowering exists for: the series of a range function over an unwrapped label after a line filter, an error filter, a keep or a parser, and rate_counter or quantile over such a read (each a registry case, for example semantics/unwrap-per-series-identity-raw-rows); the string translator is frozen and those differences are removed with it")
+	queryPlanLowering := fs.Bool("query-plan-lowering", true, "Translate the queries the typed query-plan lowering covers natively with it instead of the string translator: log queries with a stream selector, line filters, pattern filters (|> and !>) and label filters, no parser stage. The lowering writes the same VictoriaLogs query, byte for byte, under every translator option (held by the corpus shadow in CI), so answers, caches and VictoriaLogs requests do not change, except that a label called not, in, options, and, or, contains_all, contains_any, contains_common_case or equals_common_case is written quoted, which VictoriaLogs needs and the string translator leaves out; also a range function over an unwrapped label whose series a keep before the unwrap decides, which the lowering groups by the labels the keep leaves, as Loki does, where the string translator groups by the stream; also sum, max, min or avg over a range function taken per series of an unwrapped label after a json or logfmt parser with no keep, which the lowering groups by the stream and a hash of each line's parsed labels, Loki's series, where the string translator groups by the stream and each line; also first, last, avg, stddev, stdvar, max, min or sum over time of an unwrapped label after a json or logfmt parser with no aggregation around it, which the proxy reads as one VictoriaLogs stats bucket per series (the stream, its level fields and the parsed labels) where the raw read took every line, and answers the raw read when the series cannot be named that way; every other query, and any query the lowering cannot translate, goes to the string translator. Counted as result=flipped in loki_vl_proxy_lowering_shadow_total. false is the rollback: every query is translated by the string translator. The rollback answers are the string translator's, which differ from Loki's on the shapes the lowering exists for: the series of a range function over an unwrapped label after a line filter, an error filter, a keep or a parser, and rate_counter or quantile over such a read (each a registry case, for example semantics/unwrap-per-series-identity-raw-rows); the string translator is frozen and those differences are removed with it")
 	queryStatsMode := fs.String("query-stats-mode", "loki", "Accounting of the data.stats object of query, query_range, volume and volume_range answers (the Stats of Grafana's query inspector and the Logs Drilldown footer). loki (the default) emulates Loki's numbers: the lines and bytes of the pieces Loki would have read (a log query that fills its limit stops after the piece holding its last entry; lines estimated from the answer's entries when no volume answer of the panel is known; bytes as lines times the mean line size), Loki's splits and shards (1h pieces), cache hits as Loki reports them (log and instant answers replay the computation; metric query_range hits are results-cache hits). victorialogs reports what the proxy measured: the rows VictoriaLogs returned and their line bytes, a metric answer's own counts, VictoriaLogs calls as splits, nothing processed on a cache hit")
 	queryStatsExactMetricBytes := fs.Bool("query-stats-exact-metric-bytes", false, "With -query-stats-mode=loki, read a metric query's totalBytesProcessed from VictoriaLogs: the line bytes of its stream selector over its window, with a volume request sent next to the query (about six times the VictoriaLogs time of a count over the same window; cached like volume answers). Off by default: the bytes are estimated as the lines counted times the selector's mean line size, taken from its log answers")
 	queryStatsExactLogLines := fs.Bool("query-stats-exact-log-lines", false, "With -query-stats-mode=loki, count a log query's totalLinesProcessed with VictoriaLogs when its answer cannot give it (it filled its limit, or it filters lines) and the panel's count answer is not held: one timestamp-only count of its stream selector over the 1h pieces Loki reads, per log query cache miss. Off by default: the lines are estimated from the answer, capped at its entries times the pieces read. Loki's own figure for a limit-filled query depends on its chunk layout; this reports the pieces read, whole")
@@ -887,8 +891,10 @@ func run(
 	fleetFlightSourceCheck := fs.Bool("fleet-flight-source-check", true, "Require a fleet flight request's source address to be a discovered or static peer, besides the peer token (the route runs queries for the peer). Turn it off only behind a proxy, service mesh or load balancer that rewrites the source address; the token then is the only guard. A replica discovered after the last discovery round may be refused until the next one and its peers' owner answers by their own call")
 	fleetFlightPeerRate := fs.Int("fleet-flight-peer-rate", proxy.DefaultFleetFlightPeerRate, "Most fleet flight requests per second one peer source address may send to a replica as the owner of their keys (burst twice that); a request beyond it is answered by the peer with its own call. 0 uses the built-in default of 200")
 	fleetFlightMaxJoiners := fs.Int("fleet-flight-max-joiners", proxy.DefaultFleetFlightMaxJoiners, "Most peers' fleet flight requests one replica serves at once as the owner of their keys (at most half of -max-concurrent when that is set); a peer's request beyond it is turned away at once and answered by that peer with its own call. 0 uses the built-in default of 256")
-	patternsFullRange := fs.Bool("patterns-full-range", true, "Answer a /loki/api/v1/patterns range longer than Loki's pattern retention (3h) over all of it: the patterns the state answers (Loki's), their samples before the state's counted from VictoriaLogs a window at a time, each line counted in the pattern it matches as Drilldown's pattern filter (|>) matches it; settled windows are cached and shared with peers. false answers such a range with the retention's samples alone, as Loki does")
+	patternsFullRange := fs.Bool("patterns-full-range", false, "Opt-in: answer a /loki/api/v1/patterns range longer than Loki's pattern retention (3h) over all of it, which Loki does not (default false: the retention's samples alone, as Loki answers it): the patterns the state answers (Loki's), their samples before the state's counted from VictoriaLogs a window at a time, each line counted in the pattern it matches as Drilldown's pattern filter (|>) matches it; settled windows are cached and shared with peers. with the default false such a range is answered with the retention's samples alone, as Loki does")
 	patternsTrainHorizon := fs.Duration("patterns-train-horizon", proxy.DefaultPatternsTrainHorizon, "How far back a selector's /loki/api/v1/patterns state starts training its clusters (at least Loki's 3h retention, from the hour boundary): Loki's pattern chunks start at each cluster's first sample, so the hours before the retention decide which samples its retention edge keeps. A selector whose lines over the horizon exceed the state's build bounds (-patterns-exact-max-lines, -patterns-state-max-build-lines) is answered without the state. A longer horizon reads and holds more lines per selector")
+	patternsLokiRetainFor := fs.Duration("patterns-loki-retain-for", 0, "Loki's pattern_ingester retain_for the /loki/api/v1/patterns answers follow: a chunk of a cluster's samples is gone once its last sample is older than this (0, the default, is Loki's 3h). Set it to what the Loki the proxy answers like runs with; an answer is only as exact as the two match. A longer value makes the pattern state train further back (-patterns-train-horizon is at least this)")
+	patternsLokiMaxChunkAge := fs.Duration("patterns-loki-max-chunk-age", 0, "Loki's pattern_ingester max_chunk_age the /loki/api/v1/patterns answers follow: the span of one chunk of a cluster's samples (0, the default, is Loki's 1h; at most -patterns-loki-retain-for)")
 	patternsScope := fs.String("patterns-scope", "stream", "How /loki/api/v1/patterns mines a selector's lines: stream (Loki's pattern ingester: one miner per stream and level, so a pattern needs 30 lines in one stream's clusters) or selector (one miner per level for all the selector's streams, so streams that each hold a few lines, such as a stream label that changes per line or short-lived pods, share patterns, and a JSON line whose message is under Loki's 4 tokens is mined as the whole line; not Loki's answer)")
 	patternsCounts := fs.Bool("patterns-counts", true, "Answer /loki/api/v1/patterns for a stream selector from VictoriaLogs' counts of every line in the range (one stats query over the whole range), as Loki counts every line it ingested. A request it cannot answer that way (more groups than -patterns-max-counts-rows, rows without a message) falls back to sampling lines. Set false to always sample lines")
 	patternsCustomRaw := fs.String("patterns-custom", "", `JSON array (or newline-separated text) of custom Drilldown patterns always prepended to /loki/api/v1/patterns responses`)
@@ -1290,6 +1296,8 @@ func run(
 			fleetFlightPeerRate:                 *fleetFlightPeerRate,
 			patternsFullRange:                   *patternsFullRange,
 			patternsTrainHorizon:                *patternsTrainHorizon,
+			patternsLokiRetainFor:               *patternsLokiRetainFor,
+			patternsLokiMaxChunkAge:             *patternsLokiMaxChunkAge,
 			patternsSelectorScope:               *patternsScope == "selector",
 			exactParserSeriesIdentity:           *exactParserSeriesIdentity,
 			alignQueriesWithStep:                *alignQueriesWithStep,
@@ -1449,6 +1457,7 @@ func run(
 			backendMaxConcurrentHeavyQueries:    *backendMaxConcurrentHeavyQueries,
 			backendStatsSplitMaxParts:           *backendStatsSplitMaxParts,
 			backendMaxBufferedResponseBytes:     *backendMaxBufferedResponseBytes,
+			queryRangeStepsOversizeBytes:        *queryRangeStepsOversizeBytes,
 			backendMaxDecodedResponseBytes:      *backendMaxDecodedResponseBytes,
 			binaryMetricMaxOperandBytes:         *binaryMetricMaxOperandBytes,
 			binaryMetricMaxArrays:               *binaryMetricMaxArrays,
@@ -1456,7 +1465,7 @@ func run(
 			binaryMetricMaxDepth:                *binaryMetricMaxDepth,
 			maxDeleteTasksPerTenant:             *maxDeleteTasksPerTenant,
 			binaryMetricMaxOperandSamples:       *binaryMetricMaxOperandSamples,
-			binaryMetricMaxOutputSamples:        *binaryMetricMaxOutputSamples,
+			binaryMetricMaxOutputSamples:        configuredOutputSamples(*binaryMetricMaxOutputSamples, explicitFlags["binary-metric-max-output-samples"]),
 			metricEvalMaxPoints:                 *metricEvalMaxPoints,
 			templateFunctionMaxBytes:            *templateFunctionMaxBytes,
 			templateRegexpMaxWork:               *templateRegexpMaxWork,
@@ -2056,6 +2065,15 @@ func validatePeerAuth(discovery, peers, token string, insecureAllowlist bool) er
 	return fmt.Errorf("peer cache is configured (discovery=%q, peers=%q) but --peer-auth-token is empty. "+
 		"Set --peer-auth-token to a shared secret, or pass --peer-insecure-ip-allowlist=true to keep the legacy IP-only behavior",
 		discovery, peers)
+}
+
+// An omitted flag delegates the streaming decision to the resolver. An
+// explicit positive limit applies even when it equals the displayed default.
+func configuredOutputSamples(value int, explicit bool) int {
+	if !explicit {
+		return 0
+	}
+	return value
 }
 
 // resolveNumericPassthrough is the effective -tenant.numeric-passthrough.
@@ -2934,6 +2952,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		},
 		PatternsFullRange:                  cfg.patternsFullRange,
 		PatternsTrainHorizon:               cfg.patternsTrainHorizon,
+		PatternsLokiRetainFor:              cfg.patternsLokiRetainFor,
+		PatternsLokiMaxChunkAge:            cfg.patternsLokiMaxChunkAge,
 		PatternsSelectorScope:              cfg.patternsSelectorScope,
 		ExactParserSeriesIdentity:          cfg.exactParserSeriesIdentity,
 		AlignQueriesWithStep:               cfg.alignQueriesWithStep,
@@ -3068,6 +3088,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		BackendStatsSplitMaxParts:                cfg.backendStatsSplitMaxParts,
 		ExecutionLimits: proxy.ExecutionLimitsConfig{
 			BackendMaxBufferedResponseBytes:   cfg.backendMaxBufferedResponseBytes,
+			QueryRangeStepsOversizeBytes:      cfg.queryRangeStepsOversizeBytes,
 			BackendMaxDecodedResponseBytes:    cfg.backendMaxDecodedResponseBytes,
 			BinaryMetricMaxOperandBytes:       cfg.binaryMetricMaxOperandBytes,
 			BinaryMetricMaxArrays:             cfg.binaryMetricMaxArrays,
@@ -3181,12 +3202,30 @@ func validateOwnLimitStatus(cfg proxyRuntimeConfig) error {
 	return nil
 }
 
+// validatePatternsLokiModel checks the flags that set the retention and chunk age of Loki's pattern ingester and the
+// horizon the pattern state trains over.
+func validatePatternsLokiModel(cfg proxyRuntimeConfig) error {
+	if cfg.patternsLokiRetainFor < 0 || cfg.patternsLokiRetainFor > 7*24*time.Hour {
+		return fmt.Errorf("invalid -patterns-loki-retain-for: %s (must be between 0, Loki's 3h, and 168h)", cfg.patternsLokiRetainFor)
+	}
+	if cfg.patternsLokiMaxChunkAge < 0 || cfg.patternsLokiMaxChunkAge > 24*time.Hour ||
+		cfg.patternsLokiMaxChunkAge != 0 && cfg.patternsLokiRetainFor != 0 && cfg.patternsLokiMaxChunkAge > cfg.patternsLokiRetainFor ||
+		cfg.patternsLokiMaxChunkAge != 0 && cfg.patternsLokiRetainFor == 0 && cfg.patternsLokiMaxChunkAge > 3*time.Hour {
+		return fmt.Errorf("invalid -patterns-loki-max-chunk-age: %s (must be between 0, Loki's 1h, and 24h, and at most -patterns-loki-retain-for)", cfg.patternsLokiMaxChunkAge)
+	}
+	if cfg.patternsTrainHorizon < 0 || cfg.patternsTrainHorizon > 7*24*time.Hour {
+		return fmt.Errorf("invalid -patterns-train-horizon: %s (must be between 0, the default, and 168h; a value under 3h trains from Loki's retention)", cfg.patternsTrainHorizon)
+	}
+	return nil
+}
+
 func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	for _, limit := range []struct {
 		flag  string
 		value int
 	}{
 		{"-backend-max-buffered-response-bytes", cfg.backendMaxBufferedResponseBytes},
+		{"-query-range-steps-oversize-bytes", cfg.queryRangeStepsOversizeBytes},
 		{"-backend-max-decoded-response-bytes", cfg.backendMaxDecodedResponseBytes},
 		{"-binary-metric-max-operand-bytes", cfg.binaryMetricMaxOperandBytes},
 		{"-binary-metric-max-arrays", cfg.binaryMetricMaxArrays},
@@ -3288,8 +3327,8 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	if cfg.fleetFlightMaxJoiners < 0 {
 		return fmt.Errorf("invalid -fleet-flight-max-joiners: %d (must be >= 0; 0 uses the default)", cfg.fleetFlightMaxJoiners)
 	}
-	if cfg.patternsTrainHorizon < 0 || cfg.patternsTrainHorizon > 7*24*time.Hour {
-		return fmt.Errorf("invalid -patterns-train-horizon: %s (must be between 0, the default, and 168h; a value under 3h trains from Loki's retention)", cfg.patternsTrainHorizon)
+	if err := validatePatternsLokiModel(cfg); err != nil {
+		return err
 	}
 	if cfg.patternsStateStreamIdle < 0 {
 		return fmt.Errorf("invalid -patterns-state-stream-idle: %s (must be > 0)", cfg.patternsStateStreamIdle)

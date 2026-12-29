@@ -316,6 +316,10 @@ def reference_failure(row):
     A server can close its long request without an HTTP answer instead of returning a timeout. No other transport
     failure is assumed to be a timeout, and neither form counts as an answer without the separate stitched proof.
     """
+    if isinstance(row, dict) and row.get("reference_incomplete") == "loki_timeout" and row.get("status") == 200:
+        # A query_range read answered after Loki's query timeout (perf_matrix.mark_incomplete_reference, decided by
+        # the Go command test/registry/cmd/refvalid): its 200 holds holes, so it counts as a timed-out request.
+        return "loki_timeout"
     if not isinstance(row, dict) or row.get("status") != 0:
         return None
     signature = str(row.get("signature") or "")

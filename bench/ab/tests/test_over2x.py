@@ -19,9 +19,20 @@ import over2x  # noqa: E402
 import perf_evidence  # noqa: E402
 import pr_smoke  # noqa: E402
 
+_DEFAULT_VARIANT = over2x.OVER_BASE_VARIANT
+
 RESULTS = os.path.join(HERE, "..", "results")
 NO_BOUNDS = {"blocks": {}, "covers": {}}
 NOISE, MIN_DELTA = 0.30, 0.10  # pr_smoke's defaults
+
+
+def setUpModule():
+    # These tests pin the definitions of the legacy gate; the over-base rule is tested in Go (bench/ab/gate).
+    over2x.OVER_BASE_VARIANT = ""
+
+
+def tearDownModule():
+    over2x.OVER_BASE_VARIANT = _DEFAULT_VARIANT
 
 
 def row(shape="s", rng="1h", pr=0.5, base=0.5, loki=0.1, pr_cold=None, base_cold=None, loki_cold=None,

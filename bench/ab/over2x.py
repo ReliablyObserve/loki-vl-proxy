@@ -48,6 +48,22 @@ a listed one worse; see gate().
   over2x.py replay SUMMARY.json [SUMMARY.json ...] [--baseline PATH] [--noise 0.30] [--min-delta 0.10]
       What the PR gate says about saved pr_smoke summaries.
 
+Above 2× Loki and slower than the base build (owner 2026-12-24, decision 49 B). The definition above needs the
+proxy to be more than MIN_GAP slower than Loki, and the gate called a row "known" when the PR was within the base's
+noise of 100 ms, so a row of a few milliseconds (a 24 ms base, a 72 ms PR, Loki 5 ms: 14× Loki, 3× the base)
+passed. The over-base rule, in bench/ab/gate (Go; this file's gate() is its adapter), fails a cold or warm row
+(kind "worsened", the note names the rule) when both builds and Loki answered 200 (Loki's cache did not answer a
+cold run), the base build ran the profile's setting, the PR is above 2× Loki with no absolute floor, the PR is at
+least 10 ms (the one guard against 1-3 ms jitter: 1 -> 3 ms is "3× slower" and meaningless), and the PR is slower
+than the base beyond the relative noise (-noise, 30%) and by at least 10 ms. OVER_BASE_VARIANT "A" instead asks
+for the PR to be more than twice the base (the owner chose "B"; both are tested). A row that did not get slower
+than the base build keeps its known/listed semantics. The refresh pass is not judged: it has no re-measure.
+A finding never fails on its first measurement: it is kind "over_base_pending" (needs_remeasure, not failing),
+pr_smoke re-measures the shape (confirm for a warm row, cold.recold's flushed samples for a cold one) and the gate
+runs again on the re-measured rows, per Loki profile: only then it is "worsened". A cold whose samples could not
+be taken stays pending and fails nothing. Locked rows keep their own bound; the rule itself is 2× Loki.
+over_base="" turns the rule off.
+
 Acceptance (owner 2026-10-28: at most 2× Loki in the worst case, close to Loki in general, below Loki for
 most queries). Every registry item a shape covers carries a perf: block (conformance/scripts/registry_io.py
 has the form): max_ratio (the hard bound, at most 2.0), target_ratio (1.0), modes, locked and locked_since,
@@ -92,6 +108,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -492,127 +509,129 @@ def slower(old, new, noise, min_delta):
     return old is not None and new is not None and new > old * (1 + noise) and new - old > min_delta
 
 
-def base_elsewhere(summary, row, mode, others):
-    """The base-vs-PR evidence another Loki profile holds for a row whose base build is not like-for-like in
-    this profile: ((base pair, PR pair), profile name), or None.
-
-    A build without the profile's setting is never compared in that profile, so the profile cannot show whether
-    the PR added the row. The same two builds ran in the other profile of the same set; when both are
-    like-for-like there, answered 200 with a time, and the PR ran the same setting in both profiles
-    (summary["proxy_align"]), that profile's base-versus-PR comparison stands in. `others` are summaries (any set
-    or profile); the first usable one of the same set in another profile is used.
-    """
-    b, c = summary["baseline"], summary["candidate"]
-    for o in others or ():
-        if o is summary or o.get("set") != summary["set"] or profile_of(o) == profile_of(summary):
-            continue
-        if (o.get("baseline"), o.get("candidate")) != (b, c) or not (like_for_like(o, b) and like_for_like(o, c)):
-            continue
-        if (o.get("proxy_align") or {}).get(c) != (summary.get("proxy_align") or {}).get(c):
-            continue
-        orow = next((r for r in o["rows"] if r["shape"] == row["shape"] and r["range"] == row["range"]), None)
-        if orow is None:
-            continue
-        ob, op = (summary_pairs(o, orow, b).get(mode), summary_pairs(o, orow, summary["candidate"]).get(mode))
-        if ob and op and ob[0] is not None and op[0] is not None and ob[2] == "200" and op[2] == "200":
-            return (ob, op), profile_of(o)
-    return None
+# The gate's decision core is Go (bench/ab/gate, run through bench/cmd/gate2x): this is its adapter. The Go
+# package holds the definitions that were here (base_elsewhere, the kinds and notes below) and the over-base rule.
+GATE_PKG = os.path.join("bench", "cmd", "gate2x")
+GATE_BIN_ENV = "OVER2X_GATE_BIN"
+OVER_BASE_VARIANT = "B"  # bench/ab/gate.OverBaseVariant: "A" (PR > 2x base), "B" (slower than base beyond noise)
+_GATE_BIN = None
+_GATE_ROW_KEYS = ("shape", "range", "cold", "p50", "refresh", "status", "refresh_status", "cold_cache_served",
+                  "stale", "confirmed", "cold_samples")
+_GATE_SUMMARY_KEYS = ("set", "profile", "baseline", "candidate", "reference", "timing", "not_like_for_like",
+                      "proxy_align")
 
 
-def gate(summary, baseline, noise, min_delta, bounds=None, others=()):
-    """Findings for one pr_smoke summary: each above-2× row of the PR build with its kind (and a note).
-
-    others: the run's other summaries; a profile whose base build is not like-for-like (the base lacks the
-    flag the profile needs) cannot show that the PR added a row, so it is classified by the other profile's
-    base-versus-PR comparison of the same set, shape, range and mode (base_elsewhere): "as slow on base" or
-    "within noise of base" there is known, slower than the base there is new (worsened when the base was
-    above 2× too). With no comparable base in either profile and the row not listed, the kind is
-    "first_measurement": reported as a warning, never failing.
-
-    bounds (bounds_at the base): a locked row is judged at its own max_ratio instead of 2× and its findings
-    carry locked=True (a new or worsened one is a locked-row regression); a row whose base build was below Loki
-    and whose PR build is above Loki, both beyond noise, is "lost_below" (flagged, never failing).
-
-    known     the base build is above 2× too in the same run and the PR is within noise of it, listed or not
-              ("as slow on base"); or the row is listed and the PR is not worsened ("listed"); or the base
-              build is comparable, just under 2× (e.g. inside the absolute floor), and the PR is within noise of
-              it ("within noise of base": the PR did not move it);
-    first_measurement  above 2× on the PR in a profile whose base build is not like-for-like, with no
-              comparable base in the other profile and not listed: nothing to compare with yet;
-    new       above 2× on the PR, not listed, and slower than the base build beyond noise (or the base did not
-              answer comparably), with the base not above 2×;
-    worsened  listed, and the PR's time is worse beyond noise than both the listed ratio predicts and the base
-              build's in the same run; or not listed, above 2× on the base build too, and the PR is worse than
-              the base beyond noise.
-    Listed rows the PR measures comparable and within 2× are "cleared"; rows where the PR answered 200 and Loki
-    did not are "loki_failed". Ratios from the daily data are not the PR smoke's (a third of its line rate,
-    longer ranges), so the same-run base build decides first.
-    """
-    b, c = summary["baseline"], summary["candidate"]
-    out = []
-    for row in summary["rows"]:
-        bases = summary_pairs(summary, row, b)
-        for mode, pr in summary_pairs(summary, row, c).items():
-            k = (profile_of(summary), summary["set"], row["shape"], row["range"], mode)
-            bound = bound_for(bounds, k[1], k[2], mode)
-            limit = bound["max_ratio"] if bound["locked"] else RATIO
-            state, listed = judge(*pr, bound=limit), baseline.get(k)
-            base = bases.get(mode) or (None, None, None, None, False)
-            base_state = judge(*base, bound=limit)
-            base_ratio = ratio(base[0], base[1]) if base_state in ("above", "within") else None
-            found = entry(*k, pr[0], pr[1], base_ratio=base_ratio, baseline_ratio=listed["ratio"] if listed else None,
-                          base_s=base[0], confirmed=bool(row.get("confirmed")),
-                          **({"locked": True, "bound": limit, "locked_by": bound["locked_by"]} if bound["locked"] else {}))
-            if (base_ratio is not None and state in ("above", "within") and band(base[0], base[1], noise, min_delta) == "below"
-                    and band(pr[0], pr[1], noise, min_delta) in ("between", "above")):
-                out.append({**found, "kind": "lost_below"})
-            if state == "loki_failed" and pr[2] == "200":
-                out.append({**found, "kind": "loki_failed"})
-            if state == "within" and listed:
-                out.append({**found, "kind": "cleared"})
-            if state != "above":
-                continue
-            if not like_for_like(summary, b):
-                found, kind, note = unlike_base_kind(summary, row, mode, others, found, pr, listed, limit, noise,
-                                                     min_delta)
-                out.append({**found, "kind": kind, "note": note})
-                continue
-            worse_than_base = base_ratio is not None and slower(base[0], pr[0], noise, min_delta)
-            if base_state == "above" and not worse_than_base:
-                kind, note = "known", "as slow on base"
-            elif listed:
-                worse = worse_than_base and slower(listed["ratio"] * pr[1], pr[0], noise, min_delta)
-                kind, note = ("worsened", "listed") if worse else ("known", "listed")
-            elif base_state == "above":
-                kind, note = "worsened", "above 2× on base too"
-            elif base_ratio is not None and not worse_than_base:
-                kind, note = "known", "within noise of base"
-            else:
-                kind, note = "new", ""
-            out.append({**found, "kind": kind, "note": note})
+def gate_binary():
+    """The gate2x binary: $OVER2X_GATE_BIN, else built once per process into a private temp directory (removed at
+    exit; a fixed shared path could be planted)."""
+    global _GATE_BIN
+    if os.environ.get(GATE_BIN_ENV):
+        return os.environ[GATE_BIN_ENV]
+    if _GATE_BIN and os.path.exists(_GATE_BIN):
+        return _GATE_BIN
+    import atexit
+    import shutil
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="over2x-gate-")  # mode 0700
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+    out = os.path.join(tmp, "gate2x")
+    subprocess.run(["go", "build", "-o", out, "./cmd/gate2x"], cwd=os.path.join(ROOT, "bench"), check=True,
+                   capture_output=True)
+    _GATE_BIN = out
     return out
 
 
-def unlike_base_kind(summary, row, mode, others, found, pr, listed, limit, noise, min_delta):
-    """(finding, kind, note) of an above-2× PR row in a profile whose base build is not like-for-like."""
-    via = base_elsewhere(summary, row, mode, others)
-    if via is None:
-        if listed:
-            return found, "known", "listed"
-        return found, "first_measurement", ("first measurement: the base build did not run this profile's setting and "
-                                            "the other profile has no comparable base")
-    (ob, op), where = via
-    base_state = judge(*ob, bound=limit)
-    base_above = base_state == "above"
-    found = {**found, "base_via": {"profile": where, "base_s": ob[0], "pr_s": op[0],
-                                   "ratio": ratio(ob[0], ob[1]) if base_state in ("above", "within") else None}}
-    if slower(ob[0], op[0], noise, min_delta):
-        if listed:  # as in the like-for-like path: a listed row is worsened only beyond its listed ratio too
-            worse = slower(listed["ratio"] * pr[1], pr[0], noise, min_delta)
-            return found, ("worsened" if worse else "known"), ("slower than the base build in " + where if worse else "listed")
-        return found, ("worsened" if base_above else "new"), f"slower than the base build in {where} (base not like-for-like here)"
-    return found, "known", (f"as slow on base in {where} (base not like-for-like here)" if base_above else
-                            f"proxy time within noise of base in {where} (base not like-for-like here)")
+def _gate_summary(s):
+    d = {k: s[k] for k in _GATE_SUMMARY_KEYS if k in s}
+    d["rows"] = [{k: r[k] for k in _GATE_ROW_KEYS if k in r} for r in s["rows"]]
+    return d
+
+
+def no_resample_shapes(spec=None):
+    """{(set, shape)} whose cold the harness cannot re-sample (shapes.json end_offset: a historical window)."""
+    if spec is None:
+        with open(SHAPES) as f:
+            spec = json.load(f)
+    return {(name, sh["name"]) for name, v in spec["sets"].items() for sh in v.get("shapes", []) if sh.get("end_offset")}
+
+
+def gate_request(summary, baseline, noise, min_delta, bounds=None, others=(), over_base=None, final=False):
+    """The JSON object bench/cmd/gate2x reads (bench/ab/gate.Input)."""
+    return {"summary": _gate_summary(summary),
+            "others": [_gate_summary(o) for o in others or () if o is not summary],
+            "baseline": [{"profile": e.get("profile"), "set": e["set"], "shape": e["shape"], "range": e["range"],
+                          "mode": e["mode"], "ratio": e["ratio"]} for e in baseline.values()],
+            "bounds": ({"blocks": {k: {"modes": list(v["modes"]), "locked": v["locked"] is True,
+                                       "max_ratio": v["max_ratio"]} for k, v in bounds["blocks"].items() if v},
+                        "covers": [{"set": s, "shape": sh, "ids": list(ids)} for (s, sh), ids in bounds["covers"].items()]}
+                       if bounds else None),
+            "first_ask": {sh: list(r) for sh, r in first_ask_bounds().items()},
+            "no_resample": sorted([k[0], k[1]] for k in no_resample_shapes()),
+            "noise": noise, "min_delta": min_delta,
+            "over_base": (OVER_BASE_VARIANT if over_base is None else over_base) or "",
+            **({"final": True} if final else {})}
+
+
+_GATE_PROC = None
+_GATE_PID = None
+_GATE_LOCK = threading.Lock()
+
+
+def _gate_call(request):
+    """One request to the run's gate2x process (started on first use, one per run: a process start per call
+    cost 7.9 ms). A dead process, a bad answer or an error line raises: the gate never answers by silence."""
+    global _GATE_PROC, _GATE_PID
+    with _GATE_LOCK:  # one write and read at a time: threads share the process, a forked child gets its own
+        if _GATE_PROC is None or _GATE_PROC.poll() is not None or _GATE_PID != os.getpid():
+            import atexit
+            _GATE_PROC = subprocess.Popen([gate_binary(), "-serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            _GATE_PID = os.getpid()
+            atexit.register(_gate_close)
+        proc = _GATE_PROC
+        try:
+            proc.stdin.write(json.dumps(request, separators=(",", ":")).encode() + b"\n")
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+        except (BrokenPipeError, OSError) as e:
+            raise RuntimeError(f"gate2x stopped: {e}") from e
+    if not line:
+        raise RuntimeError(f"gate2x stopped without an answer (exit {proc.wait()})")
+    out = json.loads(line)
+    if isinstance(out, dict) and "error" in out:
+        raise RuntimeError("gate2x: " + out["error"])
+    return out
+
+
+def gate_op(request):
+    """One {"op": ...} request to the run's gate2x process (the rereads' decisions, bench/ab/gate/reread.go)."""
+    return _gate_call(request)
+
+
+def _gate_close():
+    global _GATE_PROC
+    proc, _GATE_PROC = _GATE_PROC, None
+    if proc and _GATE_PID == os.getpid() and proc.poll() is None:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+def gate(summary, baseline, noise, min_delta, bounds=None, others=(), over_base=None, final=False):
+    """Findings for one pr_smoke summary: each above-2× row of the PR build with its kind (and a note); the
+    decision is bench/ab/gate (Go), this builds its input and reads its answer.
+
+    others: the run's other summaries (a profile whose base build is not like-for-like is classified by the
+    other profile's base-versus-PR comparison). bounds (bounds_at the base): a locked row is judged at its own
+    max_ratio and its findings carry locked=True. over_base: the over-base rule ("A", "B", or "" for the rule
+    off; None: OVER_BASE_VARIANT): a cold or warm row above 2× Loki (no 50 ms floor) that is slower than the base
+    build in the same run beyond noise is "over_base_pending" on a first measurement and "worsened" once the
+    re-measure repeated it. final: the closing judgement (comment.py, after the re-measure): a finding still
+    pending then fails as "worsened" with unconfirmed=true, never passes silently.
+
+    Kinds: known (the row is not worse than the base or its listed ratio), first_measurement (nothing to compare
+    with yet), new and worsened (fail), lost_below, cleared and loki_failed (reported). See bench/ab/gate/gate.go
+    for the rules.
+    """
+    return _gate_call(gate_request(summary, baseline, noise, min_delta, bounds, others, over_base, final))
 
 
 COLD_VS_BASE_KEY = "cold_vs_base"
@@ -637,46 +656,23 @@ def cold_vs_base(summary, noise, min_delta, spec=None, bounds=None):
     build's and whose PR cold is slower than the base's beyond noise; both builds answered 200 and are like for
     like with the summary's profile. The shapes come from bounds (bounds_at the base: a pull request cannot turn
     its own gate off, as it cannot unlock its own rows), else from spec or the working tree's shapes.json."""
-    b, c = summary["baseline"], summary["candidate"]
-    if not (like_for_like(summary, b) and like_for_like(summary, c)):
-        return []
     held = bounds["cold_vs_base"] if bounds and "cold_vs_base" in bounds else cold_vs_base_shapes(spec)
-    out = []
-    for row in summary["rows"]:
-        if (summary["set"], row["shape"]) not in held:
-            continue
-        status, cold = row.get("status", {}), row.get("cold", {})
-        if status.get(b) != "200" or status.get(c) != "200":
-            continue
-        if slower(cold.get(b), cold.get(c), noise, min_delta):
-            out.append({"profile": profile_of(summary), "set": summary["set"], "shape": row["shape"],
-                        "range": row["range"], "mode": "cold", "base_s": cold[b], "proxy_s": cold[c],
-                        "kind": "cold_slower_than_base", "resampled": b in row.get("cold_samples", {})})
-    return out
+    return _gate_call({"op": "cold_vs_base", "summary": _gate_summary(summary), "noise": noise, "min_delta": min_delta,
+                       "held": sorted([s, sh] for s, sh in held)})
 
 
 def failing(findings):
     return [f for f in findings if f["kind"] in ("new", "worsened")]
 
 
+def needs_remeasure(findings):
+    """The findings whose shape is re-measured: the failing ones, and an over-base finding on a first measurement
+    (bench/ab/gate OverBasePending), which fails only once the re-measure repeats it."""
+    return [f for f in findings if f["kind"] in ("new", "worsened", "over_base_pending")]
+
+
 def row_key(f):
     return (f["set"], f["shape"], f["range"], f["mode"])
-
-
-def ratio_table(summaries):
-    """(set, shape, range, mode) -> {profile: PR ÷ Loki or None}: the candidate's ratio in every profile that ran.
-
-    None is a profile that ran but has no comparable pair for the row (a build that is not like-for-like, a
-    cache-served cold, an error); a profile that did not run has no key, which readers show as "not run", never
-    as a ratio.
-    """
-    out = {}
-    for s in summaries:
-        for m in measure(s):
-            cmp_ok = m["state"] in ("above", "within")
-            out.setdefault((m["set"], m["shape"], m["range"], m["mode"]), {})[m["profile"]] = (
-                m["ratio"] if cmp_ok else None)
-    return out
 
 
 def merge_failing(findings, summaries):
@@ -684,24 +680,10 @@ def merge_failing(findings, summaries):
 
     A row is above 2× when it is in either profile: the record's kind is the worse of the profiles' (worsened
     before new) and `profiles` keeps each profile's finding; `ratios` holds the PR ÷ Loki of every profile that
-    ran (ratio_table). Rows come out in the findings' order.
+    ran (the ratio table of bench/ab/gate). Rows come out in the findings' order.
     """
-    ratios = ratio_table(summaries)
-    merged = {}
-    for f in failing(findings):
-        m = merged.setdefault(row_key(f), {"set": f["set"], "shape": f["shape"], "range": f["range"],
-                                           "mode": f["mode"], "kind": f["kind"], "profiles": {}})
-        m["profiles"][f["profile"]] = f
-        if f["kind"] == "worsened":
-            m["kind"] = "worsened"
-        if f.get("locked"):  # locked in any profile: a locked-row regression (bound: the tightest)
-            m["locked"] = True
-            m["bound"] = min(m.get("bound", f["bound"]), f["bound"])
-            m["locked_by"] = sorted(set(m.get("locked_by", [])) | set(f["locked_by"]))
-    for k, m in merged.items():
-        m["ratios"] = ratios.get(k, {})
-        m["confirmed"] = any(f.get("confirmed") for f in m["profiles"].values())
-    return list(merged.values())
+    return _gate_call({"op": "merge", "findings": failing(findings), "summaries": [_gate_summary(x) for x in summaries],
+                       "first_ask": {sh: list(r) for sh, r in first_ask_bounds().items()}})
 
 
 def locked_failing(findings):
@@ -713,7 +695,7 @@ def remeasure(summary, baseline, noise, min_delta, bounds=None, others=()):
     """Shapes with a new or worsened cold or warm finding: re-measured like slower rows before they count.
     The confirmation pass has no refresh run, so a refresh finding stands on the first pass; a cold one does too
     when Loki's cache answered the re-run's cold (pr_smoke.confirm keeps the first pass's cold then)."""
-    return sorted({f["shape"] for f in failing(gate(summary, baseline, noise, min_delta, bounds, others))
+    return sorted({f["shape"] for f in needs_remeasure(gate(summary, baseline, noise, min_delta, bounds, others))
                    if f["mode"] != "refresh"})
 
 
@@ -848,6 +830,7 @@ def main():
     r.add_argument("--baseline", default=BASELINE)
     r.add_argument("--noise", type=float, default=0.30)
     r.add_argument("--min-delta", type=float, default=0.10)
+    r.add_argument("--final", action="store_true", help="the closing judgement: a still-pending over-base finding fails")
     args = ap.parse_args()
     if args.cmd == "locks":
         return locks(args.action, args.ids, args.results)
@@ -863,14 +846,14 @@ def main():
         return 1
     loaded = [load(p) for p in args.summaries]
     for path, summary in zip(args.summaries, loaded):
-        found = gate(summary, baseline, args.noise, args.min_delta, others=loaded)
+        found = gate(summary, baseline, args.noise, args.min_delta, others=loaded, final=args.final)
         by_kind = {}
         for f in found:
             by_kind[f["kind"]] = by_kind.get(f["kind"], 0) + 1
         print(f"{os.path.basename(path)}: {by_kind or 'nothing above 2x Loki'}")
         for f in found:
-            if f["kind"] in ("new", "worsened", "first_measurement"):
-                print(f"  {f['kind']} ({f['profile']}): {f['shape']} {f['range']} {f['mode']}: PR {secs(f['proxy_s'])} vs Loki "
+            if f["kind"] in ("new", "worsened", "first_measurement", "over_base_pending"):
+                print(f"  {f['kind']}{' unconfirmed' if f.get('unconfirmed') else ''} ({f['profile']}): {f['shape']} {f['range']} {f['mode']}: PR {secs(f['proxy_s'])} vs Loki "
                       f"{secs(f['loki_s'])} = {times(f['ratio'])} (base {times(f['base_ratio'])}, listed "
                       f"{times(f['baseline_ratio'])})")
     return 0

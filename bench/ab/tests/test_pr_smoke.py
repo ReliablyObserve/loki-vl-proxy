@@ -108,7 +108,11 @@ class RuntimeProofTest(unittest.TestCase):
     def test_disconnected_loki_reference_has_the_same_strict_piece_and_status_checks(self):
         self.check_stitched_loki_reference(b"Remote end closed connection without response")
 
-    def check_stitched_loki_reference(self, failure):
+    def test_slow_loki_read_has_the_same_strict_stitched_reference(self):
+        """F1 as a pull request's run recorded it: Loki answered 200 after 79.0 s, past its query timeout, with holes."""
+        self.check_stitched_loki_reference(b"", slow=79.0)
+
+    def check_stitched_loki_reference(self, failure, slow=None):
         """F1: unavailable whole 24h request; only its complete exact stitched answer is the reference."""
         from copy import deepcopy
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -118,7 +122,7 @@ class RuntimeProofTest(unittest.TestCase):
         shape = next(s for s in spec["sets"]["series-level-fine-step"]["shapes"] if s["name"] == name)
         fake = loop.StitchedReferenceTest()
         fake.SHAPE = shape
-        raw = fake.run_matrix(fake.loki([], failure=failure))
+        raw = fake.run_matrix(fake.loki([], failure=failure, slow=slow, holes=slow is not None))
         by_target = {}
         for r in raw["rows"]:
             by_target.setdefault(r["target"], []).append(r)
@@ -136,12 +140,14 @@ class RuntimeProofTest(unittest.TestCase):
             "piece-from-proxy": lambda w: ref(w)["partitions"][5].update(url=ref(w)["partitions"][5]["url"].replace("http://loki/", "http://pr/")),
             "piece-other-window": lambda w: ref(w)["partitions"][5].update(url=ref(w)["partitions"][6]["url"]),
             "no-whole-check": lambda w: ref(w).pop("whole_check"),
-            "unknown-failure": lambda w: w["proof"]["measured_reference"].update(signature="ERR Connection refused"),
+            "unknown-failure": lambda w: w["proof"]["measured_reference"].update(
+                **({"signature": "ERR Connection refused"} if slow is None else {"reference_incomplete": None})),
             "whole-check-differs": lambda w: ref(w)["whole_check"].update(matches=False, facets=[{"kind": "values"}]),
             "whole-check-elsewhere": lambda w: ref(w)["whole_check"].update(start=ref(w)["partitions"][0]["start"]),
             "whole-check-cached": lambda w: ref(w)["whole_check"]["cache_raw"]["result"].update(entriesFound=1),
             "whole-check-plain": lambda w: ref(w)["whole_check"].update(actual_query=shape["query"]),
-            "loki-answered": lambda w: (w["proof"]["measured_reference"].update(status=200, signature="series=1"),
+            "loki-answered": lambda w: (w["proof"]["measured_reference"].update(status=200, signature="series=1", **(
+                                            {} if slow is None else {"seconds": 12.0, "reference_incomplete": None})),
                                         w["measured"]["loki"].update(status=200)),
             "joined-drops-points": lambda w: ref(w).update(signature=ref(w)["signature"].replace(" points=", " points=1")),
             "joined-extra-series": lambda w: ref(w).update(signature="series=99" + ref(w)["signature"][ref(w)["signature"].index(" points="):]),
@@ -160,8 +166,9 @@ class RuntimeProofTest(unittest.TestCase):
         repeat = dict(cost, metric_runs_expected=1, rss_runs_measured=1, cpu_runs_measured=1)
         for target in ("base", "pr"):
             samples[target]["resource_runs"] = 2
-        times = dict(base=27.0, pr=27.0, loki=180.0)
-        row = dict(shape=name, range="24h-20s", status={"base": "200", "pr": "200", "loki": "0"}, cold=times, p50=times,
+        times = dict(base=27.0, pr=27.0, loki=180.0 if slow is None else slow)
+        row = dict(shape=name, range="24h-20s", status={"base": "200", "pr": "200", "loki": "0" if slow is None else "200"},
+                   cold=times, p50=times,
                    response_bytes=times, parity_vs_reference="same", runtime_samples={"matrix": samples},
                    original_window_correctness={"matrix": wrapper},
                    reuse={t: {"cold": cost, "repeat": repeat} for t in ("base", "pr")})
@@ -182,7 +189,12 @@ class RuntimeProofTest(unittest.TestCase):
             if mutation == "one-run-not-stitched": first["runtime_samples"]["matrix"]["loki"]["stitched"] = 1
             else: first["original_window_correctness"]["matrix"]["proof"]["reference"]["partitions"].pop()
             problems = pr_smoke.runtime_api_problems(changed, sel, meta)
-            self.assertTrue(any("loki missing or unusable status" in p for p in problems), (mutation, problems))
+            if slow is None:
+                self.assertTrue(any("loki missing or unusable status" in p for p in problems), (mutation, problems))
+            elif mutation == "proof-broken":
+                # Loki's status is 200 here, so the status check cannot say it: the stitched proof does. A run that was
+                # not stitched is a Loki answer of its own (a read under the timeout), so that one is no problem.
+                self.assertTrue(any("stitched Loki reference" in p for p in problems), (mutation, problems))
 
     REPLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "runtime-proof-loki-rejection-and-short-timeout.json")
 
@@ -767,7 +779,7 @@ class PreFlushLokiPlanTest(unittest.TestCase):
 # conformance: semantics/patterns-history-window-reads
 class PatternHistoryPlanTest(unittest.TestCase):
     def test_only_the_initial_pattern_matrix_waits(self):
-        a = args(runtime_range_plan="/out/selection.json")
+        a = args(runtime_range_plan="/out/selection.json", patterns_history_off=["pr"])
         st = type("St", (), {"vl_container": "vl", "vl": "http://vl"})()
         for name, tag, expected in (("drilldown-patterns", "", True), ("control", "", False),
                                     ("drilldown-patterns", "-confirm", False)):
@@ -778,6 +790,9 @@ class PatternHistoryPlanTest(unittest.TestCase):
                                     tag=tag, refresh=(END, 60, 4))
                 self.assertEqual("--settle-pattern-history" in run.call_args_list[0].args[0], expected)
                 self.assertNotIn("--settle-pattern-history", run.call_args_list[1].args[0])
+                cmd = run.call_args_list[0].args[0]
+                self.assertEqual(cmd[cmd.index("--patterns-full-range-off") + 1] if expected else None, "pr" if expected else None)
+                self.assertEqual("--patterns-full-range-off" in cmd, expected)
 
 
 class WindowPlanTest(unittest.TestCase):
@@ -1513,7 +1528,7 @@ class DailyProfilesTest(unittest.TestCase):
         self.assertIn("not like-for-like", meta["profiles"]["aligned"]["why_not"])
 
     def run_written(self, full):
-        """(code, files results/ got, history appends) of a weekly run of the two test sets; full: that is the whole
+        """(code, files results/ got, the write_history call) of a weekly run of the two test sets; full: that is the whole
         weekly run (the history's definition of one is patched down to these sets, 1h and 3 runs)."""
         import daily
         patches = [mock.patch.object(daily.history, "FULL_RUNS", 3), mock.patch.object(daily.history, "FULL_MAX_RANGE", "1h"),
@@ -1521,10 +1536,7 @@ class DailyProfilesTest(unittest.TestCase):
                                      lambda spec, n: {"1h"} if n in ("control", "pattern-line-filter") else None)] if full else []
         with tempfile.TemporaryDirectory() as results, tempfile.TemporaryDirectory() as hist:
             with mock.patch.object(daily, "RESULTS", results), mock.patch.object(daily.history, "HISTORY", hist), \
-                    mock.patch.object(daily.history, "append", return_value=("x", True)) as append, \
-                    mock.patch.object(daily.history, "trend", return_value="t"), \
-                    mock.patch.object(daily.history, "write_acceptance"), \
-                    mock.patch.object(daily.history, "write_alerts", side_effect=RuntimeError("skip")), \
+                    mock.patch.object(daily, "write_history", return_value=[]) as write_history, \
                     mock.patch.object(daily.subprocess, "run"):
                 for p in patches:
                     p.start()
@@ -1533,25 +1545,25 @@ class DailyProfilesTest(unittest.TestCase):
                 finally:
                     for p in patches:
                         p.stop()
-            return code, sorted(os.listdir(results)), append
+            return code, sorted(os.listdir(results)), write_history.call_args.args[0]
 
     def test_a_run_that_is_not_the_full_daily_run_leaves_the_results_alone_but_enters_the_history(self):
-        code, files, append = self.run_written(full=False)
+        code, files, appended = self.run_written(full=False)
         self.assertEqual(code, 0)
         self.assertEqual(files, [])
-        self.assertEqual(sorted({c.args[0]["profile"] for c in append.call_args_list}), ["aligned", "loki-defaults"])
-        for c in append.call_args_list:  # every summary of the run names it, and shares one stamp
-            self.assertRegex(c.args[0]["measured_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-            self.assertEqual(c.args[0]["date"], c.args[0]["measured_at"][:10])
-        self.assertEqual(len({c.args[0]["measured_at"] for c in append.call_args_list}), 1)
+        self.assertEqual(sorted({s["profile"] for s in appended}), ["aligned", "loki-defaults"])
+        for s in appended:  # every summary of the run names it, and shares one stamp
+            self.assertRegex(s["measured_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+            self.assertEqual(s["date"], s["measured_at"][:10])
+        self.assertEqual(len({s["measured_at"] for s in appended}), 1)
 
     def test_the_summaries_of_the_second_profile_go_to_their_own_files(self):
-        code, files, append = self.run_written(full=True)
+        code, files, appended = self.run_written(full=True)
         self.assertEqual(code, 0)
         self.assertEqual(files,
                          ["daily-control.json", "daily-control.loki-defaults.json",
                           "daily-pattern-line-filter.json", "daily-pattern-line-filter.loki-defaults.json"])
-        self.assertEqual(sorted({c.args[0]["profile"] for c in append.call_args_list}), ["aligned", "loki-defaults"])
+        self.assertEqual(sorted({s["profile"] for s in appended}), ["aligned", "loki-defaults"])
 
 
 if __name__ == "__main__":

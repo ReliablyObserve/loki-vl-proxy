@@ -1,6 +1,6 @@
 # Fuzz targets the CI `fuzz-smoke` job runs, and the ones it does not.
 #
-# scripts/ci/fuzz_smoke.py reads this file: it shards the `smoke` rows across the
+# test/fuzzsmoke (go run ./test/fuzzsmoke) reads this file: it shards the `smoke` rows across the
 # `fuzz-smoke-shard` matrix (row N goes to shard N mod shards, so shards differ by
 # at most one target), runs each as `go test ./<package> -run '^$' -fuzz='^<target>$'
 # -fuzztime=<fuzztime>`, and fails the check when a Fuzz function in the tree is in
@@ -20,6 +20,7 @@ smoke	internal/proxy	FuzzMergeLokiQueryResponsesStructuredMetadataContract	12s	-
 smoke	internal/proxy	FuzzFieldMappingLabelMode	12s	-	field-mapping label modes keep query names and list only names of their field
 smoke	internal/proxy	FuzzSanitizeLabelNameMatchesReference	12s	-	any field name gets the label name Loki renames a structured metadata name to at ingest, the fast path only for a name it leaves unchanged
 smoke	internal/proxy	FuzzQueryStepsKeysOfFlat	12s	-	the labels of a settled series read without json.Unmarshal give its keys and its refusal
+smoke	internal/proxy	FuzzRootKeysAlikeFree	12s	-	two canonical values of an accepted key set are two Loki label sets
 smoke	internal/proxy	FuzzLearnedAliasScopes	12s	-	learned field aliases are kept per tenant: each reads as a reference only its own listings reached
 smoke	internal/proxy	FuzzFieldValueTranslation	12s	-	field value translation never panics, reports a change only when the text differs and is stable
 smoke	internal/proxy	FuzzLokiFirstKeyValue	12s	-	the value Loki keeps of keys it names alike on one line: no panic, no empty logfmt value found
@@ -91,6 +92,7 @@ smoke	internal/proxy	FuzzProxyLifecycleNoGoroutineLeak	12s	-	proxy lifecycle lea
 smoke	internal/proxy	FuzzTopKPerStep	20s	60s	topk and bottomk per step
 smoke	internal/proxy	FuzzQueryRangeWindowLeadWindow	20s	60s	windowed log query first-window read plan
 smoke	internal/proxy	FuzzQueryRangeWindowGridPieces	20s	60s	windowed log query head split window and tail pieces against a cold proxy
+smoke	internal/proxy	FuzzHalfOpenQueryRangeWindows	10s	-	windowed log query windows tile the range from its start up to its end left out
 smoke	internal/proxy	FuzzQueryStepsRoundTrip	12s	-	settled steps parse, merge and write-back
 smoke	internal/proxy	FuzzSlidingWithoutCut	12s	-	sliding sum without cut vs per-stream fold
 smoke	internal/proxy	FuzzQuantileSlider	12s	-	sliding quantile vs window sort
@@ -273,6 +275,8 @@ smoke	internal/cache	FuzzSizingGhostLRU	12s	-	cache sizing ghost LRU bounds
 smoke	internal/proxy	FuzzBuildMetricSeriesEntryMatchesReference	12s	-	labels and key of a stream-grouped stats series against the copying form
 smoke	internal/proxy	FuzzEffectiveStep	12s	-	the effective step of a range metric query past a read bound: anchored as Loki anchors it, every window within the bucket bound, the smallest multiple within twice the finest fitting step
 smoke	internal/queryplan/lower	FuzzParserSkipLowering	12s	-	a sum that needs no label over bare json and logfmt parsers lowers with no stage from its first parser on, to the text of the query without them
+smoke	internal/queryplan/lower	FuzzLogfmtAlikeKeyPattern	12s	-	the repeated-key pattern of a grouping label compiles, stays bounded and matches every spelling Loki reads as the label
+smoke	internal/queryplan/lower	FuzzLogfmtFirstWinsRead	12s	-	the label's read of a plain line that writes its key twice is the first non-empty value of the keys Loki reads as the label
 smoke	internal/proxy	FuzzCompareNatural	12s	-	label value three-way natural order vs the two-way comparison
 smoke	internal/proxy	FuzzLabelValuesEncoding	12s	-	label values answer encoding equals json.Marshal; the decode capacity hint never changes a decoded entry and stays within a fifth of the input
 smoke	internal/proxy	FuzzOperandKeyFilter	12s	-	binary operand key filter: chunking-invariant, keeps exactly the listed series
@@ -296,3 +300,8 @@ smoke	internal/proxy	FuzzTailTemplateEntry	12s	-	a live tail entry the template 
 smoke	internal/proxy	FuzzDeleteTombstonePeerMessage	12s	-	a pushed delete tombstone message, whatever its bytes, holds only a canonical tenant, a task id, a live expiry and a filter that reads again as a LogsQL filter
 smoke	internal/proxy	FuzzStreamLabelName	12s	-	a stream label name Loki holds is kept as written, any other becomes one it holds, stable
 smoke	internal/logsql	FuzzFieldsKeepStreamID	12s	-	the fields rewrite that keeps _stream_id terminates on any text and reads back with as many pipes
+smoke	internal/proxy	FuzzLineReadScanner	12s	-	a busy line read named as it arrives equals the read named whole, and neither panics
+smoke	internal/proxy	FuzzLabelOrderKey	12s	-	a label-order key reads back to its label set, writes the label map metric and sorts as the label sets compare
+smoke	internal/proxy	FuzzAppendSampleTextsMatchesReference	12s	-	the exact read of sample rows answers as the map decode does
+smoke	internal/proxy	FuzzBinaryPointsReadAsGeneric	12s	-	a sample of a binary operation's side reads as the generic decoder reads it, whatever its form
+smoke	internal/translate	FuzzUnwrapStreamLabelDrop	12s	-	unwrap stream label drop pattern

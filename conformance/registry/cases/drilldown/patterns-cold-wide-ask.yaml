@@ -1,0 +1,75 @@
+id: drilldown/patterns-cold-wide-ask
+title: A cold /patterns ask wider than Loki's pattern retention answers more patterns than Loki (documented)
+proves:
+  - loki_api_v1_patterns
+consumer: drilldown
+why: |
+  Loki's pattern ingester holds the last three hours of lines, so a 6h or 24h
+  /patterns ask answers with the patterns of those hours. A proxy asked such a
+  range first, with no pattern state yet (a fresh proxy, or a build its limits
+  declined), answered from the exact or the counts tier over all of the range:
+  a pattern that stopped five hours ago was charted, the answer held several
+  times Loki's pattern set (measured on a seeded stack: 399 patterns against
+  Loki's 97 for one selector), and the answer was kept for a repeat, so it
+  stayed wrong until the cache expired. Asked a short range first, the state
+  was built and the same ask was right.
+
+  With -patterns-full-range=false a cold ask within -patterns-state-max-build-lines
+  builds the state inside the request (a read without the state mines only the
+  lines from the hour the retention starts at, as the state does; an answer read
+  that way while a state exists is not kept for a repeat). On the seeded stack
+  the cold 6h and 24h asks answer Loki's pattern set (raw counts differ by up to
+  three patterns that sit at Loki's 30-line cut, 99 against 96 on DP2), and with the retention-edge zone cut and patterns under
+  Loki's 30-line minimum dropped on both sides, every pattern's non-zero steps
+  and counts are equal on all 30 recorded asks. The cold floor is measured, not
+  assumed (quiet host, DP2 6h cold 1.65 s, DP3 1.19 s, DP1 0.17 s; the first-ask
+  bounds in bench/ab/shapes.json are 3.5 s and 2.5 s, over twice that for a loaded
+  runner; before the state was built in the request the same ask took 5.3 s
+  and answered four times Loki's set): the VictoriaLogs read of the retention's lines (about 2 s for a
+  million lines), the mining (10 ms across 18 decoders), the state's snapshot
+  written after the answer (about 0.12 s, JSON under the tenant lock 60 ms, the
+  compression after it), and the answer from the state (42 ms on a real
+  48,000-stream state; its rows are kept sparse, spread over the steps only for
+  the patterns the answer keeps).
+  The pattern model (-patterns-loki-retain-for, -patterns-loki-max-chunk-age)
+  follows a Loki configured with another retention or chunk age, and its keys
+  carry the model so a fleet never mixes two models' bytes.
+
+  Open, named and not an exception: (1) the first steps of a 6h or 24h answer,
+  where Loki's retention edge follows the timeline of its pushes
+  (drilldown/patterns-retention-edge); (2) the product default
+  -patterns-full-range=true, which charts the whole range while Loki answers
+  the retention's samples alone (drilldown/patterns-full-range-counts); (3) the
+  stateless tiers answer a step with no line as zero where Loki omits it.
+request:
+  method: GET
+  path: /loki/api/v1/patterns
+  params:
+    query: '{env="production"}'
+    start: 'now-24h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [data]
+  expect: |
+    The patterns and the non-zero samples Loki answers, from Loki's first step on.
+gap:
+  status: documented
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/patterns_counts.go (patternQueryScope.readFromNs), patterns_exact.go, patterns.go (reduced answer)'
+  loki: 'the pattern ingester holds the last retain_for of lines'
+  proxy: 'a read without the state mines the retention only; the answer is not kept while the state can answer'
+  planned_test: 'TestColdWideAskBuildsTheStateInTheRequestAndMatchesLokisRecordedHistory, TestPatternReadsWithoutStateMatchLokisRecordedHistory, TestWideColdAskMinesOnlyLokisRetention, TestPatternScopeReadsOnlyLokisRetentionWithoutTheState, TestPatternFleetFollowsTheLokiModelAtEveryReplicationFactor (internal/proxy)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception:
+    reason: 'owner decision 2026-12-25, performance-only: the cold 6h rows (DP1, DP2, DP3) run 2.1 to 2.4x Loki cold (1.65 s, 1.19 s and 0.17 s on a quiet host against Loki 0.54, 0.38 and 0.07 s) because the first ask reads the retention''s lines from VictoriaLogs (about 1M lines, direct read 1.3 to 2.0 s) and mines them in the request; answers equal Loki edge-aware; repeats and warm are at or below 1x Loki; bounds first_ask_max_s 3.5 s (DP2 6h) and 2.5 s (DP3 6h)'
+    follow_up: 'build the state ahead of the first ask from a proven lead time (proxy index layer); re-open when VictoriaLogs reads of a million lines get faster'

@@ -92,6 +92,7 @@ func TestPatternsRangeAtBuildCapStillTrains(t *testing.T) {
 			now := stateNow
 			p := newStateProxy(t, vl, &now, 1<<30)
 			p.patternState.maxBuildLines = tc.background
+			p.patternsFullRange = true // a background build is that of a range charted whole
 			defer p.patternState.close(context.Background())
 			start := strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10)
 			end := strconv.FormatInt(now.UnixNano(), 10)

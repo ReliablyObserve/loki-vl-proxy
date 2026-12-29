@@ -57,6 +57,7 @@ affected.
 | `cold.py` | The warm-up before a build's first measured request and the cold re-measure of a flagged row (below, "Cold cells that one sample cannot fail"). |
 | `daily.py` | The weekly run: last release vs `main` vs Loki, every set and range up to 24h. |
 | `history.py` | Appends the daily results to `history/<set>.jsonl` (`history/<set>.loki-defaults.jsonl` for the second profile) and renders `history/trend.md`. |
+| `perfhistory.py` | How `daily.py` and `smoke.py` call `go run ./test/perf/cmd/perfhistory`, the Go program that appends the runs' lines to the history, renders `history/trend.md`, `acceptance.json` and the alerts, and judges the smoke's cache reuse (`test/perf/history`). |
 | `results/` | Saved summaries, `<date>-<label>.json` from pull requests and `daily-<set>.json` (`daily-<set>.loki-defaults.json` for the second profile) from the weekly run. Commit these; keep raw rows out of the repository. |
 | `history/` | Written by the weekly run only: append-only JSONL per set and the generated trend report. |
 
@@ -338,7 +339,8 @@ evidence record names its profile:
 | `aligned` | the stack as it is: align on, freshness 0s | `-align-queries-with-step=true` |
 | `loki-defaults` | `docker-compose.ab-loki-defaults.yml`: `-querier.align-querier-with-step=false -frontend.max-cache-freshness=10m` (flags win over the config file, as in `docker-compose.ab-loki-uncached.yml`) | their defaults: the flag is removed from the build's own stack flags, and a build whose `-align-queries-with-step` defaults to on (`stack.source_align_default`, read from the build's `cmd/proxy/main.go`) runs aligned, recorded as `proxy_align: on`. That is like for like: a Loki with its defaults floors the start to the step too, in its metric splitter (`split_queries_by_interval`, 1h by default, per Loki's configuration reference), and rounds the end up where the aligned proxy moves it down |
 
-- One seeded stack serves both: after the first profile `stack.set_profile` recreates only
+- One seeded stack serves both, each on a Loki process of its own ("What the reference Loki
+  holds" below): after the first profile `stack.set_profile` recreates only
   Loki (its results cache is in memory, so the second Loki starts cold) on the same volume,
   checks `/config` shows the profile's two values and waits until Loki and VictoriaLogs count
   the same lines again. Every build is restarted per profile with its own work directory and log.
@@ -387,12 +389,25 @@ evidence record names its profile:
   what both profiles share), and the weekly run keeps one `end` for all sets. Read a `loki-defaults`
   Loki number next to the age of its window, not as a property of the profile alone.
 - The profiles run in the order `loki-defaults`, `aligned`; their blocks of windows are planned in
-  that order. `loki-defaults` runs on the Loki the seed wrote to, which has the data in its
-  ingesters as the daily history always had. `aligned` runs on a Loki recreated on the same data (empty
-  caches, chunks read from the store), so its colds are slower and a cold ratio against it is the more
-  lenient one: every range-metric shape it runs is also run, cold included, against the seeded
-  Loki in `loki-defaults`. Its lines carry `loki_restarted`, and the ratchet takes neither entries nor
+  that order. Both run on a new Loki process that reads the seed from storage. The lines of the
+  profile that ran second carry `loki_restarted`, and the ratchet takes neither entries nor
   losses from them. Compare a proxy with the Loki of its own profile, not the profiles with each other.
+- What the reference Loki holds: every seeded line once, in storage, and none in memory. When the
+  seed is in, the harness waits until Loki has no chunk in memory and no flush queued, and starts a new
+  Loki process (`stack.Stack.fresh_loki`). Before each profile it asks Loki to count the seed and reads
+  the statistics of that answer (`test/registry/cmd/lokireads`): a line read twice, or other lines
+  processed than counted, stops the run with the reason. The A/B Loki has no write-ahead log
+  (`-ingester.wal-enabled=false`): with it, a new process replayed the seed into memory beside the copy
+  in storage, read each line twice and needed far more memory. Until 2026-12-28 this was
+  the `aligned` Loki of a run with a short seed, and `loki-defaults` ran on the seed's own process, which
+  held part of the seed twice.
+- Recent data: a deployed Loki keeps its newest rows in memory and the older ones in storage. The A/B
+  measures the storage part only. The process that took the seed is no better model of the memory
+  part: it has hours of rows and a flush backlog from one backfill. So a figure here says nothing
+  about how fast a deployed Loki answers for rows it has not flushed yet.
+- The mark in the history: a line measured on this reference has `"loki_reference": "stored-once"`,
+  as has its day in `acceptance.json`. The alerts compare a line only with earlier lines of the same
+  reference, so the first run after the change is compared with nothing.
 - CI cost (local figures: a laptop with a warm Go build cache, the control smoke subset of 8 shapes plus
   `unwrap-conversion-error`, 1h, 4 runs, no refresh; a hosted runner is slower in the build and the seed,
   which this change does not touch):
@@ -497,14 +512,24 @@ and `-probes.json`.
   (`stack.Stack.seed_fresh`; `meta.json` `seed_attempts`, evidence per attempt
   in `seed-<profile>[-attemptN]-*`): nothing is pushed twice to a stack, so
   Loki and VictoriaLogs never hold different copies of a line; a seed that
-  finished on a Loki that restarted is done again too, so the first profile
-  runs on the process the seed wrote to. A Loki moved to a profile
+  finished on a Loki that restarted is done again too: without a write-ahead log
+  the lines it held in memory may be lost. A Loki moved to a profile
   (`set_profile`) that exits on its own is recreated on the same data, at most
   `PROFILE_ATTEMPTS` (3) times (`profile-<profile>-attemptN-*`). Any other
   failure, a Loki killed for memory (no `panic:` line in its log) included,
   ends the run at once. Every profile pass
   leaves `profile-<profile>-backends.json` and the log tails, also when it
   went well, so an empty or slow Loki answer can be read against Loki's log.
+- `loki-deaths.json` (every run, the weekly ones included) lists each Loki
+  process that ended without being asked to: when, its exit code and whether it
+  was killed for memory. It comes from Docker's events, recorded from the
+  stack's start (`stack.Stack.watch_loki`, read by
+  `test/registry/cmd/containerdeaths`). The `state` in a `*-backends.json` is
+  the container's state now: after a restart its `exit_code` 0 and
+  `oom_killed` false describe the new process, so read `process_deaths` beside
+  it. `"recorded": false` means the recording ended early or never started, and
+  an empty list then proves nothing. A memory kill by the whole machine, not by
+  the container's limit, shows as exit 137 without the memory flag.
 - The A/B Loki runs with `stack.LOKI_AB_FLAGS` on top of the stack's command
   (in the project's generated overlay; the shared e2e config is unchanged):
   gRPC messages between its querier and frontend may reach 128 MiB (a sharded
@@ -524,14 +549,32 @@ and `-probes.json`.
   each piece in its own correctness spelling: pieces of one split interval
   under a shared spelling would be answered from the results-cache entry the
   first of them stored, and the stitch would rightly fail as not computed.
+- A Loki `query_range` read answered 200 after at least Loki's query timeout
+  (`--loki-query-timeout`, default 60 s, 0 turns it off) is an unavailable
+  reference, handled as a read that timed out: Loki cancels the querier work
+  that missed its deadline and still answers 200, with holes and wrong sums
+  (a 79.0 s read of the F1 row answered 19,678 of 64,815 points), so its
+  reference is stitched from pieces. The decision is the Go command
+  `test/registry/cmd/refvalid` (`perf_matrix.mark_incomplete_reference` is its
+  adapter, asked only for a 200 of at least the timeout); the row keeps the
+  read's status, seconds and size and says `reference_incomplete`.
 - A Loki reference lower than every build at the same points (a point Loki
   leaves out counts as 0), where the builds differ from it in values or points
   only, is read once more with a fresh spelling
   (`perf_matrix.lower_reference_reread`): the row keeps
   `lower_reference_reread` with those points (up to 50), Loki's second answer
   at them, whether it now equals the builds, and Loki's own statistics of both
-  reads (`data.stats` without the cache block). Evidence only: the verdict is
-  the first reference's, and the read is not one of the row's `extra_reads`.
+  reads (`data.stats` without the cache block). The read is not one of the
+  row's `extra_reads`. For a shape without `reference_reread` the verdict is
+  the first reference's, unless Loki's own statistics prove that read
+  incomplete (`bench/ab/gate.ReadAgainReplaces`, asked through
+  `over2x.gate_op`; the row keeps its answer as `replaces_first_read`): the
+  first read processed fewer lines (`totalLinesProcessed`) than the second,
+  the second is a complete 200 of other bytes, it equals both builds at every
+  point where the first was lower and leaves no point lower. The builds are
+  then held to the second read in a full comparison, as for a
+  `reference_reread` shape (`reference_unstable` carries both digests); any
+  condition missing keeps the first read's verdict and the row red.
   A shape with `"reference_reread": true` (the unwrap-gate set) is read again
   whenever the builds differ from Loki in values or points only, and judged on
   both reads: a build equal to the second read gets `same` (its first-read
@@ -671,11 +714,17 @@ and `-probes.json`.
    cache-served cold is never printed as a plain number or put in a ratio.
 6. `comment.py` updates one sticky comment and sets the check.
 
-Reproduce it locally (it never touches the e2e stack; smaller memory limits
-keep it friendly to a laptop that also runs that stack):
+Reproduce it locally (it never touches the e2e stack). Loki's limit is 12 GiB
+by default. A lower one saves memory on a laptop that also runs that stack, but
+Loki may then be killed, which stops the run and is named in `loki-deaths.json`.
+Measured on 2026-12-28: one set at 1h peaked at 2.8 GiB; 14 shapes at 1h and 3h
+in one profile peaked at 5.8 GiB; two shapes at 1h and 3h were killed at a limit
+of 3 GiB. 7 GiB is enough for one set at 1h, not for every selection. The seed is
+the peak (5.9 GiB with about 4 h of it); the profiles, on a new Loki process, stayed
+below 2 GiB:
 
 ```bash
-python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --loki-mem 3g --vl-mem 4g
+python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --loki-mem 7g --vl-mem 4g
 python3 bench/ab/pr_smoke.py --same-build --out /tmp/ab-aa ...   # A/A: the noise floor
 python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --refresh-s 60 --refresh-runs 5
                                   # + the refresh pass (60 s is a multiple of every range's step); adds requests,
@@ -991,6 +1040,35 @@ definition the pull request smoke, the weekly run and `perf_evidence.py` share:
   compared as measured. A Loki error or timeout is not a proxy defect: it is
   recorded apart ("Loki failed") and never counted.
 
+**Above 2× Loki and slower than the base build (owner 2026-12-24, decision 49 B).** The 50 ms floor above also let a
+row of a few milliseconds through the pull request gate: a 24 ms base, a 72 ms PR and a 5 ms Loki (14× Loki, 3× the
+base) was "known, within noise of base", because the gate's slowdown test needs 100 ms. The pull request gate
+(`bench/ab/gate`, Go; `over2x.gate` is its adapter) now also fails a **cold or warm** row, as `worsened` with the note
+"above 2× Loki and slower than the base build beyond noise (no 50 ms floor)", when:
+
+- both builds and Loki answered 200 in the same run, Loki's cache did not answer a cold run, and the base build ran the
+  profile's setting (the comparability rules above);
+- the PR time is above 2× Loki's, with no 50 ms floor (a locked row: above its own bound);
+- the PR time is at least 10 ms (`OverBaseMinAbs`, the one guard against 1-3 ms jitter: 1 → 3 ms is "3× slower" and
+  means nothing), and the PR is slower than the base beyond the relative noise (`--noise`, 30%) and by at least 10 ms
+  (`OverBaseMinDelta`). `OverBaseVariant` is `B`; `A` asks for more than twice the base instead (tested, not default).
+
+**Closing judgement (`final`).** The first pass only names the shape (`over_base_pending`: not failing, it asks
+`pr_smoke` to re-measure it). The merged comment and verdict (`comment.py`, after the re-measure) judge with `final`:
+a finding that is still pending there, because no re-measure repeated it (a warm row the confirm pass did not replace,
+a cold row without flushed samples), fails as `worsened` with `unconfirmed: true` and the note "not re-measured, so
+not confirmed", so a missing re-measure never lets a row pass silently. `over2x.py replay --final` shows it on recorded
+summaries. The gate is one `bench/cmd/gate2x -serve` process per run (the adapter starts it on first use); it also
+answers `merge` (the failing findings of all profiles as one record per row, with the PR ÷ Loki ratio table) and
+`cold_vs_base`. A missing Go toolchain, a failing binary or a bad answer stops the merge with state `error` (exit 3).
+A row that did not get slower than the base build keeps its known/listed meaning. The refresh pass is not judged
+(it has no re-measure). The rule never fails a row on its first measurement: the finding is `over_base_pending`
+(it names the shape for the re-measure and fails nothing), the shape is re-measured (`pr_smoke.confirm` for a warm row,
+the flushed samples of `cold.recold` for a cold one) and the gate runs again on the re-measured rows, in each Loki
+profile on its own; only then it is `worsened`. A cold whose samples could not be taken stays pending. The
+`perf-smoke` fan-in job runs `setup-go` because the merge calls the gate. Replayed on six recorded perf-smoke runs and the daily run of 2026-12-21 it flags 23 rows (variant A: 8); the pull
+request that introduced it lists them with the other profile's ratio. `over2x.gate(..., over_base="")` is the old gate.
+
 `history/over-2x-loki.json` is the list of rows above 2× Loki, one per profile × set × shape × range × mode.
 It was seeded from the daily results of 2026-10-27 (`over2x.py seed`): 165 rows, 55 cold and 110 warm,
 measured against the stack's Loki with an unaligned proxy side. The `aligned` profile needs a proxy build with
@@ -1137,6 +1215,11 @@ If both builds report the selector above the build cap, the test keeps that
 path. Failed work, a timeout, missing evidence or inconsistent states stop
 the comparison. The check polls proxy metrics only. It adds no query to
 Loki or VictoriaLogs and leaves confirmation and refresh requests unchanged.
+A build run with `-patterns-full-range=false` (the stack's setting) counts no
+history ahead and never emits the prewarm counter, so the history wait skips
+it (`--patterns-full-range-off`, set by `pr_smoke.py` from the build's flags);
+its build wait stays. The wait is the Go command `test/registry/cmd/settlepatterns`;
+`settle_pattern_history` in `perf_matrix.py` only starts it.
 
 The raw and summary JSON field `pattern_waits` records the states, time
 waiting outside requests and cumulative process counter changes from the

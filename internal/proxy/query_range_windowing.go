@@ -202,13 +202,13 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 	if !ok {
 		return false
 	}
-	windows := splitQueryRangeWindowsWithOptions(
+	windows := halfOpenQueryRangeWindows(splitQueryRangeWindowsWithOptions(
 		startNs,
 		endNs,
 		p.queryRangeSplitInterval,
 		r.FormValue("direction"),
 		p.queryRangeAlignWindows,
-	)
+	), endNs)
 	if len(windows) <= 1 {
 		return false
 	}
@@ -300,7 +300,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 				// stream that filled part of the limit there needs about this
 				// many more windows, and siblings past them only compete for
 				// VictoriaLogs' CPUs. Later batches are not sized this way.
-				leadSpan := windows[0].endNs - windows[0].startNs + 1
+				leadSpan := windows[0].endNs - windows[0].startNs
 				perWindow := float64(len(collected)) * float64(p.queryRangeSplitInterval.Nanoseconds()) / float64(leadSpan)
 				batchSize = min(batchSize, max(1, int(math.Ceil(float64(remaining)/perWindow))))
 			}
@@ -611,7 +611,7 @@ func (p *Proxy) queryRangeSpanBatch(windows []queryRangeWindow, i, lines, remain
 	if lines > 0 {
 		var read int64
 		for _, w := range windows[:i] {
-			read += w.endNs - w.startNs + 1
+			read += w.endNs - w.startNs
 		}
 		perWindow := float64(lines) * float64(p.queryRangeSplitInterval.Nanoseconds()) / float64(max(read, 1))
 		need = min(left, int(math.Ceil(float64(remaining)/perWindow)))
@@ -820,9 +820,7 @@ func (p *Proxy) readQueryRangeSpan(
 			cellEntries = append(cellEntries, e)
 			continue
 		}
-		// A read of the window alone sends end = its last nanosecond, which
-		// VictoriaLogs leaves out; the span holds that row, so drop it.
-		if j < 0 || j >= proven || ts[i] == span[j].endNs {
+		if j < 0 || j >= proven {
 			continue
 		}
 		results[j].Entries = append(results[j].Entries, e)
@@ -853,14 +851,14 @@ func queryRangeSpanWindowIndex(span []queryRangeWindow, ts int64) int {
 		return -1
 	}
 	if span[0].startNs <= span[n-1].startNs {
-		j := sort.Search(n, func(k int) bool { return span[k].endNs >= ts })
+		j := sort.Search(n, func(k int) bool { return span[k].endNs > ts })
 		if j < n && span[j].startNs <= ts {
 			return j
 		}
 		return -1
 	}
 	j := sort.Search(n, func(k int) bool { return span[k].startNs <= ts })
-	if j < n && span[j].endNs >= ts {
+	if j < n && span[j].endNs > ts {
 		return j
 	}
 	return -1
@@ -984,7 +982,8 @@ func (p *Proxy) cachedQueryRangeHeadWindow(ctx context.Context, r *http.Request,
 }
 
 // trimQueryRangeWindowEntry keeps the rows of entry inside window (the range
-// VictoriaLogs reads for it: from its start, up to its end left out).
+// VictoriaLogs reads for it: from its start, up to its end left out, as every
+// window of a request is, halfOpenQueryRangeWindows).
 func trimQueryRangeWindowEntry(entry queryRangeWindowCacheEntry, window queryRangeWindow) (queryRangeWindowCacheEntry, bool) {
 	out := queryRangeWindowCacheEntry{Entries: make([]queryRangeWindowEntry, 0, len(entry.Entries)), Complete: entry.Complete}
 	for _, e := range entry.Entries {
@@ -1008,10 +1007,10 @@ func trimQueryRangeWindowEntry(entry queryRangeWindowCacheEntry, window queryRan
 func (p *Proxy) queryRangeHeadCell(window queryRangeWindow, shape logQueryShape) (queryRangeWindow, bool) {
 	split := p.queryRangeSplitInterval.Nanoseconds()
 	if !p.queryRangeAlignWindows || split <= 0 || p.queryRangeRefillsRows(shape) || floorModNs(window.startNs, split) == 0 ||
-		floorModNs(window.endNs+1, split) != 0 || window.endNs-window.startNs+1 >= split {
+		floorModNs(window.endNs, split) != 0 || window.endNs-window.startNs >= split {
 		return queryRangeWindow{}, false
 	}
-	cell := queryRangeWindow{startNs: window.endNs + 1 - split, endNs: window.endNs}
+	cell := queryRangeWindow{startNs: window.endNs - split, endNs: window.endNs}
 	if p.queryRangeWindowTTL(cell.endNs) <= 0 {
 		return queryRangeWindow{}, false
 	}
@@ -1047,7 +1046,7 @@ func (p *Proxy) queryRangeTailPieces(r *http.Request, window queryRangeWindow, s
 		p.queryRangeRefillsRows(shape) {
 		return nil
 	}
-	if window.endNs-window.startNs+1 >= split && window.endNs <= cache.Now().Add(-p.queryRangeFreshness).UnixNano() {
+	if window.endNs-window.startNs >= split && window.endNs <= cache.Now().Add(-p.queryRangeFreshness).UnixNano() {
 		return nil // a settled split window: kept whole
 	}
 	settled := cache.Now().Add(-p.queryRangeFreshness).UnixNano()
@@ -1602,7 +1601,7 @@ func (p *Proxy) queryRangeWindowHitEstimate(
 	params.Set("query", logsqlQuery)
 	params.Set("start", strconv.FormatInt(window.startNs, 10))
 	params.Set("end", strconv.FormatInt(window.endNs, 10))
-	windowSeconds := max(int64(1), (window.endNs-window.startNs+1)/int64(time.Second))
+	windowSeconds := max(int64(1), (window.endNs-window.startNs)/int64(time.Second))
 	params.Set("step", formatVLStep(strconv.FormatInt(windowSeconds, 10)))
 
 	coalesceKey := "query_range_window_prefilter:" + cacheKey
@@ -2102,6 +2101,22 @@ func withQueryDirectionSort(logsqlQuery, direction string) string {
 		return logsqlQuery + " " + logsql.PipeSort{By: []logsql.SortField{{Field: "_time"}}}.String()
 	}
 	return logsqlQuery + " " + logsql.PipeSort{By: []logsql.SortField{{Field: "_time", Desc: true}}}.String()
+}
+
+// halfOpenQueryRangeWindows turns the windows splitQueryRangeWindowsWithOptions
+// cut from [startNs, endNs] into the ranges VictoriaLogs reads, from a start up
+// to an end left out (as Loki reads a request's range): each window but the
+// one ending at endNs (the request's end, left out like Loki leaves it out) now
+// ends where the next window starts. Without it a window's VictoriaLogs read
+// sent end = its last nanosecond, and a row at that nanosecond (hh:59:59.999999999
+// with hourly windows) was read by no window, while Loki answers it.
+func halfOpenQueryRangeWindows(windows []queryRangeWindow, endNs int64) []queryRangeWindow {
+	for i := range windows {
+		if windows[i].endNs < endNs {
+			windows[i].endNs++
+		}
+	}
+	return windows
 }
 
 func splitQueryRangeWindows(startNs, endNs int64, interval time.Duration, direction string) []queryRangeWindow {

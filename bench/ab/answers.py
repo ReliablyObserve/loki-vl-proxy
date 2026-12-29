@@ -29,6 +29,10 @@ def source_endpoint(url):
 
 
 def strict_json(body):
+    return json.loads(body, **strict_options())
+
+
+def strict_options():
     """Wire JSON numbers are finite; Loki's quoted NaN/Inf samples remain strings."""
     def number(text, convert):
         value = convert(text)
@@ -40,7 +44,7 @@ def strict_json(body):
         raise ValueError("non-finite JSON number")
     def constant(_):
         raise ValueError("nonstandard JSON constant")
-    return json.loads(body, parse_constant=constant, parse_float=lambda v: number(v, float), parse_int=lambda v: number(v, int))
+    return dict(parse_constant=constant, parse_float=lambda v: number(v, float), parse_int=lambda v: number(v, int))
 
 
 def correctness_spelling(query, shape):

@@ -169,6 +169,33 @@ names one is reported as `differs_owner_kept` with the deviation, listed in the 
 passed and never counted as a regression; `-check` prints it and does not fail on it. A name that is not an owner-kept
 case blocks the case.
 
+A fixed case whose live answers show the difference of another, open case names it in `open_cases`. It is reported as
+`differs_open_case` under that case, never passed. The link ends by itself: a name that is not an open case blocks the
+case, and when the open case does not differ in the same run the difference is a regression again.
+
+Some of Loki's answers are one of several it may give. `test/caseverify` accepts such a difference only with a proof,
+and lists every one it accepted (`accepted` in `cases.json`, and a section of the report):
+
+- Ties at the cut of a `topk` or `bottomk`: at every step the ranked values are equal to the last digit, the series above
+  the cut are the same, and Loki, asked for the ranked series alone (`<case>#operand`), has each series the proxy chose at
+  the cut's value. Under a `sum` over the ranking, some choice among Loki's ties must give the proxy's step exactly.
+- A pipeline error that names one of many failing lines: status and text are equal around the line, and Loki, asked for
+  the lines with the labels the proxy names (`<case>#named-line`), fails with the proxy's text.
+- `/patterns`: each side must list its patterns by their total; patterns of one total then compare as a set. Loki's
+  patterns start when its ingester began to mine, so the comparison starts there and the report states the time. A proxy
+  that starts more than a bucket after Loki, or a side that ends early, is a difference.
+- Services the stack's seed writes to VictoriaLogs only (`casefixtures.VictoriaLogsOnlyServices`, held to the seed by a
+  test) are left out of the endpoints that list services, unless Loki answers them too.
+
+Where Loki cannot be asked, or its second answer does not settle it, the verdict is `not_comparable` with "cannot be
+checked" and both values: never a match. An instant query without `time` is sent with one explicit time to both sides,
+and the line counts of a query with a negative offset reach past the window's end by that offset.
+
+Sample values have one rule on every facet that holds them (`values`, `data`, `data.result`, `body`, entries): a value
+equal to Loki's only within a relative 1e-9 is a difference. It is listed apart as `differs_last_digits`, never
+passed, when the case names in `open_cases` the open case that holds the cause, and a regression otherwise. The daily
+report is red for an entry the day before did not have. A case with a `tolerance` of its own keeps it.
+
 A request the runner does not run says why in `request.verify`: `met_by: stack` with its `evidence` (the generator line
 or compose flag that meets the case's `precondition`, so the runner sends it); `blocked_by` one of `load`, `fault`,
 `volume`, `version`, `fixture`, `proxy_only`, `moved_window` or `write`, with a `reason`; or `empty_is_answer` for a

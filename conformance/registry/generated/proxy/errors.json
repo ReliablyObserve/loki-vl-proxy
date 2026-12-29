@@ -1120,6 +1120,18 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
+      "expression": "r, err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/logfmt_identity_without.go writeIdentityLeafFold",
+      "writer": "fail"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
       "expression": "r.Context(), err",
       "kind": "layer",
       "message": null,
@@ -1294,18 +1306,6 @@
       "status": null,
       "status_token": null,
       "where": "internal/proxy/metric_agg.go applyOuterPostAggregation",
-      "writer": "writeErr"
-    },
-    {
-      "dynamic": false,
-      "error_text": false,
-      "error_type": null,
-      "expression": "ctx, err",
-      "kind": "layer",
-      "message": null,
-      "status": null,
-      "status_token": null,
-      "where": "internal/proxy/metric_answer_samples.go writeRootMatrix",
       "writer": "writeErr"
     },
     {

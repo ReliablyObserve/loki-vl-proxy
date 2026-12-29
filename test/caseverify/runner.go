@@ -310,9 +310,13 @@ func (r *Replay) Count(side string, key CountKey) (CountAnswer, bool) {
 	return *a, true
 }
 
-// Ask returns the recorded answer; a missing one is an error answer, which blocks the probe.
+// Ask returns the recorded answer; a missing one is an error answer, which blocks the probe. Rules newer than the
+// recording may ask a case again that the recording asked once: the last recorded attempt answers then.
 func (r *Replay) Ask(side, caseID string, attempt int, _ Request) Answer {
 	line, ok := r.lines[fmt.Sprintf("%s\x00%d", caseID, attempt)]
+	for earlier := attempt - 1; !ok && earlier > 0; earlier-- {
+		line, ok = r.lines[fmt.Sprintf("%s\x00%d", caseID, earlier)]
+	}
 	a := line.Loki
 	if side != "loki" {
 		a = line.Proxy
@@ -359,6 +363,12 @@ const (
 	// owner-kept deviations their answers are subject to. They stay differences, listed with the deviations;
 	// they are never passed, and never counted as regressions.
 	flagOwnerKept = "differs_owner_kept"
+	// flagOpenCase holds the fixed cases that differ from Loki and name, in open_cases, the open case whose difference
+	// it is. The link holds while that case is open and differs too.
+	flagOpenCase = "differs_open_case"
+	// flagLastDigits holds the fixed cases whose sample values differ from Loki's in the last digits and in nothing
+	// else, and that name in open_cases the open case that holds the cause. Without one the difference is a regression.
+	flagLastDigits = "differs_last_digits"
 	// flagStaleRegression holds the cases that differ on a proxy built from another commit than the one measured.
 	flagStaleRegression = "differs_on_stale_proxy"
 )
@@ -371,16 +381,20 @@ type Result struct {
 	Flag      string `json:"flag,omitempty"`
 	Reason    string `json:"reason,omitempty"`
 	// Class is what a blocked case needs (see the class constants in probe.go).
-	Class         string       `json:"class,omitempty"`
-	Facets        []string     `json:"facets,omitempty"`
-	UnknownFields []string     `json:"unknown_fields,omitempty"`
-	LokiStatus    int          `json:"loki_status,omitempty"`
-	ProxyStatus   int          `json:"proxy_status,omitempty"`
-	Variant       string       `json:"variant,omitempty"`
-	OwnerKept     []string     `json:"owner_kept,omitempty"`
-	Data          []DataCheck  `json:"data,omitempty"`
-	Reuse         *Reuse       `json:"reuse,omitempty"`
-	Differences   []Difference `json:"differences,omitempty"`
+	Class         string   `json:"class,omitempty"`
+	Facets        []string `json:"facets,omitempty"`
+	UnknownFields []string `json:"unknown_fields,omitempty"`
+	LokiStatus    int      `json:"loki_status,omitempty"`
+	ProxyStatus   int      `json:"proxy_status,omitempty"`
+	Variant       string   `json:"variant,omitempty"`
+	OwnerKept     []string `json:"owner_kept,omitempty"`
+	OpenCases     []string `json:"open_cases,omitempty"`
+	// Accepted says why a difference of the answers was accepted, and what was left out of the comparison: nothing is
+	// excused without a line here.
+	Accepted    []string     `json:"accepted,omitempty"`
+	Data        []DataCheck  `json:"data,omitempty"`
+	Reuse       *Reuse       `json:"reuse,omitempty"`
+	Differences []Difference `json:"differences,omitempty"`
 }
 
 // DataCheck is one selector's count on both sides over the case's window.
@@ -414,9 +428,37 @@ func tolerance(p Probe) float64 {
 	return 0
 }
 
+// compare sets the differences of the two answers, less the ones one of Loki's other answers explains (settle), and
+// what it accepted. It ends the case (true) on a stale answer of Loki's cache; a difference that cannot be checked
+// leaves the verdict not_comparable.
+func (r *Result) compare(p Probe, q url.Values, req Request, opts Options, loki, proxy Answer, ask func(string, Request) Answer) (stop bool) {
+	r.Verdict, r.Reason, r.Accepted = "", "", nil
+	compared, only := withoutVLOnlyServices(p.Path, loki, proxy)
+	if len(only) > 0 {
+		r.Accepted = append(r.Accepted, "services the stack writes to VictoriaLogs only are left out: "+strings.Join(only, ", "))
+	}
+	if opts.Patterns {
+		if cut := patternCut(loki, proxy); cut != "" {
+			r.Accepted = append(r.Accepted, cut)
+		}
+	}
+	r.Differences = CompareWith(r.Facets, loki, compared, opts)
+	if why := lokiCachedStale(r.Differences, loki, proxy); why != "" {
+		r.Verdict, r.Reason, r.Differences = verdictCachedStale, why, nil
+		return true
+	}
+	settled := settle(req, q, r.Differences, loki, compared, ask)
+	r.Differences, r.Accepted = settled.left, append(r.Accepted, settled.accepted...)
+	if settled.unchecked != "" {
+		// Not a match and not a regression: the answers differ, and the report says why that decides nothing.
+		r.Verdict, r.Reason = verdictNotComparable, "cannot be checked: "+settled.unchecked
+	}
+	return false
+}
+
 // Verify runs one probe.
 func Verify(p Probe, src Source, cnt Counter, meter Meter, now time.Time, tenant string) (r Result) {
-	r = Result{GapStatus: p.Status, Expected: p.Expectation(), Variant: p.Variant, OwnerKept: p.OwnerKept}
+	r = Result{GapStatus: p.Status, Expected: p.Expectation(), Variant: p.Variant, OwnerKept: p.OwnerKept, OpenCases: p.OpenCases}
 	switch {
 	case p.NotExecutable != "":
 		r.Verdict, r.Reason = verdictNotExecutable, p.NotExecutable
@@ -496,10 +538,13 @@ func Verify(p Probe, src Source, cnt Counter, meter Meter, now time.Time, tenant
 				}
 			}
 		}
-		r.Differences = CompareWith(r.Facets, loki, proxy, opts)
-		if why := lokiCachedStale(r.Differences, loki, proxy); why != "" {
-			r.Verdict, r.Reason, r.Differences = verdictCachedStale, why, nil
+		if stop := r.compare(p, q, req, opts, loki, proxy, func(suffix string, extra Request) Answer {
+			return src.Ask("loki", p.ID+"#"+suffix, attempt, extra)
+		}); stop {
 			return r
+		}
+		if r.Verdict == verdictNotComparable {
+			continue
 		}
 		if len(r.Differences) == 0 {
 			if vacuous, blocked := settleVacuous(&r, p, loki, proxy, func() string { return controlFailure(p, r.Facets, src, now, headers, req.Variant) }); vacuous {
@@ -518,6 +563,25 @@ func Verify(p Probe, src Source, cnt Counter, meter Meter, now time.Time, tenant
 	}
 	r.Flag = flagOf(r)
 	return r
+}
+
+// linkOpenCases holds the links of open_cases to the run's own verdicts: a case is listed under an open case only while
+// that case differs too. When it matches, or its verdict says nothing, the difference is not explained by it.
+func linkOpenCases(cases map[string]Result) {
+	for id, r := range cases {
+		if r.Flag != flagOpenCase && r.Flag != flagLastDigits {
+			continue
+		}
+		differs := false
+		for _, open := range r.OpenCases {
+			differs = differs || cases[open].Verdict == verdictDiffers
+		}
+		if !differs {
+			r.Flag = flagRegression
+			r.Reason = "names the open case(s) " + strings.Join(r.OpenCases, ", ") + ", which did not differ in this run"
+			cases[id] = r
+		}
+	}
 }
 
 // Loki's index/stats counts the chunks it has flushed, so a seed written a moment ago is counted late. The answer is
@@ -692,6 +756,12 @@ func needsData(facets []string, loki Answer) bool {
 // window is the span of data a request reads: start to end, a lookback before an instant query's time, or
 // Loki's default last hour.
 func window(q url.Values, now time.Time) (int64, int64) {
+	start, end := requestWindow(q, now)
+	// A negative offset reads past the evaluation time: those lines are counted too, or nothing proves them equal.
+	return start, end + int64(readsPast(q.Get("query")))
+}
+
+func requestWindow(q url.Values, now time.Time) (int64, int64) {
 	parse := func(v string) (int64, bool) {
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
 			if f < 1e12 { // seconds
@@ -775,6 +845,10 @@ func unusable(side string, a Answer) string {
 
 func flagOf(r Result) string {
 	switch {
+	case r.Expected == "match" && r.Verdict == verdictDiffers && len(beyondLastDigits(r.Differences)) == 0 && len(r.OpenCases) > 0:
+		return flagLastDigits
+	case r.Expected == "match" && r.Verdict == verdictDiffers && len(r.OpenCases) > 0:
+		return flagOpenCase
 	case r.Expected == "match" && r.Verdict == verdictDiffers && len(r.OwnerKept) > 0:
 		return flagOwnerKept
 	case r.Expected == "match" && r.Verdict == verdictDiffers:
@@ -808,7 +882,7 @@ type File struct {
 func Summarize(f *File) {
 	f.Reuse = SummarizeReuse(f.Cases)
 	f.Counts = map[string]int{}
-	f.Flags = map[string][]string{flagRegression: {}, flagOwnerKept: {}, flagProposedClose: {}, flagBehaviourChanged: {}}
+	f.Flags = map[string][]string{flagRegression: {}, flagOwnerKept: {}, flagOpenCase: {}, flagLastDigits: {}, flagProposedClose: {}, flagBehaviourChanged: {}}
 	for id, r := range f.Cases {
 		f.Counts[r.Verdict]++
 		if r.Flag != "" {
@@ -867,6 +941,8 @@ func Report(f File) string {
 	sections := []struct{ flag, title string }{
 		{flagRegression, "Fixed cases (or cases without a gap) that differ from Loki on equal data"},
 		{flagOwnerKept, "Fixed cases that differ from Loki where an owner-kept deviation applies (listed with the deviations; not regressions, not passed)"},
+		{flagOpenCase, "Fixed cases that differ from Loki as an open case they name does (held by that case; not regressions, not passed)"},
+		{flagLastDigits, "Fixed cases whose sample values differ from Loki in the last digits only, each under the open case that holds the cause (not passed)"},
 		{flagProposedClose, "Open cases that now match Loki (proposed close; the case file is not changed)"},
 		{flagBehaviourChanged, "Documented, owner-kept or upstream cases that now match Loki (behaviour changed)"},
 	}
@@ -883,12 +959,37 @@ func Report(f File) string {
 			if len(r.OwnerKept) > 0 {
 				fmt.Fprintf(&b, "  - subject to the owner-kept deviation(s): %s\n", strings.Join(r.OwnerKept, ", "))
 			}
+			if len(r.OpenCases) > 0 {
+				fmt.Fprintf(&b, "  - the difference of the open case(s): %s\n", strings.Join(r.OpenCases, ", "))
+			}
 			for _, d := range r.Differences {
 				fmt.Fprintf(&b, "  - %s: Loki `%s`, proxy `%s`\n", d.Facet, oneLine(d.Loki, 200), oneLine(d.Proxy, 200))
 			}
 		}
 	}
+	reportAccepted(&b, f)
 	return b.String()
+}
+
+// reportAccepted lists every case in which a difference was accepted, something was left out of the comparison, or
+// the answers differ in a way that could not be checked.
+func reportAccepted(b *strings.Builder, f File) {
+	var ids []string
+	for id, r := range f.Cases {
+		if len(r.Accepted) > 0 || strings.HasPrefix(r.Reason, "cannot be checked: ") {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	fmt.Fprintf(b, "\n#### Differences accepted with a proof, left out, or not possible to check: %d\n\n", len(ids))
+	for _, id := range ids {
+		r := f.Cases[id]
+		lines := r.Accepted
+		if strings.HasPrefix(r.Reason, "cannot be checked: ") {
+			lines = append(append([]string(nil), lines...), r.Reason)
+		}
+		fmt.Fprintf(b, "- `%s` (%s): %s\n", id, r.Verdict, oneLine(strings.Join(lines, "; "), 600))
+	}
 }
 
 func short(commit string) string {

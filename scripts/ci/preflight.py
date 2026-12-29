@@ -17,8 +17,6 @@ Commands:
                                    import-order problem that only the single process shows)
   golangci-version                 the golangci-lint version ci.yaml pins
   regression-run                   the -run pattern of ci.yaml's concurrent-regression race step
-  fuzz-targets --packages P...     tab separated package, target, fuzztime, timeout of the smoke
-                                   rows in those packages (no packages: every row)
   summarize-json FILE              the failing tests of a `go test -json` file, with their output
 """
 import argparse
@@ -252,15 +250,6 @@ def run_unittest(line, parallel=0, root=ROOT):
     return status
 
 
-# --- fuzz targets ---------------------------------------------------------------------------
-
-
-def fuzz_targets(packages):
-    import fuzz_smoke
-    rows = [t for t in fuzz_smoke.load_registry() if t.status == "smoke"]
-    return [t for t in rows if not packages or t.package in packages]
-
-
 # --- go test -json --------------------------------------------------------------------------
 
 
@@ -322,8 +311,6 @@ def main(argv=None):
     u.add_argument("line")
     sub.add_parser("golangci-version")
     sub.add_parser("regression-run")
-    f = sub.add_parser("fuzz-targets")
-    f.add_argument("--packages", nargs="*", default=[])
     sub.add_parser("summarize-json").add_argument("file")
     args = parser.parse_args(argv)
 
@@ -343,9 +330,6 @@ def main(argv=None):
         print(version)
     elif args.cmd == "regression-run":
         print(regression_run(CI.read_text()))
-    elif args.cmd == "fuzz-targets":
-        for t in fuzz_targets(set(args.packages)):
-            print(f"{t.package}\t{t.name}\t{t.fuzztime}\t{t.timeout}")
     elif args.cmd == "summarize-json":
         failed = failing_tests(Path(args.file).read_text(errors="replace").splitlines())
         for (package, test), output in failed.items():

@@ -1,0 +1,45 @@
+id: semantics/range-sort-over-json-drop-loses-grouping
+title: "A range `sort` over a `sum by` a JSON key after a drop of the error labels answers one series without labels (open)"
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  `sort(sum by (route) (count_over_time({app="pp"} | json | drop __error__, __error_details__ [5m])))` and the same under
+  sort_desc answer one series `{}` on /loki/api/v1/query_range, holding the count of every line; Loki answers a series
+  per route (recorded: `{route="/r0"}`, `{route="/r1"}`, `{route="/r2"}`, and `{}` for lines without the key). Over JSON
+  lines and over JSON mixed with logfmt, on the shipped settings against VictoriaLogs v1.49.0 and v1.56.0. The instant
+  query, the same without the drop, `| logfmt` in place of `| json`, and `sum by (route)` alone answer as Loki.
+
+  The request sent to VictoriaLogs has lost the parser: it is
+  `app:="pp" | delete __error__, __error_details__ | stats by (route) count() as c`, so `route` is read as a stored
+  field, which no line has. Without the sort the parser is sent (`unpack_json fields (route)`). Which step removes it is
+  not established yet.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sort(sum by (route) (count_over_time({app="pp"} | json | drop __error__, __error_details__ [5m])))'
+    start: 'now-5m'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "held by the recorded Loki and VictoriaLogs answers of TestParserProbeDropMatchesRecordedLoki (internal/proxy), over its own lines"
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: "Loki's series, one per route."
+gap:
+  status: open
+  impact: explore-visible
+  visual: none
+  visual_reason: 'the panel shows one line in place of one per route; the recorded comparison holds the series'
+  effort: S
+  area: 'internal/proxy/metric_agg.go (answerRangeMetricPostAggregation, translateRankedOperand)'
+  loki: 'one series per value of the grouped key'
+  proxy: 'one series without labels, the sum of all of them'
+  planned_test: 'TestParserProbeDropMatchesRecordedLoki (internal/proxy): the four requests listed under this case leave the list'
+  clusters: []

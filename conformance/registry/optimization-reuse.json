@@ -55,15 +55,15 @@
   {
     "mechanism": "settled-root-extrema",
     "package": "internal/proxy",
-    "helper": "rootStepsExtrema",
+    "helper": "rootStepsAdmitted",
     "uses": [
       {
-        "family": "bare JSON min and max",
+        "family": "bare and listed JSON min, max and sum over time, and bare and listed logfmt sum over time (bucket merge, time chunks, scalar operand)",
         "callers": [
-          "query_range_steps.go#queryStepsFor"
+          "query_range_steps.go#queryStepsRootPrefix"
         ],
         "case": "quality/query-range-settled-steps",
-        "test": "TestQueryRangeStepsRootExtrema"
+        "test": "TestQueryRangeStepsRootSum"
       }
     ],
     "reviews": [
@@ -74,10 +74,28 @@
         "case": "semantics/unwrap-over-time-range-windows"
       },
       {
-        "family": "listed logfmt min and max",
+        "family": "logfmt min and max over time",
         "status": "excluded",
-        "reason": "The settled-steps admission of rootStepsExtrema stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
+        "reason": "The settled-steps admission of rootStepsAdmitted stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      },
+      {
+        "family": "avg, first, last, stddev and stdvar over time at the root",
+        "status": "candidate",
+        "reason": "The bucket merge folds them per step as it does the sum, but their per-step equality with a whole-window evaluation (a running mean, the first and last sample's time, a deviation from sums and counts) is not proven across independently read gaps; admit each with its own test.",
+        "case": "semantics/unwrap-bare-root-series-bucket-merge"
+      },
+      {
+        "family": "sum over time under a vector aggregation, ranking or label_replace",
+        "status": "candidate",
+        "reason": "The operand is evaluated as a request of its own for ranking and label_replace; whether its settled steps are shared with the aggregation above it was not measured here.",
+        "case": "semantics/unwrap-bare-root-sum-series"
+      },
+      {
+        "family": "sum with a unit conversion or a numeric filter written in the guarded form",
+        "status": "excluded",
+        "reason": "Conversion errors require evaluation over the complete window (same exclusion as the extrema). A filter on a string label after the parser keeps the row evaluator's settled steps (the use above): the gap that reads a failed conversion answers the whole window again.",
+        "case": "semantics/unwrap-over-time-range-windows"
       }
     ]
   },
@@ -148,6 +166,14 @@
         ],
         "case": "quality/query-range-extent-cache",
         "test": "TestLogfmtIdentityExtentHitReadsNothing"
+      },
+      {
+        "family": "busy logfmt sum without past the line ceiling: the buckets of the window its kept splits do not hold, read in one line read from the first to the last",
+        "callers": [
+          "logfmt_identity_fold_hours.go#identityFoldHoursFor"
+        ],
+        "case": "semantics/logfmt-identity-without-busy-service",
+        "test": "TestLogfmtIdentityWithoutKeepsSettledBuckets"
       }
     ],
     "reviews": [
@@ -180,6 +206,14 @@
         ],
         "case": "quality/query-range-extent-cache",
         "test": "TestStatsExtentCacheTenantIsolation"
+      },
+      {
+        "family": "busy logfmt sum without past the line ceiling: the sum's prefolded groups per bucket, one entry per split under the query's answer key without its range (a repeat reads nothing, a moved window only the buckets no entry holds; a window whose read names __error__ keeps nothing)",
+        "callers": [
+          "logfmt_identity_fold_hours.go#store"
+        ],
+        "case": "semantics/logfmt-identity-without-busy-service",
+        "test": "TestLogfmtIdentityWithoutKeepsSettledBuckets"
       }
     ],
     "reviews": []
@@ -192,7 +226,7 @@
       {
         "family": "matrix union and bounds",
         "callers": [
-          "query_range_steps.go#renderQuerySteps"
+          "query_range_steps.go#renderQueryStepsHeld"
         ],
         "case": "quality/query-range-settled-steps",
         "test": "TestQueryRangeStepsSeriesLimit"
@@ -327,6 +361,24 @@
         "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
       }
     ]
+  },
+  {
+    "mechanism": "binary-operand-decode-once",
+    "package": "internal/proxy",
+    "helper": "decodeBinaryOperand",
+    "uses": [
+      {
+        "family": "join of two evaluated operands, label matching once per series",
+        "callers": [
+          "binary_matching.go#binarySamplesByTime",
+          "binary_matching.go#matchBinaryMetricResultsContext",
+          "vector_matching.go#validateVectorMatchCardinalityContext"
+        ],
+        "case": "quality/offset-pair-side-cache",
+        "test": "TestBinaryJoinMatchesLabelsOncePerSeries"
+      }
+    ],
+    "reviews": []
   },
   {
     "mechanism": "stream-label-membership",
@@ -639,6 +691,12 @@
         "status": "candidate",
         "reason": "Marks root-buckets but its dispatch does not arm the steps; needs per-step independence proof with the raw-evaluator fallback. Bare JSON min and max are admitted on their own (rootStepsExtrema).",
         "case": "quality/query-range-settled-steps"
+      },
+      {
+        "family": "logfmt identity without aggregation past the line ceiling (witnessed: its answer streams past the buffered bound)",
+        "status": "excluded",
+        "reason": "A streamed answer is not held, so its steps are not kept; a sum's prefolded buckets are kept instead (extent-storage, TestLogfmtIdentityWithoutKeepsSettledBuckets). count, min, max and avg without past the ceiling keep neither: their per-line series are folded only as the answer is built. An answer within the bound whose buckets are kept (a grid without gaps) keeps its steps under a route of its own (logfmt-identity-without-lines): the missing steps of a moved or refreshed window take the stats route under the ceiling and never merge with them, so they are not evaluated apart (query_steps_cache fallback route_pinned) and the window reads past its kept buckets instead (TestLogfmtIdentityWithoutLiveRefreshReadsTheFreshPart).",
+        "case": "semantics/logfmt-identity-without-busy-service"
       }
     ]
   },
@@ -885,17 +943,89 @@
     ]
   },
   {
+    "mechanism": "line-count-registered-first",
+    "package": "internal/proxy",
+    "helper": "logfmtIdentityLinesWithinFirst",
+    "uses": [
+      {
+        "family": "count of a window's distinct lines that a part of the same request is asked beside: the part starts once the count is registered and reads it (lineBoundCounts), so VictoriaLogs counts the lines once on every goroutine order",
+        "callers": [
+          "logfmt_identity_route.go#serveFlagsNeutral",
+          "logfmt_identity_without.go#serveWithoutPastBound",
+          "logfmt_identity_lines.go#logfmtIdentityLinesWithin"
+        ],
+        "case": "quality/line-count-asked-twice-when-busy",
+        "test": "TestLineCountRegistersBeforeThePartsAskedBesideIt"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bound of the cold line read, asked beside its early read",
+        "status": "excluded",
+        "reason": "The early read is the line read itself, not a count: it never asks for the window's bound, so no order of the two sends a second count.",
+        "case": "quality/logfmt-line-read-early-start"
+      }
+    ]
+  },
+  {
+    "mechanism": "logfmt-line-bound-hours",
+    "package": "internal/proxy",
+    "helper": "lineBoundHourGet",
+    "uses": [
+      {
+        "family": "distinct line bound of the identity route, its without aggregation and the flagged windows past the held steps: a settled hour's bounded count kept in the shared tiers; a window whose hours' counts sum within the ceiling is within it (a line two hours hold counts twice, so the sum bounds the union), one hour past it settles the window past it, and a window the sums leave open is counted whole; a window near now keeps the settled part of the hour that holds the settled edge as an upper bound grown by the rows read since it, so a moved window reads the rows since that count and the rows after the edge, never the hour from its start (the rows after the edge are never kept)",
+        "callers": [
+          "logfmt_line_bound_hours.go#lineBoundPartsOf"
+        ],
+        "case": "semantics/logfmt-duplicate-key-first-wins",
+        "test": "TestLineBoundByHoursKeepsSettledHourCounts"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "series probe and delta row read of the identity route",
+        "status": "excluded",
+        "reason": "The delta row read already covers only the steps the extent cache does not hold (its bytes grow with the shift, measured 1.1 / 2.2 / 5.5 KB at 60 / 120 / 600 s); the series probe reads the window's first rows only when the held steps are over the series limit.",
+        "case": "semantics/logfmt-duplicate-key-first-wins"
+      }
+    ]
+  },
+  {
+    "mechanism": "logfmt-flag-screen-dirty-index",
+    "package": "internal/proxy",
+    "helper": "flagScreenDirtyKnown",
+    "uses": [
+      {
+        "family": "dirty index of the logfmt screen: the time of the newest candidate row per filter (memory, disk, peers); a moved or repeated window that holds the row goes to the exact routes with no count",
+        "callers": [
+          "logfmt_flag_candidates.go#logfmtFlagCandidates"
+        ],
+        "case": "semantics/logfmt-duplicate-key-first-wins",
+        "test": "TestLogfmtUnterminatedScreenCosts"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "logfmt-flag-screen-verdicts",
     "package": "internal/proxy",
     "helper": "flagScreenSpan",
     "uses": [
       {
-        "family": "flag screen of a hinted sum by over logfmt --strict or --keep-empty, at any distinct line count",
+        "family": "flag screen of a hinted sum by over logfmt --strict or --keep-empty, at any distinct line count; the same screen (logfmtFlagCandidates, budget 0) is the key witness of a without aggregation over a bare logfmt count, rate or byte count past the identity route's line ceiling (identityWithoutWitnessed: the lines holding '=', a key-free settled hour kept clean, TestLogfmtIdentityWithoutWitnessKeepsCleanHours)",
         "callers": [
           "logfmt_flag_candidates.go#logfmtFlagCandidates"
         ],
         "case": "quality/logfmt-flag-screen-clean-verdicts",
         "test": "TestLogfmtFlagScreenKeepsSettledHoursClean"
+      },
+      {
+        "family": "flagged neutrality of a window's distinct lines (every line read alike with and without --strict or --keep-empty), kept per settled hour as the screen's clean verdicts under a text of its own; for a window near now the hour that holds the settled edge keeps a clean verdict for its settled part, so a moved window reads from the end of the covered part, not the hour start (rows after the edge are never kept)",
+        "callers": [
+          "logfmt_identity_lines.go#logfmtLinesNeutral"
+        ],
+        "case": "semantics/logfmt-flags-bare-metric-identity",
+        "test": "TestLogfmtLinesNeutralKeepsSettledHours"
       }
     ],
     "reviews": [
@@ -1015,7 +1145,7 @@
     "uses": [
       {
         "family": "logfmt identity line read: stored fields of the selection",
-        "callers": ["logfmt_identity_lines.go#fetchLogfmtIdentityLines", "logfmt_identity_route.go#fetchLogfmtIdentityBuckets"],
+        "callers": ["logfmt_identity_lines.go#boundIdentityLines", "logfmt_identity_route.go#fetchLogfmtIdentityBuckets"],
         "case": "semantics/logfmt-identity-without-busy-service",
         "test": "TestLogfmtIdentityStoredFieldsProofKeptAcrossMovedWindows"
       }
@@ -1026,13 +1156,19 @@
         "status": "excluded",
         "reason": "They read the listings over their own windows for the rows they hold; a proof kept across windows would answer them for rows it never listed.",
         "case": "semantics/logfmt-identity-without-busy-service"
+      },
+      {
+        "family": "busy sum without: the stored-fields proof of a moved window's uncovered span, kept per settled hour",
+        "status": "candidate",
+        "reason": "A moved window lists the stored fields of the minutes no proof holds (field_names and stream_field_names over its uncovered front span): measured 16-34 ms at 6h and 59-133 ms at 24h on the A/B stack. A proof kept per settled hour (as the line bound's hours) would answer the settled part of that span from the shared tiers; to be proven against the per-window listing before it is served.",
+        "case": "semantics/logfmt-identity-without-busy-service"
       }
     ]
   }
   ,{
     "mechanism": "pattern-chunk-model",
     "package": "internal/proxy",
-    "helper": "patternChunks",
+    "helper": "chunks",
     "uses": [
       {
         "family": "pattern answer from the state",
@@ -1065,5 +1201,8 @@
         "case": "drilldown/patterns-mined-differently"
       }
     ]
-  }
+  },
+  {"mechanism": "settled-root-gap-oversize", "package": "internal/proxy", "helper": "queryStepsGapsOversize", "uses": [{"family": "a moved or refreshed window of a root answer with so many live series that its gaps' answers, held whole, would pass the operand bound: the gaps are not asked and the window is read once", "callers": ["query_range_steps.go#serveQueryRangeSteps"], "case": "quality/query-range-settled-steps", "test": "TestQueryStepsGapsOversize"}], "reviews": [{"family": "gap answers that stream into the settled steps instead of being held whole", "status": "candidate", "reason": "A gap's answer is evaluated through a buffered writer; streaming it into the extent parser would keep the reuse for answers above the bound. Not measured here.", "case": "semantics/unwrap-bare-root-sum-series"}]},
+  {"mechanism": "settled-root-rows", "package": "internal/proxy", "helper": "rootRowsSteps", "uses": [{"family": "sum over time of a listed JSON or logfmt parser whose series pass the stats read, so the raw read answers the window (verdict too large): once a window of the query took that route (a hint kept on the replica for ten minutes, routing only), its settled steps live under the rows key, whole windows and gaps alike, and the bucket merge leaves the query to the raw read so the two routes never share a key. Known bound, the same as every settled-steps route: a step older than -query-range-freshness is final, so a line that arrives late inside such a step is not seen while the kept step lives; the youngest window is always read again. Not claimed as covered", "callers": ["query_range_steps.go#queryStepsRootPrefix", "query_range_steps.go#rootRowsLearn"], "case": "quality/query-range-settled-steps", "test": "TestQueryRangeStepsRootSumRowEvaluator"}], "reviews": [{"family": "avg, first, last, stddev and stdvar over time of the raw read", "status": "candidate", "reason": "Their per-step equality with a whole-window evaluation across independently read gaps is not proven here; admit each with its own test.", "case": "semantics/unwrap-bare-root-sum-series"}, {"family": "a unit conversion or a numeric filter written in the guarded form", "status": "excluded", "reason": "Conversion errors require evaluation over the complete window (the same exclusion as settled-root-extrema).", "case": "semantics/unwrap-over-time-range-windows"}]},
+  {"mechanism": "root-series-verdict", "package": "internal/proxy", "helper": "rootSeriesVerdictOf", "uses": [{"family": "a window of a series per line whose rows pass the series limit: one count_uniq of the window's canonical series, one key listing and the cached stream label listing, beside the first chunk reads, answer Loki's series-limit error when the request's naming proves that every key is its own new label, distinct from every other key's (an unproved or refused proof, a stream whose label names differ from another's in the window, or a key the stored level fields shadow keeps the chunks), instead of the chunks' stats of the whole window; ships OFF (rootSeriesVerdictOn): on the 24h full-parser window the parsed level key is shadowed by the stored level, so the probe never decided there and added about 1 s; a verdict is taken only from a complete count and complete listings (a truncated, over-sized, failed or partial answer gives none and the chunks answer as before); the stage outcomes eligible, bypass_partial, bypass_gate, over, within, rejected, unproved and failed are counted with no query, tenant or value in a label", "callers": ["root_series_verdict.go#startRootSeriesVerdict"], "case": "semantics/unwrap-bare-root-series-bucket-merge", "test": "TestRootSeriesVerdict"}], "reviews": [{"family": "a window whose keys hold a dot, a dash or a nested key (Loki sanitizes them: two spellings are one label)", "status": "candidate", "reason": "Decided: dotted, dashed, nested and renamed keys (a stream label's name takes _extracted) are proved through the request's own naming, not by their spelling; the stored level fields shadow a parsed level, which stays unproved. Turning the probe on for the 24h full-parser window needs a proof for that key first (a hash that leaves the parsed level out, measured against Loki).", "case": "semantics/unwrap-bare-root-series-bucket-merge"}, {"family": "the key set from an already cached listing or from the first chunk reads instead of the key listing call", "status": "excluded", "reason": "The cached field listings of the bucket merge name the stored fields of the selector, not the keys a parser extracts, so they cannot hold the parsed keys; the first chunk reads carry them only when they finish, which is the wait the probe removes. The stream label listing already is a cached listing (no VictoriaLogs call when warm).", "case": "semantics/unwrap-bare-root-series-bucket-merge"}, {"family": "the same count-before-read proof for other root shapes (a sum over an extraction list, count_over_time roots)", "status": "candidate", "reason": "Those roots answer from one stats read that fits the response bound; the chunks path, which the probe shortens, is only taken by windows with more series than the read holds. Revisit when another shape reaches the chunks.", "case": "semantics/unwrap-bare-root-series-bucket-merge"}]}
 ]

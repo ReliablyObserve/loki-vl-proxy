@@ -9,12 +9,24 @@ import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+import struct
+import zlib
 from types import SimpleNamespace
 import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import ci_run  # noqa: E402
+
+
+def write_solid_png(path, width, height, rgb):
+    """A one-colour 8-bit RGB PNG, from the standard library only."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 class FakeLoki(http.server.BaseHTTPRequestHandler):
@@ -444,16 +456,14 @@ const start = Function(strip(source) + ";return startRuntimeProof")();
             srv.shutdown()
 
     def test_the_first_pass_of_a_capture_loaded_again_is_kept_apart(self):
-        try:
-            from PIL import Image
-        except ImportError:  # the montage step needs Pillow (bench/visual/requirements.txt); the lint job has none
-            self.skipTest("Pillow is not installed")
+        if shutil.which("go") is None:  # the montage step is the Go tool of the bench module
+            self.skipTest("Go is not installed")
         with tempfile.TemporaryDirectory() as out:
             for page in ("again", "once"):
                 for name in ("main", "pr", "loki"):
                     d = os.path.join(out, "shots", page, "1h")
                     os.makedirs(d, exist_ok=True)
-                    Image.new("RGB", (40, 30), (200, 10, 10) if name == "pr" else (10, 10, 200)).save(os.path.join(d, f"{name}.png"))
+                    write_solid_png(os.path.join(d, f"{name}.png"), 40, 30, (200, 10, 10) if name == "pr" else (10, 10, 200))
             with open(os.path.join(out, "compare.json"), "w", encoding="utf-8") as f:
                 json.dump([{"page": "again", "range": "1h", "main_pr_diffs": ["x"]}, {"page": "once", "range": "1h", "main_pr_diffs": []}], f)
             ci_run.keep_first_pass(out, {"again": {"kind": "explore", "ranges": ["1h"]}})
@@ -590,7 +600,7 @@ const start = Function(strip(source) + ";return startRuntimeProof")();
             patches = {"git": lambda *a: "sha", "capture": step("capture"), "recapture": step("recapture", True),
                        "capture_live": step("capture_live", True),
                        "run": lambda cmd, **kw: calls.append("compare" if cmd[1].endswith("compare.py") else
-                                                             "montage" if cmd[1].endswith("montage.py") else "stack")}
+                                                             "montage" if cmd[2:3] == ["./visual/montage"] else "stack")}
             saved = {k: getattr(ci_run, k) for k in patches}
             argv = sys.argv
             try:

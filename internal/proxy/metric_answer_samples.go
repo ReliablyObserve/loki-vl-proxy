@@ -2,13 +2,14 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 )
 
-// The samples of a proxy-evaluated metric answer (-binary-metric-max-output-samples) are held to one bound on every
+// An explicit -binary-metric-max-output-samples is enforced on every
 // route a query can take: the raw evaluator holds the points it builds (buildBoundedBareParserMetric), its time chunks
 // the points they merge (rawChunks.add), and the bucket merge of the same query, whole or in time chunks, the points
 // its matrix will write (writeRootMatrix). Each check is made before the answer's first byte, so an answer over the
@@ -17,10 +18,33 @@ import (
 // writeRootMatrix writes the bucket merge's matrix of series (bare_root_bucket_merge.go, bare_root_chunks.go), its
 // samples first held to -binary-metric-max-output-samples (hitsMatrixSamplesCheck).
 func (p *Proxy) writeRootMatrix(ctx context.Context, w http.ResponseWriter, c rootChunkRead, series map[string]manualSeriesSamples) int {
-	if err := hitsMatrixSamplesCheck(ctx, c.manualFunc, series, c.startT, c.endT, c.step, c.window); err != nil {
-		return p.writeErr(w, ctx, err)
+	sampleErr := hitsMatrixSamplesCheck(ctx, c.manualFunc, series, c.startT, c.endT, c.step, c.window)
+	if sampleErr == nil {
+		return p.writeHitsRangeMetricMatrixFolded(ctx, w, c.manualFunc, series, c.startT, c.endT, c.step, c.window, nil)
 	}
-	return p.writeHitsRangeMetricMatrixFolded(ctx, w, c.manualFunc, series, c.startT, c.endT, c.step, c.window, nil)
+	// Only a completed bucket read can expand to more output points without
+	// retaining them. Never make this exception for a buffered reader.
+	status, _ := p.writeEvaluatedAnswer(ctx, w, func(stream *answerStream) ([]byte, error) {
+		if stream == nil || stream.unbounded {
+			return nil, sampleErr
+		}
+		steps := stepCount(c.startT.UnixNano(), c.endT.UnixNano(), c.step.Nanoseconds())
+		if err := p.rootStreamBounds(ctx, int64(len(series)), steps, sampleErr); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := stream.begin(nil); err != nil {
+			if errors.Is(err, errAnswerStreamUnbounded) {
+				return nil, sampleErr
+			}
+			return nil, err
+		}
+		_, err := hitsRangeMetricSeriesStreamed(c.manualFunc, series, c.startT, c.endT, c.step, c.window, p.limits().BufferedBackendBodyBytes, nil, ctx, 0, stream, ctx)
+		return nil, err
+	})
+	return status
 }
 
 // hitsMatrixSamplesCheck is nil when the matrix the bucket builder writes from series (hitsRangeMetricSeriesStreamed,

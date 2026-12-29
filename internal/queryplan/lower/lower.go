@@ -45,6 +45,10 @@ type Profile struct {
 	// hashed: each series is an answer of its own, so the proxy reads its labels back from the value). The text is the
 	// one the bare root's bucket merge reads (the proxy's bare_root_bucket_merge.go).
 	RootIdentity bool
+	// LogfmtFirstWins reads a grouping label of a metric over one `| logfmt` on a line that writes its key twice (in a
+	// simple line, FirstWinsPipes) as Loki's reader does, the first non-empty value in line order, after the pipes that
+	// fold the spellings in a fixed order. Off (the default) writes the pipes it wrote before.
+	LogfmtFirstWins bool
 	// AliasField returns the stored field whose stream label a label is under an alias (-field-mapping-label-mode
 	// alias and both), "" for any other label, and FieldAlias the alias of such a field: after a parser such a label
 	// is read as Loki reads a stream label a parsed key collides with. Nil (the default mode) writes the text the
@@ -549,7 +553,7 @@ func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stag
 			if len(lb.numericGuards) > 0 {
 				res.numeric[i].pipes = lb.numericStagePipes()
 				res.numericFlags = append(res.numericFlags, lb.numericFlag)
-				lb.numericGuards, lb.numericClassifies, lb.numericFields = nil, nil, nil
+				lb.numericGuards, lb.numericClassifies = nil, nil
 			}
 		} else {
 			res.filters[i] = filter
@@ -705,9 +709,8 @@ type leafBuilder struct {
 	numericFlag   string
 	numericGuards []logsql.Pipe
 	// numericClassifies are the pipes that mark the flagged rows Loki fails to convert (numericGuardedFilters), one per
-	// field, and numericFields those fields.
-	numericClassifies []logsql.PipeFormat
-	numericFields     []string
+	// field.
+	numericClassifies []numericClassifier
 	// aliasField is the profile's AliasField.
 	aliasField func(string) string
 }

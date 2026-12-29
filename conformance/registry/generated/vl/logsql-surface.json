@@ -146,7 +146,8 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/ordered_json_mixed_keys.go",
-        "internal/proxy/rate_counter_singletons.go"
+        "internal/proxy/rate_counter_singletons.go",
+        "internal/proxy/root_series_verdict.go"
       ]
     },
     {
@@ -623,6 +624,7 @@
         "internal/proxy/stream_grouped_parsers.go",
         "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_samples.go",
+        "internal/proxy/unwrap_sum_json.go",
         "internal/proxy/volume.go",
         "internal/translate/extracted_label.go",
         "internal/translate/parser.go",
@@ -716,6 +718,7 @@
         "internal/proxy/detected_labels_count.go",
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/drilldown_burst_coalescer.go",
+        "internal/proxy/exact_sample_read.go",
         "internal/proxy/label_handlers.go",
         "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/manual_metric_budget.go",
@@ -805,8 +808,10 @@
       "name": "json_values",
       "present_in_latest": true,
       "since": "v1.40.0",
-      "used_by_proxy": false,
-      "used_in": []
+      "used_by_proxy": true,
+      "used_in": [
+        "internal/proxy/exact_sample_read.go"
+      ]
     },
     {
       "kind": "stats",
@@ -941,6 +946,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/absent_over_time.go",
+        "internal/proxy/exact_sample_read.go",
         "internal/proxy/metric_agg.go",
         "internal/proxy/nested_vector_fold.go",
         "internal/proxy/patterns_counts.go",

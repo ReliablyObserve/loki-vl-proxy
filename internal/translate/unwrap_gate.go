@@ -6,6 +6,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
 // Unwrap sample validity (Loki v3.7.7; registry semantics/unwrap-sample-validity): a line whose unwrapped label is absent
@@ -443,4 +447,60 @@ func UnwrapConv(converter string) string {
 		}
 	}
 	return converter
+}
+
+// UnwrapStreamLabelDrop is the pipe that removes the unwrapped label from the stream text of the rows, wherever the
+// label stands in it (`{l="v",`, `,l="v"` or alone), written ahead of the unwrap gate of a log query with no parser:
+// Loki's series of such an unwrap are the stream less the unwrapped label, so streams that differ only in it are one
+// series, which the stats that group by the stream then merge in VictoriaLogs. One alternation pipe: it costs a
+// regexp pass over the rows' stream text, and the answer shrinks to the merged series. A row whose stream lacks the
+// label is left as it is (semantics/unwrap-stream-label-dropped-from-series).
+func UnwrapStreamLabelDrop(label string) string {
+	if v, ok := streamLabelDropMemo.Load(label); ok {
+		return v.(string)
+	}
+	text := writeStreamLabelDrop(label)
+	if streamLabelDropMemoCount.Add(1) <= maxStreamLabelDropMemo {
+		streamLabelDropMemo.Store(label, text)
+	}
+	return text
+}
+
+// The pipes written so far, by label: the labels a deployment unwraps are few, and the memo is bounded against a
+// client that names many.
+var (
+	streamLabelDropMemo      sync.Map
+	streamLabelDropMemoCount atomic.Int64
+)
+
+const maxStreamLabelDropMemo = 1024
+
+func writeStreamLabelDrop(label string) string {
+	const value = `"(?:[^"\\]|\\.)*"`
+	name := quoteRegexpName(label)
+	return logsql.PipeReplaceRegexp{
+		Field:       "_stream",
+		Regex:       `(?:(\{)` + name + `=` + value + `,?|,` + name + `=` + value + `)`,
+		Replacement: "$1",
+	}.String()
+}
+
+// UnwrapStreamLabelDropMarker is the start of every UnwrapStreamLabelDrop pipe.
+const UnwrapStreamLabelDropMarker = "| replace_regexp (`(?:(\\{)"
+
+// quoteRegexpName is the label name written as a regexp literal: every character the syntax reads is escaped.
+func quoteRegexpName(name string) string {
+	const meta = `\.+*?()|[]{}^$`
+	b := make([]byte, 0, len(name)+4)
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		for j := 0; j < len(meta); j++ {
+			if meta[j] == c {
+				b = append(b, '\\')
+				break
+			}
+		}
+		b = append(b, c)
+	}
+	return string(b)
 }

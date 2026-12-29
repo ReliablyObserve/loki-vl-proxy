@@ -1,0 +1,36 @@
+id: semantics/instant-rate-sum-keeps-stream-labels
+title: An instant sum without a grouping over a rate after a json extraction list, or after json and a label_format, carries the stream labels (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  `sum(rate({app="x"} | json v, s [5m]))` and `sum(rate({app="x"} | json | label_format k="{{ .s | lower }}" [5m]))` answer
+  `{app="x", env="dev", service_name="x"} 0.1` on /loki/api/v1/query, where Loki answers `{} 0.1`: the value is right,
+  the series has labels an aggregation without a grouping drops. The range query, count_over_time and bytes_over_time,
+  logfmt, and `| json` without a list or a label_format answer as Loki. The proxy reads the rows for these queries.
+  The same for `sum(bytes_rate({app="x"} | json | logfmt [5m]))`, in both parser orders, over lines neither parser reads
+  (two requests of TestParserProbeDropMatchesRecordedLoki).
+
+  Measured against Loki's engine with VictoriaLogs v1.49.0 and v1.56.0; `main` answers the same.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    time: 'now'
+  headers:
+    X-Scope-OrgID: '0'
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: one series without labels.
+gap:
+  status: open
+  impact: explore-visible
+  effort: S
+  area: the instant raw-row rate of the proxy (internal/proxy)
+  loki: a sum without a grouping has no labels
+  proxy: the labels of the stream
+  planned_test: a recorded comparison of both forms with Loki, instant
+  clusters: []

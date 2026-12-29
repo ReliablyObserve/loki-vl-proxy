@@ -214,7 +214,7 @@ func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
 // distinct lines of a --strict window's screen (each well formed) as distinct.
 // A raw-row read (the per-entry evaluator's) answers a row a bucket, the line `connection <k mod distinct> closed`
 // (text without pairs: one series bare or --strict), and is counted as rows.
-func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Duration) (*httptest.Server, func() map[string]int) {
+func logfmtIdentityRepeatBackend(t testing.TB, distinct int64, bucket time.Duration) (*httptest.Server, func() map[string]int) {
 	t.Helper()
 	var mu sync.Mutex
 	calls := map[string]int{}
@@ -269,10 +269,13 @@ func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Durat
 				}
 				return
 			}
-			if strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "| stats count_uniq(") {
-				// the flag screen's candidates: every line is plain (`b= n=<k>`)
+			if strings.Contains(query, "NOT _msg:~") && (strings.Contains(query, "| stats count_uniq(") || strings.Contains(query, "| sort by (_time) limit ")) {
+				// the flag screen's candidates: every line is plain (`b= n=<k>`), so there are none: no row of the screen's
+				// first read, a count of none
 				note("candidates")
-				_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
+				if !strings.Contains(query, "| sort by (_time) limit ") {
+					_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
+				}
 				return
 			}
 			if strings.Contains(query, "| stats by (_msg) count() as c") {

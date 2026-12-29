@@ -44,13 +44,9 @@ gap:
   proxy: 'stream identity unless the flag is set'
   planned_test: 'differential run cluster count (bench/parity); TestCompat_NumericEqualityLikeLoki (six exact default identity projections, core CI)'
   clusters:
-    - 03f3b6e5
     - 0c84c962
-    - 0f49a837
     - 1d36eaaf
     - 1f333942
-    - 241fb900
-    - 273c6ca5
     - 306c53e8
     - 337a1cd9
     - 370c5620
@@ -60,22 +56,15 @@ gap:
     - 48bd74c6
     - 4d52c5cb
     - 55632beb
-    - 6bc7202e
     - 7cc910c2
     - 891109a9
     - 8af2ed40
     - 922e9e4f
     - 973fbb88
-    - aa8cfdc8
     - bbbe4006
-    - c0f15837
-    - c434dd07
     - c6218560
     - c84cb5a1
     - cd477d03
-    - d21214b2
-    - d31150a4
     - dcf0f4ed
-    - e598f28d
     - e6579e4c
     - fd0b9101

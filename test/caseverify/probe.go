@@ -46,6 +46,8 @@ type Probe struct {
 	// compared.
 	Control map[string]string
 
+	// OpenCases are the open cases whose difference from Loki this case's answers show (the case's open_cases).
+	OpenCases []string
 	// OwnerKept are the owner-kept deviation cases this case's answers are subject to (the case's owner_kept).
 	OwnerKept []string
 
@@ -105,10 +107,12 @@ var notSent = map[string]struct{ reason, class string }{
 // Probes turns the loaded cases into probes, sorted by id.
 func Probes(cases []registry.Case) []Probe {
 	out := make([]Probe, 0, len(cases))
-	ownerKept := map[string]bool{}
+	ownerKept, open := map[string]bool{}, map[string]bool{}
 	for _, c := range cases {
 		if gap, ok := c.Doc["gap"].(map[string]any); ok && gap["status"] == "owner-kept" {
 			ownerKept[c.ID] = true
+		} else if ok && gap["status"] == "open" {
+			open[c.ID] = true
 		}
 		out = append(out, probeOf(c))
 	}
@@ -118,6 +122,12 @@ func Probes(cases []registry.Case) []Probe {
 		for _, id := range out[i].OwnerKept {
 			if !ownerKept[id] && out[i].Blocked == "" && out[i].NotExecutable == "" {
 				out[i].Blocked = fmt.Sprintf("owner_kept names %q, which is not an owner-kept case", id)
+			}
+		}
+		// The link to an open case ends with the case: once it is closed, a difference is a regression again.
+		for _, id := range out[i].OpenCases {
+			if !open[id] && out[i].Blocked == "" && out[i].NotExecutable == "" {
+				out[i].Blocked, out[i].BlockedClass = fmt.Sprintf("open_cases names %q, which is not an open case", id), classUnclassed
 			}
 		}
 	}
@@ -134,6 +144,16 @@ func stringMap(v any) map[string]string {
 	return out
 }
 
+// texts is a list of the case as text; nil when it holds none.
+func texts(v any) []string {
+	list, _ := v.([]any)
+	var out []string
+	for _, e := range list {
+		out = append(out, fmt.Sprint(e))
+	}
+	return out
+}
+
 func probeOf(c registry.Case) Probe {
 	doc := c.Doc
 	p := Probe{ID: c.ID}
@@ -143,27 +163,14 @@ func probeOf(c registry.Case) Probe {
 	}
 	cmp, _ := doc["compare"].(map[string]any)
 	p.Mode, _ = cmp["mode"].(string)
-	if list, ok := cmp["fields"].([]any); ok {
-		for _, f := range list {
-			p.Fields = append(p.Fields, fmt.Sprint(f))
-		}
-	}
+	p.Fields = texts(cmp["fields"])
 	p.Values, _ = cmp["values"].(map[string]any)
 	req, _ := doc["request"].(map[string]any)
 	p.Method, _ = req["method"].(string)
 	p.Path, _ = req["path"].(string)
 	p.Params = stringMap(req["params"])
 	p.Headers = stringMap(req["headers"])
-	if list, ok := req["proxy_flags"].([]any); ok {
-		for _, f := range list {
-			p.ProxyFlags = append(p.ProxyFlags, fmt.Sprint(f))
-		}
-	}
-	if list, ok := doc["owner_kept"].([]any); ok {
-		for _, id := range list {
-			p.OwnerKept = append(p.OwnerKept, fmt.Sprint(id))
-		}
-	}
+	p.ProxyFlags, p.OwnerKept, p.OpenCases = texts(req["proxy_flags"]), texts(doc["owner_kept"]), texts(doc["open_cases"])
 	verify, _ := req["verify"].(map[string]any)
 	metBy, _ := verify["met_by"].(string)
 	evidence, _ := verify["evidence"].(string)
@@ -274,6 +281,10 @@ func (p Probe) Query(now time.Time) (url.Values, string) {
 			}
 		}
 		q.Set(k, v)
+	}
+	// An instant query without a time is evaluated at each side's own clock, milliseconds apart: both get the same one.
+	if p.Path == "/loki/api/v1/query" && !q.Has("time") {
+		q.Set("time", strconv.FormatInt(now.UnixNano(), 10))
 	}
 	return q, ""
 }

@@ -1,0 +1,33 @@
+id: semantics/logfmt-duplicate-key-residuals
+title: "Residual differences of a sum by labels over `| logfmt` beside lines that write a key twice"
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  What the first-non-empty-value fix of `semantics/logfmt-duplicate-key-first-wins` does not cover, each to be measured
+  against Loki before it is closed:
+  a key written once in a spelling the proxy does not fold into the label (`zone:code=x`, a non-ASCII rune), and mixed
+  hyphen spellings; the merged answer of the split route (lines without the pattern added to lines with it) is not
+  held to the series limit, where Loki answers a 400 past it; a flagged (`--strict`, `--keep-empty`) window past the
+  series limit that holds such lines is read through the entry evaluator, exact but bounded by the rows bound; an
+  unterminated-quote line past the identity route's distinct-line bound keeps the handlers' answer.
+request:
+  scope: query-grammar
+  entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus) holds the covered shapes; the residuals have no recorded query yet"
+  setup: "Send sum by (zone_code) (count_over_time({app=\"a\"} | logfmt [5m])) over lines `zone:code=x` and `zone_code=y`, as /loki/api/v1/query_range."
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: "Loki's series for every spelling it reads as the label."
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'a sum by labels over a logfmt range function, over lines with keys outside the pattern the fix names'
+  loki: 'the first non-empty value of a key a line writes twice, in any spelling of the label name; a 400 past the series limit'
+  proxy: 'the handlers'' reading for spellings the pattern does not name; the split answer is not held to the series limit'
+  planned_test: 'a recorded differential query per residual (not written yet)'
+  clusters: []
+  visual: none
+  visual_reason: 'found on the API; Explore shows the same series labels'

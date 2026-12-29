@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -43,101 +44,189 @@ const (
 // replica (memory only) per range function and window length, so a moved or refreshed window asks the handlers or
 // the identity route alone.
 func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Request, query string, instant bool, phase identityWithoutPhase) (int, bool) {
-	without, eligible := p.identityWithoutShape(r, query, phase)
-	if !eligible {
-		return 0, false
-	}
-	expr, ok := sharedLogQLExpr(query) // read only
+	q, ok := p.identityWithoutQueryOf(r, query, instant, phase)
 	if !ok {
 		return 0, false
 	}
-	tp := logfmtFlaggedPlan(r.Context(), expr, instant, false)
-	if tp == nil || len(tp.aggs) == 0 {
-		return 0, false
-	}
-	leaf, ra := innermostRangeAggregation(expr)
-	if ra == nil || ra.Offset != "" {
-		return 0, false
-	}
-	text := leaf.String()
-	plan := p.logfmtIdentityPlan(text)
-	if plan == nil {
-		return 0, false
-	}
-	start, end, step, err := orderedJSONMetricTimes(r, !instant)
-	if err != nil {
-		return 0, false
-	}
-	from := start.Add(-ra.RangeDuration)
 	started := time.Now()
 	r = r.WithContext(withLineBoundCounts(r.Context()))
 	ctx := r.Context()
-	if !without {
-		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, from, end, started); outcome {
+	if !q.without {
+		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, q.plan, q.tp, q.from, q.end, started); outcome {
 		case sumByScreenServed:
 			return status, true
 		case sumByScreenDeclined:
 			return 0, false
 		}
 	}
-	memo := p.identityWithoutMemoKey(ctx, text, end.Sub(from))
-	folded := wrappedReducesSeries(tp)
-	leafText, perSecond := countingLeaf(tp, ra, text)
-	answerOn := func(rr *http.Request, endNs int64) *bufferedResponseWriter {
-		typed := identityLeafFoldFor(rr, tp, instant, perSecond)
+	memo := p.identityWithoutMemoKey(ctx, q.text, q.end.Sub(q.from))
+	folded := wrappedReducesSeries(q.tp)
+	leafText, perSecond := countingLeaf(q.tp, q.ra, q.text)
+	foldable := q.foldable(r, instant, perSecond)
+	answerOn := func(rr *http.Request, endNs int64, streams bool) *bufferedResponseWriter {
+		typed := identityLeafFoldFor(rr, q.tp, instant, perSecond)
+		if typed != nil {
+			typed.streams = streams && endNs == 0
+			if typed.streams {
+				// A busy sum's buckets are kept under it. Its line read is named by its own key (identityFoldHoursFor):
+				// the stream label names the query was translated with, known only after a selector's first answer,
+				// change no bucket, so a window's first answer is found by the next.
+				typed.hoursKey = p.queryStepsBaseKeyNamed(rr, query, false)
+			}
+		}
 		child := p.askIdentityLeaf(withIdentityLeafFold(rr, typed), leafText, instant, endNs, folded)
 		switch {
 		case child.code != http.StatusOK:
+		case typed != nil && typed.pending != nil:
+			child.foldPending, child.foldLines = typed.pending, typed.prefolded && typed.hoursRead
 		case typed != nil && typed.folded:
-			child.body = aggregateFoldedLeaf(typed.body, tp, !instant, perSecond)
+			child.body = aggregateFoldedLeaf(typed.body, q.tp, !instant, perSecond)
 		default:
-			child.body = aggregateCountedLeaf(child.body, tp, !instant, perSecond)
+			child.body = aggregateCountedLeaf(child.body, q.tp, !instant, perSecond)
 		}
 		return child
 	}
-	answer := func(endNs int64) *bufferedResponseWriter { return answerOn(r, endNs) }
-	var lead *identityWithoutLead
-	switch verdict := p.identityWithoutVerdict(ctx, memo); verdict {
-	case identityWithoutPast:
-		p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
+	status, outcome, witnessed, lead := p.decideIdentityWithout(w, r, query, instant, q, memo, foldable, started, answerOn)
+	switch outcome {
+	case sumByScreenServed:
+		return status, true
+	case sumByScreenDeclined:
 		return 0, false
-	case identityWithoutUnknown:
-		var outcome sumByScreen
-		var status int
-		status, outcome, lead = p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started, func(rr *http.Request) *bufferedResponseWriter { return answerOn(rr, 0) })
-		switch outcome {
-		case sumByScreenServed:
-			return status, true
-		case sumByScreenDeclined:
-			return 0, false
-		}
 	}
 	var res *bufferedResponseWriter
 	if lead != nil {
 		res = lead.wait()
 	}
 	if res == nil {
-		res = answer(0)
+		res = answerOn(r, 0, witnessed)
 	}
-	switch {
-	case res.code == http.StatusOK:
-	case !folded && res.code == http.StatusBadRequest:
-		// The range function's own error (its series limit) is the query's: nothing above it reduces its series.
-	default:
-		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+	if !identityWithoutAnswerStands(res, folded, witnessed) {
+		p.rememberIdentityWithoutHere(memo, identityWithoutPast) // no count: a failed read is this replica's alone
 		p.recordLogfmtIdentityLine("wrapped_without_refused", started)
 		return 0, false
 	}
 	p.recordLogfmtIdentityLine("wrapped_without", started)
+	if res.foldPending != nil {
+		if status, done := p.writeIdentityLeafFold(w, r, res); done {
+			return status, true
+		}
+	}
 	if folded {
-		res = p.holdWrappedSeriesLimit(r, res, answer, instant)
+		res = p.holdWrappedSeriesLimit(r, res, func(endNs int64) *bufferedResponseWriter { return answerOn(r, endNs, false) }, instant)
 	}
 	if !instant && res.code == http.StatusOK {
 		// Each step of the folded answer is a function of its own window's lines, so the steps are kept for a moved
 		// or refreshed window (query_range_steps.go).
-		armCompleteQuerySteps(r, logfmtIdentityWithoutStepsRoute, started.UnixNano())
+		route := logfmtIdentityWithoutStepsRoute
+		if res.foldLines {
+			route = logfmtIdentityWithoutLinesStepsRoute
+		}
+		armCompleteQuerySteps(r, route, started.UnixNano())
 	}
 	return writeLabelReplaced(w, res, labelTransforms{}), true
+}
+
+// identityWithoutQuery is a request serveLogfmtIdentityWithout answers: its aggregations, its range function (leaf,
+// ra, text) and plan, and its window (from: the first step's window start).
+type identityWithoutQuery struct {
+	without         bool
+	tp              *templatePipelinePlan
+	ra              *logqlpkg.RangeAggregation
+	text            string
+	plan            *queryplan.Plan
+	from, end       time.Time
+	step            time.Duration
+	insideStepsRead bool
+}
+
+// identityWithoutQueryOf reads the request (ok false for one the route does not answer: not its shape in phase, a
+// range function with an offset, one the identity route does not plan).
+func (p *Proxy) identityWithoutQueryOf(r *http.Request, query string, instant bool, phase identityWithoutPhase) (identityWithoutQuery, bool) {
+	var q identityWithoutQuery
+	var eligible bool
+	if q.without, eligible = p.identityWithoutShape(r, query, phase); !eligible {
+		return q, false
+	}
+	expr, ok := sharedLogQLExpr(query) // read only
+	if !ok {
+		return q, false
+	}
+	if q.tp = logfmtFlaggedPlan(r.Context(), expr, instant, false); q.tp == nil || len(q.tp.aggs) == 0 {
+		return q, false
+	}
+	leaf, ra := innermostRangeAggregation(expr)
+	if ra == nil || ra.Offset != "" {
+		return q, false
+	}
+	q.ra, q.text = ra, leaf.String()
+	if q.plan = p.logfmtIdentityPlan(q.text); q.plan == nil {
+		return q, false
+	}
+	start, end, step, err := orderedJSONMetricTimes(r, !instant)
+	if err != nil {
+		return q, false
+	}
+	q.from, q.end, q.step = start.Add(-ra.RangeDuration), end, step
+	run, _ := r.Context().Value(queryStepsRunKey{}).(*queryStepsRun)
+	q.insideStepsRead = run != nil && run.inner
+	return q, true
+}
+
+// foldable reports the shape the identity route answers past the line ceiling, for a window holding a line the parser
+// may name a label from (witnessed): one without aggregation (sum, count, min, max, avg) over a count, a rate or their
+// byte forms, whose leaf's line read is named as it arrives (a sum's groups folded at once, the series limit held on
+// them) and whose answer streams (identityLeafFold.streams). Any other window past the ceiling is the handlers'
+// answer, as before; so is a missing range the settled steps evaluate (queryStepsRun.inner), whose leaf is never read
+// folded (fetchLogfmtIdentityLines).
+func (q identityWithoutQuery) foldable(r *http.Request, instant bool, perSecond float64) bool {
+	return !q.insideStepsRead && q.without && len(q.tp.aggs) == 1 && !templateKeepsEmpty(q.tp.stages) && identityLeafFoldFor(r, q.tp, instant, perSecond) != nil &&
+		slices.Contains([]logqlpkg.RangeOp{logqlpkg.RangeRate, logqlpkg.RangeBytesRate, logqlpkg.RangeCountOverTime, logqlpkg.RangeBytesOverTime}, q.ra.Op)
+}
+
+// decideIdentityWithout decides from the verdict this replica keeps for the range function over this window length
+// (or, unknown, from the count of the window's distinct lines, serveWithoutPastBound) whether the answer was written
+// (sumByScreenServed), the request is the handlers' (sumByScreenDeclined), or the identity route answers it: witnessed
+// (past the ceiling, its leaf read folded) or not, the leaf's answer perhaps asked already (lead).
+func (p *Proxy) decideIdentityWithout(w http.ResponseWriter, r *http.Request, query string, instant bool, q identityWithoutQuery, memo string, foldable bool, started time.Time, answerOn func(*http.Request, int64, bool) *bufferedResponseWriter) (int, sumByScreen, bool, *identityWithoutLead) {
+	ctx := r.Context()
+	var split func() (int, bool)
+	if !q.without {
+		split = func() (int, bool) { return p.serveSumByAlikeSplit(w, r, query, instant, q.tp, q.from, q.end) }
+	}
+	switch p.identityWithoutVerdict(ctx, memo) {
+	case identityWithoutPast:
+		if split != nil {
+			if status, ok := split(); ok {
+				return status, sumByScreenServed, false, nil
+			}
+		}
+		if !foldable || !p.identityWithoutWitnessed(ctx, q.plan, q.from, q.end) {
+			p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
+			return 0, sumByScreenDeclined, false, nil
+		}
+		p.recordLogfmtIdentityLine("wrapped_without_past_witnessed", time.Time{})
+		return 0, sumByScreenWitnessed, true, nil
+	case identityWithoutUnknown:
+		status, outcome, lead := p.serveWithoutPastBound(w, r, query, instant, q.plan, memo, q.text, q.from, q.end, q.step, started, split, foldable, func(rr *http.Request) *bufferedResponseWriter { return answerOn(rr, 0, false) })
+		return status, outcome, outcome == sumByScreenWitnessed, lead
+	}
+	return 0, sumByScreenDirty, false, nil
+}
+
+// identityWithoutAnswerStands reports whether the leaf's answer res is the query's: a 200, the range function's own
+// error where nothing above it reduces its series, or past the ceiling (witnessed) any error but unavailability (the
+// leaf held the series limit on the sum's own groups and its samples to their bound; the handlers' answer drops the
+// labels the lines name). Otherwise the handlers answer.
+func identityWithoutAnswerStands(res *bufferedResponseWriter, folded, witnessed bool) bool {
+	switch {
+	case res.code == http.StatusOK:
+		return true
+	case !folded && res.code == http.StatusBadRequest:
+		return true
+	case witnessed && res.code != http.StatusServiceUnavailable:
+		return true
+	}
+	return false
 }
 
 // identityWithoutShape reports whether the request is one this route answers in phase (eligible), and whether it is a
@@ -165,21 +254,31 @@ func (p *Proxy) identityWithoutShape(r *http.Request, query string, phase identi
 // function over this window length is not known): past the line ceiling the handlers' answer is the
 // query's and is written (sumByScreenServed), the verdict is kept either way; within it the request goes on to the
 // identity route (sumByScreenDirty), and sumByScreenDeclined leaves it to the handlers.
-func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time, ask func(*http.Request) *bufferedResponseWriter) (int, sumByScreen, *identityWithoutLead) {
+func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time, split func() (int, bool), witness bool, ask func(*http.Request) *bufferedResponseWriter) (int, sumByScreen, *identityWithoutLead) {
 	ctx := r.Context()
 	selector, err := p.logfmtIdentitySelector(ctx, plan)
 	if err != nil {
 		return 0, sumByScreenDeclined, nil
 	}
 	lineText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(identityWithoutLineCeiling)...)
+	lineByHour := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(identityWithoutLineCeiling)...)
 	// The window's newest identityWithoutSlice is counted alone first: a slice past the ceiling settles the window, and
 	// the handlers then answer it as they would without this route (settled steps read and kept; nothing asked
 	// beside, nothing left running on the backend).
 	hedge, emptySlice := true, false
 	if sliceFrom := end.Add(-identityWithoutSlice); sliceFrom.After(from) {
-		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling)
+		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, lineByHour, sliceFrom, end, identityWithoutLineCeiling)
 		if k && !w {
 			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+			if witness && p.identityWithoutWitnessed(ctx, plan, from, end) {
+				p.recordLogfmtIdentityLine("wrapped_without_past_witnessed", time.Time{})
+				return 0, sumByScreenWitnessed, nil
+			}
+			if split != nil {
+				if status, ok := split(); ok {
+					return status, sumByScreenServed, nil
+				}
+			}
 			p.recordLogfmtIdentityLine("wrapped_without_past", started)
 			return 0, sumByScreenDeclined, nil
 		}
@@ -197,20 +296,36 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
 	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
 	var lead *identityWithoutLead
+	bound := newCountRegistration() // the lead starts once this count is registered, so it waits for it
 	// After an empty slice the handlers are asked beside the count instead, and the identity route waits for the verdict.
 	if !emptySlice && !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
-		lead = startIdentityWithoutLead(r, ask)
+		lead = startIdentityWithoutLead(r, bound, ask)
 	}
 	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
 	// from this one (lineBoundCounts) instead of another read.
-	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
+	within, known := p.logfmtIdentityLinesWithinFirst(ctx, bound.done, lineText, lineByHour, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+		if witness && p.identityWithoutWitnessed(ctx, plan, from, end) {
+			// The lead read the leaf as a window within the ceiling: the witnessed window's leaf is read again folded.
+			lead.drop()
+			stop()
+			release()
+			p.recordLogfmtIdentityLine("wrapped_without_past_witnessed", time.Time{})
+			return 0, sumByScreenWitnessed, nil
+		}
 		lead.drop()
 		res := wait()
 		release()
 		if res == nil {
 			return 0, sumByScreenDeclined, nil
+		}
+		if split != nil {
+			// Lines that write a grouping label's key twice are read by the handlers' answer in VictoriaLogs' order of
+			// spellings: such a window is answered by the split of its lines instead.
+			if status, ok := split(); ok {
+				return status, sumByScreenServed, nil
+			}
 		}
 		p.recordLogfmtIdentityLine("wrapped_without_past", started)
 		return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed, nil
@@ -223,6 +338,58 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	return 0, sumByScreenDirty, lead
 }
 
+// writeIdentityLeafFold builds res's pending fold (identityLeafFold.pending) where the query's answer is written: an
+// answer past the buffered bound streams to the client once the request's series limit, held on the answer's own
+// series as Loki holds it, lets it, and is not kept as settled steps (its route is armed for an answer held whole only). done
+// is true when the answer or its error was written; otherwise res holds the answer, within the bound, for the caller
+// to write as any other.
+func (p *Proxy) writeIdentityLeafFold(w http.ResponseWriter, r *http.Request, res *bufferedResponseWriter) (int, bool) {
+	ctx := r.Context()
+	build := res.foldPending
+	res.foldPending = nil
+	if finish := p.armAnswerStreamNow(ctx, w, r.Header.Get("X-Scope-OrgID")); finish != nil {
+		defer finish()
+	}
+	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	check := func(series int) error {
+		if limit > 0 && series > limit {
+			return newSeriesLimitError(ctx, limit)
+		}
+		return nil
+	}
+	stream := p.answerStreamForFold(ctx, w)
+	body, err := build(stream, check)
+	if stream != nil && stream.started {
+		if err == nil {
+			err = stream.finish()
+		}
+		if err != nil {
+			stream.abort(err)
+		}
+		p.recordLogfmtIdentityLine("wrapped_without_streamed", time.Time{})
+		return http.StatusOK, true
+	}
+	if err != nil {
+		return p.fail(w, r, err), true
+	}
+	res.body = body
+	return 0, false
+}
+
+// identityWithoutWitnessed reports a window past the line ceiling that holds a line the parser may name a label from
+// (lower.LogfmtKeyWitness), or that cannot be told to hold none: the handlers' answer groups by the stream alone, which is
+// the query's only for a window whose parser adds no label, so such a window is the identity route's whatever its
+// lines. A window's settled hours found clean are kept and shared as the flag screen keeps its verdicts.
+func (p *Proxy) identityWithoutWitnessed(ctx context.Context, plan *queryplan.Plan, from, end time.Time) bool {
+	selector, err := p.logfmtIdentitySelector(ctx, plan)
+	if err != nil {
+		return true
+	}
+	screen := flagScreen{candidates: lower.LogfmtKeyWitness(), alike: func(map[string]interface{}) bool { return false }}
+	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, 0)
+	return !ok || !found.clean
+}
+
 // identityWithoutLead is the identity route's answer of the range function asked while the window's distinct lines are
 // still being counted: kept when the count is within the ceiling, dropped (cancelled and drained, nothing of it stored
 // or answered) when it is past it.
@@ -233,8 +400,8 @@ type identityWithoutLead struct {
 	got  bool
 }
 
-// startIdentityWithoutLead asks the leaf of r in the background, under a context its drop ends.
-func startIdentityWithoutLead(r *http.Request, ask func(*http.Request) *bufferedResponseWriter) *identityWithoutLead {
+// startIdentityWithoutLead asks the leaf of r in the background once bound is registered, under a context its drop ends.
+func startIdentityWithoutLead(r *http.Request, bound countRegistration, ask func(*http.Request) *bufferedResponseWriter) *identityWithoutLead {
 	ctx, stop := context.WithCancel(r.Context())
 	l := &identityWithoutLead{stop: stop, done: make(chan *bufferedResponseWriter, 1)}
 	go func() {
@@ -243,6 +410,7 @@ func startIdentityWithoutLead(r *http.Request, ask func(*http.Request) *buffered
 				l.done <- nil // the panic value can hold query text, so it is not logged: the caller asks again
 			}
 		}()
+		bound.wait(ctx)
 		l.done <- ask(r.WithContext(ctx))
 	}()
 	return l
@@ -293,21 +461,40 @@ const identityWithoutLineCeiling = 2000
 // step folded here is never merged with one another route evaluated.
 const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
 
+// logfmtIdentityWithoutLinesStepsRoute names the steps of a busy sum's answer, folded from its line read past the
+// line ceiling: the missing steps of a moved window take another route under the ceiling, so they are never evaluated
+// apart to merge with these (serveQueryRangeSteps); the window's kept buckets serve it (identity_fold_hours).
+const logfmtIdentityWithoutLinesStepsRoute = "logfmt-identity-without-lines"
+
 // screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
-// whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates), the lines Loki's reader and
+// whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates) and the lines that write a grouping
+// label's key twice in any spelling (lower.LogfmtAlikeKeyCandidates, groups), the lines Loki's reader and
 // VictoriaLogs' unpack_logfmt read otherwise. The handlers' answer is asked beside the screen; a window without such a
 // line is that answer, so clean is true and res is it (nil when the request ended first). The screen is the flag
 // screen's (logfmtFlagCandidates): its clean verdicts are kept per settled hour and shared with the other replicas, a
 // moved window counts only the hours no verdict covers. A window with such a line, or one the screen does not answer,
 // drops the handlers' answer and is left to the identity route.
-func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
+func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, groups []string, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
 	ctx := r.Context()
 	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
+	// A window the screen finds clean is read with the lowering's first-wins pipes: a line of simple logfmt that writes a
+	// grouping key twice is read as Loki reads it by the one stats read (logfmt_first_wins.go).
+	firstWins := p.firstWinsReads(r, query, groups)
+	if firstWins {
+		handlers = withLogfmtFirstWins(handlers)
+	}
 	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, query)
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, besides)
 	defer release()
+	candidates, named := alikeKeyCandidates(lower.LogfmtUnterminatedQuoteCandidates(), groups, firstWins)
+	if !named {
+		// A grouping label the alike-key screen does not name: the window is not proven clean.
+		p.rememberFlagScreenCandidates(ctx, query)
+		stop()
+		return nil, false
+	}
 	screen := flagScreen{
-		candidates: lower.LogfmtUnterminatedQuoteCandidates(),
+		candidates: candidates,
 		alike:      func(map[string]interface{}) bool { return false }, // a line the filter matches is read otherwise
 	}
 	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, 0)
@@ -323,8 +510,8 @@ func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant 
 // (serveLogfmtIdentityWithout): the handlers answer it, not the identity's operand.
 type identityWithoutHandlersKey struct{}
 
-// identityWithoutMemo is how long a replica keeps a range function's verdict over a window length: past the folded
-// operands' ceiling or within it.
+// identityWithoutMemo is how long a range function's verdict over a window length is kept: past the folded operands'
+// ceiling or within it.
 const identityWithoutMemo = 10 * time.Minute
 
 const (
@@ -333,28 +520,40 @@ const (
 	identityWithoutPast
 )
 
-// identityWithoutMemoKey names text's verdict over a window of span on this replica, in the request's scope.
+// identityWithoutMemoKey names text's verdict over a window of span in the request's scope. The key holds the ceiling
+// the verdict was counted against: replicas of builds that count against another never read each other's.
 func (p *Proxy) identityWithoutMemoKey(ctx context.Context, text string, span time.Duration) string {
 	in := appendField(nil, p.caps.Backend().Digest())
 	in = appendField(in, p.contextScopeFingerprint(ctx))
 	in = appendField(in, text)
 	in = appendField(in, strconv.FormatInt(int64(span/time.Minute), 10))
+	in = appendField(in, strconv.Itoa(identityWithoutLineCeiling))
 	sum := sha256.Sum256(in)
-	return "logfmt_identity_without:v1:" + hex.EncodeToString(sum[:])
+	return "logfmt_identity_without:v2:" + hex.EncodeToString(sum[:])
 }
 
+// identityWithoutVerdict is the verdict kept under key, by this replica or by a peer; any other value is none.
 func (p *Proxy) identityWithoutVerdict(ctx context.Context, key string) int {
 	if p.cache == nil {
 		return identityWithoutUnknown
 	}
-	if v, hit := p.cachePeek(ctx, p.cache, key); hit && len(v) == 1 {
+	v, _, hit := p.cacheGetWithTier(ctx, p.cache, key)
+	if hit && len(v) == 1 && (v[0] == identityWithoutWithin || v[0] == identityWithoutPast) {
 		return int(v[0])
 	}
 	return identityWithoutUnknown
 }
 
-// rememberIdentityWithout keeps a verdict on this replica alone (memory only, never the shared tiers).
+// rememberIdentityWithout keeps a counted verdict for every replica: one byte, pushed to the key's owners. It chooses
+// the route alone; each route holds its own bounds on the window it reads.
 func (p *Proxy) rememberIdentityWithout(_ context.Context, key string, verdict int) {
+	if p.cache != nil {
+		p.cache.SetReplicatedWithTTL(key, []byte{byte(verdict)}, identityWithoutMemo)
+	}
+}
+
+// rememberIdentityWithoutHere keeps a verdict no count gave in this replica's memory alone.
+func (p *Proxy) rememberIdentityWithoutHere(key string, verdict int) {
 	if p.cache != nil {
 		p.cache.SetLocalOnlyWithTTL(key, []byte{byte(verdict)}, identityWithoutMemo)
 	}
@@ -364,20 +563,21 @@ func (p *Proxy) rememberIdentityWithout(_ context.Context, key string, verdict i
 type sumByScreen int
 
 const (
-	sumByScreenDirty    sumByScreen = iota // a line's quote never closes: read each line as Loki does
-	sumByScreenServed                      // no such line: the handlers' answer was written
-	sumByScreenDeclined                    // the handlers' answer is not there: the request goes on as it was
+	sumByScreenDirty     sumByScreen = iota // a line's quote never closes: read each line as Loki does
+	sumByScreenServed                       // no such line: the handlers' answer was written
+	sumByScreenDeclined                     // the handlers' answer is not there: the request goes on as it was
+	sumByScreenWitnessed                    // past the line ceiling, a line names a label: the identity route reads the leaf folded
 )
 
 // serveSumByUnterminatedScreen answers a sum by over the range function when no line's quoted value in the window
 // never closes: the handlers' stats read groups by the named keys, which is Loki's series unless such a line is
 // there (the screen counts them beside the handlers' answer).
-func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, from, end, started time.Time) (int, sumByScreen) {
+func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, tp *templatePipelinePlan, from, end, started time.Time) (int, sumByScreen) {
 	selector, err := p.logfmtIdentitySelector(r.Context(), plan)
 	if err != nil {
 		return 0, sumByScreenDeclined
 	}
-	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, from, end)
+	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, sumByGroupLabels(tp), from, end)
 	switch {
 	case !clean:
 		p.recordLogfmtIdentityLine("wrapped_by_unterminated", started)
@@ -448,4 +648,34 @@ func aggregateCountedLeaf(body []byte, tp *templatePipelinePlan, isRange bool, p
 		return summed
 	}
 	return aggregateIdentityLeaf(summed, &rest, isRange)
+}
+
+// sumByGroupLabels are the grouping labels of the innermost aggregation of tp when it is a sum by labels directly over
+// the range function (the shape whose stats read groups by the named keys), nil otherwise.
+func sumByGroupLabels(tp *templatePipelinePlan) []string {
+	if tp == nil || len(tp.aggs) == 0 {
+		return nil
+	}
+	inner := tp.aggs[0]
+	if inner.Op != logqlpkg.VectorSum || inner.Grouping == nil || inner.Grouping.Without {
+		return nil
+	}
+	return inner.Grouping.Labels
+}
+
+// alikeKeyCandidates is base or the lines that write a grouping label's key twice (lower.LogfmtAlikeKeyCandidates), or
+// with firstWins those of them the first-wins pipes do not read (lower.LogfmtAlikeHardCandidates); ok is false for a
+// label the screen does not name. base may be nil.
+func alikeKeyCandidates(base logsql.FilterExpr, groups []string, firstWins bool) (logsql.FilterExpr, bool) {
+	alike, ok := lower.LogfmtAlikeKeyCandidates(groups)
+	if firstWins {
+		alike, ok = lower.LogfmtAlikeHardCandidates(groups)
+	}
+	if !ok {
+		return nil, false
+	}
+	if base == nil {
+		return alike, true
+	}
+	return logsql.AnyOf{base, alike}, true
 }

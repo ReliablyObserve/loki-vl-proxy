@@ -8,8 +8,8 @@ warm (the p50 of the repeats), under each Loki profile the builds support (pr_sm
 weekly run).
 
 The smoke's history is kept apart from the weekly full history: one line per set and profile per day in
-bench/ab/history/daily-smoke/<set>[.<profile>].jsonl (history.entry format). Nothing it writes is read by the
-weekly run, its trend, ratchet or above-2x list, perf_evidence.py or the README: the weekly full run alone
+bench/ab/history/daily-smoke/<set>[.<profile>].jsonl (history.entry format, written by perfhistory append). Nothing
+it writes is read by the weekly run, its trend, ratchet or above-2x list, perf_evidence.py or the README: the weekly full run alone
 states the published performance figures.
 
 judge() is the smoke's verdict, red when
@@ -25,9 +25,10 @@ judge() is the smoke's verdict, red when
         the second one measured; an exact repeat is the cache's to answer, 0 VictoriaLogs calls expected): a row
         whose exact repeat calls VictoriaLogs more often than the day before;
       - the repeat that moves the window by a minute (the later runs of the matrix, which legitimately reads the
-        new buckets): a row that reads more bytes from VictoriaLogs than the day before (beyond REUSE_BYTES_NOISE)
-        or whose hit ratio of a cache layer and tier fell by more than REUSE_RATIO_NOISE. Its calls are reported,
-        not judged: a moved window asks for the buckets it lacks.
+        new buckets): a row that reads noticeably more bytes from VictoriaLogs than the day before, or whose hit
+        ratio of a cache layer and tier fell while the repeat cost more. Its calls are reported, not judged: a
+        moved window asks for the buckets it lacks.
+    perfhistory reuse (test/perf/history) judges this from the summaries and the previous line of reuse.jsonl.
     The calls are the request's own count (X-Loki-VL-Backend-Calls of a proxy run with -debug-vl-calls-header),
     which leaves the proxy's background calls out; a proxy build without the header is counted by the process-wide
     metrics (reuse.py).
@@ -49,7 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import history  # noqa: E402
 import over2x  # noqa: E402
-import reuse  # noqa: E402
+import perfhistory
 
 SHAPES_PER_SET = 2
 RANGES = ("1h", "6h")
@@ -57,77 +58,6 @@ MAX_RANGE = "6h"
 RUNS = 3
 DIRECTORY = os.path.join(history.HISTORY, "daily-smoke")
 REUSE_HISTORY = "reuse.jsonl"
-REUSE_RATIO_NOISE = 0.1
-# A moved-window repeat reads more bytes than the day before only when it grew by this factor and by more than the
-# floor: its data volume moves with the day's lines, a bucket more or less is not a cache that stopped working.
-REUSE_BYTES_NOISE = 1.5
-REUSE_BYTES_FLOOR = 4096
-
-
-def reuse_rows(summaries):
-    """(set, shape, range, profile) -> the candidate's reuse: VictoriaLogs calls and bytes cold, on the repeats
-    and on the refresh pass, and the repeats' hit ratio per cache layer and tier."""
-    out = {}
-    for summary in summaries:
-        cand = summary["candidate"]
-        profile = history.profile_of(summary)
-        for row in summary["rows"]:
-            got = (row.get("reuse") or {}).get(cand)
-            if not got:
-                continue
-            cold, repeat, refresh = got.get("cold") or {}, got.get("repeat") or {}, got.get("refresh") or {}
-            entry = {
-                "cold_vl_calls": cold.get("vl_calls", 0.0), "cold_vl_bytes": cold.get("vl_bytes", 0.0),
-                "repeat_vl_calls": repeat.get("vl_calls", 0.0), "repeat_vl_bytes": repeat.get("vl_bytes", 0.0),
-                "refresh_vl_calls": refresh.get("vl_calls", 0.0), "repeat_hits": reuse.hit_ratio(repeat)}
-            # The exact repeat, when this run measured one: absent keys mean "not measured", never 0 calls.
-            exact = got.get("exact_repeat")
-            if exact is not None:
-                entry["exact_repeat_vl_calls"] = exact.get("vl_calls", 0.0)
-                entry["exact_repeat_vl_bytes"] = exact.get("vl_bytes", 0.0)
-                entry["exact_fill_vl_calls"] = (got.get("exact_fill") or {}).get("vl_calls", 0.0)
-            elif got.get("exact_repeat_problem"):
-                entry["exact_repeat_problem"] = got["exact_repeat_problem"]
-            out["|".join((summary["set"], row["shape"], row["range"], profile))] = entry
-    return out
-
-
-def previous_reuse(directory, date):
-    """The newest reuse line before date, or {}."""
-    path = os.path.join(directory, REUSE_HISTORY)
-    if not os.path.exists(path):
-        return {}
-    lines = []
-    with open(path) as f:
-        for raw in f:
-            if raw.strip():
-                line = json.loads(raw)
-                if line["date"] < date:
-                    lines.append(line)
-    return max(lines, key=lambda line: line["date"])["rows"] if lines else {}
-
-
-def reuse_lost(rows, previous):
-    """Rows whose reuse dropped against the previous day."""
-    out = []
-    for key, now in sorted(rows.items()):
-        old = previous.get(key)
-        if not old:
-            continue
-        why = []
-        # The exact repeat is judged by its calls (expected 0), the moved-window repeat by the bytes it reads.
-        if "exact_repeat_vl_calls" in now and "exact_repeat_vl_calls" in old and now["exact_repeat_vl_calls"] > old["exact_repeat_vl_calls"]:
-            why.append(f"exact repeat VictoriaLogs calls {old['exact_repeat_vl_calls']:g} -> {now['exact_repeat_vl_calls']:g}")
-        if now["repeat_vl_bytes"] > old["repeat_vl_bytes"] * REUSE_BYTES_NOISE and now["repeat_vl_bytes"] - old["repeat_vl_bytes"] > REUSE_BYTES_FLOOR:
-            why.append(f"moved-window repeat VictoriaLogs bytes {old['repeat_vl_bytes']:g} -> {now['repeat_vl_bytes']:g}")
-        for tier, ratio in sorted(old.get("repeat_hits", {}).items()):
-            got = now.get("repeat_hits", {}).get(tier, 0.0)
-            if ratio - got > REUSE_RATIO_NOISE:
-                why.append(f"{tier} hit ratio {ratio:.2f} -> {got:.2f}")
-        if why:
-            s, shape, rng, profile = key.split("|")
-            out.append({"set": s, "shape": shape, "range": rng, "profile": profile, "detail": "; ".join(why)})
-    return out
 
 
 def plan(spec):
@@ -201,25 +131,10 @@ def judge(summaries, ratchet, directory=DIRECTORY):
                     out["ratchet_lost"].append({"set": summary["set"], "shape": row["shape"], "range": row["range"],
                                                 "profile": profile, "detail": why})
     out["distribution"] = over2x.distribution(out.pop("pairs"))
-    rows = reuse_rows(summaries)
-    exact = [r for r in rows.values() if "exact_repeat_vl_calls" in r]
-    out["reuse"] = {"rows": len(rows), "cold_vl_calls": round(sum(r["cold_vl_calls"] for r in rows.values()), 6),
-                    "repeat_vl_calls": round(sum(r["repeat_vl_calls"] for r in rows.values()), 6),
-                    "repeat_vl_bytes": round(sum(r["repeat_vl_bytes"] for r in rows.values()), 6),
-                    "cold_vl_bytes": round(sum(r["cold_vl_bytes"] for r in rows.values()), 6),
-                    "repeat_without_vl_calls": sum(1 for r in rows.values() if r["repeat_vl_calls"] == 0),
-                    # The exact repeats (--exact-repeat): rows measured, their calls, and the rows that asked VictoriaLogs.
-                    "exact_rows": len(exact),
-                    "exact_repeat_vl_calls": round(sum(r["exact_repeat_vl_calls"] for r in exact), 6),
-                    "exact_without_vl_calls": sum(1 for r in exact if r["exact_repeat_vl_calls"] == 0),
-                    "exact_problems": sum(1 for r in rows.values() if r.get("exact_repeat_problem"))}
-    out["exact_repeat_called"] = [
-        {"set": k.split("|")[0], "shape": k.split("|")[1], "range": k.split("|")[2], "profile": k.split("|")[3],
-         "calls": r["exact_repeat_vl_calls"], "bytes": r["exact_repeat_vl_bytes"]}
-        for k, r in sorted(rows.items()) if r.get("exact_repeat_vl_calls", 0) > 0]
-    date = summaries[0]["date"] if summaries else ""
-    out["reuse_lost"] = reuse_lost(rows, previous_reuse(directory, date)) if date else []
-    out["reuse_rows"] = rows
+    # The cache reuse, its totals and the rows that lost some against the previous smoke day (perfhistory reuse).
+    reused = perfhistory.reuse(summaries, directory)
+    out["reuse"], out["exact_repeat_called"] = reused["reuse"], reused["exact_repeat_called"]
+    out["reuse_lost"], out["reuse_rows"] = reused["reuse_lost"], reused["reuse_rows"]
     out["red"] = bool(out["over_2x"] or out["ratchet_lost"] or out["reuse_lost"] or out["first_ask_over"])
     return out
 
@@ -279,8 +194,7 @@ def write(summaries, out_dir, date, commit, directory=DIRECTORY, ratchet_dir=his
     verdict = judge(summaries, ratchet, directory)
     verdict["ratchet_problem"] = problem
     verdict["date"], verdict["commit"] = date, commit
-    for summary in summaries:
-        history.append(summary, directory=directory, commit=commit)
+    perfhistory.append(summaries, directory, commit)
     if verdict["reuse_rows"]:
         os.makedirs(directory, exist_ok=True)
         with open(os.path.join(directory, REUSE_HISTORY), "a") as f:

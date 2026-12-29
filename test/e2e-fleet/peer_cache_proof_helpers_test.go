@@ -892,14 +892,20 @@ func ingestFleetFixture(t *testing.T) fleetFixture {
 // path, so a comparison with Loki never compares against its blank window.
 func waitLokiFixture(t *testing.T, fx fleetFixture) {
 	t.Helper()
+	waitLokiSourceCount(t, fmt.Sprintf(`{fleet_probe=%q}`, fx.probe), "9h", fx.end.Add(time.Minute), fx.lines)
+}
+
+// waitLokiSourceCount waits for input visibility independently of the metric under test.
+func waitLokiSourceCount(t *testing.T, selector, span string, at time.Time, lines int) {
+	t.Helper()
 	deadline := time.Now().Add(4 * time.Minute)
 	for {
-		lokiCount := lokiCountLines(t, fx)
-		if lokiCount == fx.lines {
+		lokiCount := lokiCountSelector(t, selector, span, at)
+		if lokiCount == lines {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("Loki counts %d of the %d fixture lines after 4m", lokiCount, fx.lines)
+			t.Fatalf("Loki counts %d of the %d fixture lines after 4m (%s)", lokiCount, lines, selector)
 		}
 		time.Sleep(time.Second)
 	}
@@ -945,9 +951,14 @@ func vlCountLines(t *testing.T, fx fleetFixture) int {
 
 func lokiCountLines(t *testing.T, fx fleetFixture) int {
 	t.Helper()
+	return lokiCountSelector(t, fmt.Sprintf(`{fleet_probe=%q}`, fx.probe), "9h", fx.end.Add(time.Minute))
+}
+
+func lokiCountSelector(t *testing.T, selector, span string, at time.Time) int {
+	t.Helper()
 	params := url.Values{
-		"query": {fmt.Sprintf(`sum(count_over_time({fleet_probe=%q}[9h]))`, fx.probe)},
-		"time":  {strconv.FormatInt(fx.end.Add(time.Minute).Unix(), 10)},
+		"query": {fmt.Sprintf(`sum(count_over_time(%s[%s]))`, selector, span)},
+		"time":  {strconv.FormatInt(at.Unix(), 10)},
 	}
 	body := fleetGet(t, fleetLokiURL, "/loki/api/v1/query?"+params.Encode())
 	var resp struct {

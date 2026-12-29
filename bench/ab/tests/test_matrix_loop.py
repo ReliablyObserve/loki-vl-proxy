@@ -29,29 +29,10 @@ W9 = "W9 label_replace control, instant"
 URLS = {"release": "http://release", "main": "http://main", "loki": "http://loki"}
 
 
+# The wait itself is the Go command test/registry/cmd/settlepatterns (its tests replay the script's recorded answers);
+# this holds what the matrix does around it.
 # conformance: semantics/patterns-history-window-reads
 class PatternHistoryBarrierTest(unittest.TestCase):
-    targets = [("base", "a"), ("loki", "l"), ("pr", "b")]
-
-    def snapshot(self, operation, outcome, n=1):
-        return perf_matrix.reuse.parse(
-            f'loki_vl_proxy_internal_operation_total{{operation="patterns_{operation}",outcome="{outcome}"}} {n}')
-
-    def test_build_and_history_use_only_the_two_proxies_and_new_completions(self):
-        old = self.snapshot("history", "prewarmed")
-        built = self.snapshot("state", "built")
-        ready = self.snapshot("history", "prewarmed", 2)
-        snapshots = [self.snapshot("state", "build_started"), built, self.snapshot("state", "read"),
-                     old, ready, ready]
-        with mock.patch.object(perf_matrix.reuse, "scrape", side_effect=snapshots) as read, \
-                mock.patch.object(perf_matrix.time, "sleep") as pause:
-            for stage, status in (("build", "built"), ("history", "prewarmed")):
-                initial = old if stage == "history" else {}
-                receipt = perf_matrix.settle_pattern_history(self.targets, {"base": initial, "pr": initial}, stage)
-                self.assertEqual(receipt["states"], {"base": status, "pr": status})
-            self.assertEqual([c.args[0] for c in read.call_args_list], ["a", "a", "b"] * 2)
-            self.assertEqual(pause.call_count, 2)
-
     def test_waits_survive_summary_and_send_no_extra_query(self):
         spec = {"ranges": {"1h": [3600, 5], "6h": [21600, 10]}, "sets": {"test": {
             "ranges": ["1h", "6h"], "shapes": [{"name": "DP", "path": "/loki/api/v1/patterns",
@@ -64,16 +45,20 @@ class PatternHistoryBarrierTest(unittest.TestCase):
                 return {}
             return {"patterns_state:read": 1, "patterns_history:prewarmed": 1, "vl_calls": 4}
 
+        def settle(targets, initial, stage, timeout=120, history_off=()):
+            return {"stage": stage, "states": {"main": "built"}, "wait_s": 0.0, "since_start": {"main": {"vl_calls": 4}}}
+
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "raw.json")
             argv = ["perf_matrix.py", "--set", "test", "--runs", "2", "--proxy-metrics",
-                    "--settle-pattern-history", "--out", path]
+                    "--settle-pattern-history", "--patterns-full-range-off", "main", "--out", path]
             for name, url in URLS.items():
                 argv += ["--target", f"{name}={url}"]
             with mock.patch.object(sys, "argv", argv), mock.patch.object(perf_matrix, "load_shapes", return_value=spec), \
                     mock.patch.object(perf_matrix, "CPUSampler", FakeSampler), \
                     mock.patch.object(perf_matrix.subprocess, "check_output", return_value="0\n"), \
                     mock.patch.object(perf_matrix.reuse, "scrape", side_effect=scrape), \
+                    mock.patch.object(perf_matrix, "settle_pattern_history", side_effect=settle) as waited, \
                     mock.patch.object(perf_matrix, "request_full",
                                       return_value=(200, b'{"status":"success","data":[]}', 0.1, 123, None)) as query, \
                     mock.patch.object(perf_matrix.urllib.request, "urlopen") as health, contextlib.redirect_stdout(io.StringIO()):
@@ -82,22 +67,11 @@ class PatternHistoryBarrierTest(unittest.TestCase):
             with open(path) as source:
                 raw = json.load(source)
         self.assertEqual(query.call_count, 12)
+        self.assertEqual([c.args[2] for c in waited.call_args_list], ["build", "history"])
+        self.assertEqual([c.kwargs["history_off"] for c in waited.call_args_list], [["main"], ["main"]])
         waits = summarize(raw)["pattern_waits"]
         self.assertEqual([w["stage"] for w in waits], ["build", "history"])
         self.assertEqual(waits[1]["since_start"]["main"]["vl_calls"], 4)
-
-    def test_fail_closed_on_unmatched_states_errors_or_missing_evidence(self):
-        cap = self.snapshot("state", "over_cap")
-        for snapshots in ([None], [{}], [self.snapshot("history", "prewarm_failed")],
-                          [self.snapshot("state", "build_failed")],
-                          [{**cap, **self.snapshot("state", "error")}],
-                          [{**cap, **self.snapshot("history", "error")}], [cap, self.snapshot("history", "prewarmed")]):
-            with self.subTest(snapshots), mock.patch.object(perf_matrix.reuse, "scrape", side_effect=snapshots):
-                with self.assertRaises(RuntimeError):
-                    perf_matrix.settle_pattern_history(self.targets, {"base": {}, "pr": {}}, "history", timeout=0)
-        with mock.patch.object(perf_matrix.reuse, "scrape", return_value=cap):
-            receipt = perf_matrix.settle_pattern_history(self.targets, {"base": {}, "pr": {}}, "history")
-            self.assertEqual(receipt["states"], {"base": "over_cap", "pr": "over_cap"})
 
 
 class FirstWindowCorrectnessTest(unittest.TestCase):
@@ -618,7 +592,7 @@ def run_main(raw, extra=(), shapes=(W8, W9)):
         with mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(perf_matrix, "request_full", lambda *a: (*replay.request(*a), replay.calls)), \
                 mock.patch.object(perf_matrix, "CPUSampler", FakeSampler), \
-                mock.patch.object(perf_matrix, "signature", lambda status, body, logs, ranked=False, shape=None: json.loads(body)["signature"]), \
+                mock.patch.object(perf_matrix, "signature", lambda status, body, logs, ranked=False, shape=None, pattern_edge=None: json.loads(body)["signature"]), \
                 mock.patch.object(perf_matrix, "loki_cache_stats", lambda body: json.loads(body)["cache"]), \
                 mock.patch.object(perf_matrix.subprocess, "check_output", return_value="0\n"), \
                 mock.patch.object(perf_matrix.urllib.request, "urlopen") as urlopen, \
@@ -927,7 +901,7 @@ class ExactRepeatTest(unittest.TestCase):
         raw, _ = self.run_matrix(lambda url, n: 0, ["--exact-repeat"])
         self.assertNotIn("problem", raw["exact_repeats"][0])
         answers = iter(f"answer {i}" for i in range(100))
-        with mock.patch.object(perf_matrix, "signature", side_effect=lambda *a: next(answers)):
+        with mock.patch.object(perf_matrix, "signature", side_effect=lambda *a, **kw: next(answers)):
             raw, _ = self.run_matrix(lambda url, n: 0, ["--exact-repeat"])
         (e,) = raw["exact_repeats"]
         self.assertEqual(e["problem"], "the repeat answered differently")
@@ -1201,12 +1175,15 @@ class StitchedReferenceTest(unittest.TestCase):
     def value(app, t):
         return str((t // 20) % 7 + (1 if app == "a" else 3))
 
-    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0, split_cache=False, failure=b"timed out"):
+    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0, split_cache=False, failure=b"timed out",
+             slow=None, holes=False):
         """request_full for base, pr and a Loki that times out above whole_limit seconds; `cached` lists the plain
         spelling's pieces (by end) that Loki's results cache answers whole; boundary_shift moves the whole-request
         check's points (a Loki that would disagree at a cut). split_cache models Loki's results cache as it keys an
         entry: query text, step and the split interval (1h) a request starts in; a request whose key an earlier
-        answered request stored counts an entry found, whatever spelling or Cache-Control it is sent with."""
+        answered request stored counts an entry found, whatever spelling or Cache-Control it is sent with.
+        slow, in seconds, makes the whole request above whole_limit answer 200 after that long instead of timing out; with
+        holes the slow answer misses every fifth point, as Loki's answer does after it cancelled work at its deadline."""
         stored = set()
 
         def request(url, headers, tenant, timeout, **kwargs):
@@ -1215,7 +1192,8 @@ class StitchedReferenceTest(unittest.TestCase):
             start, end, step = int(params["start"][0]), int(params["end"][0]), int(params["step"][0])
             spelled = params["query"][0] != self.SHAPE["query"]
             calls.append((target, start, end, spelled, headers.get("Cache-Control")))
-            if target == "loki" and end - start > whole_limit:
+            whole_slow = target == "loki" and end - start > whole_limit
+            if whole_slow and slow is None:
                 return 0, failure, 180.0, 1000, None
             result = []
             for app in ("a", "b"):
@@ -1224,6 +1202,8 @@ class StitchedReferenceTest(unittest.TestCase):
                           if app == "a" or t >= self.END - 43200]
                 if target == "loki" and end - start <= whole_limit and end - start > 3600 and boundary_shift:
                     points = [[t, str(int(v) + boundary_shift)] for t, v in points]
+                if whole_slow and holes:
+                    points = [p for i, p in enumerate(points) if i % 5]
                 if points:
                     result.append({"metric": {"app": app}, "values": points})
             found = int(target == "loki" and not spelled and end in cached)
@@ -1233,10 +1213,10 @@ class StitchedReferenceTest(unittest.TestCase):
                 stored.add(key)
             body = json.dumps({"status": "success", "data": {"resultType": "matrix", "result": result, "stats": {
                 "cache": {"result": {"entriesRequested": 1, "entriesFound": found}}}}}).encode()
-            return 200, body, 0.1, 1000 + len(calls), None
+            return 200, body, slow if whole_slow else 0.1, 1000 + len(calls), None
         return request
 
-    def run_matrix(self, request, runs=2, known=None):
+    def run_matrix(self, request, runs=2, known=None, extra=()):
         spec = {"ranges": {self.RANGE: self.RANGE_SPEC}, "sets": {"series-level-fine-step": {"description": "unit", "ranges": [self.RANGE], "shapes": [self.SHAPE]}}}
         with tempfile.TemporaryDirectory() as directory:
             output, selection = os.path.join(directory, "raw.json"), os.path.join(directory, "selection.json")
@@ -1248,6 +1228,7 @@ class StitchedReferenceTest(unittest.TestCase):
                 with open(os.path.join(directory, "first.json"), "w") as handle:
                     json.dump(known, handle)
                 argv += ["--known-timeouts", os.path.join(directory, "first.json")]
+            argv += list(extra)
             for target in ("base", "pr", "loki"):
                 argv += ["--target", target + "=http://" + target]
             with mock.patch.object(sys, "argv", argv), mock.patch.object(perf_matrix, "load_shapes", return_value=spec), \
@@ -1326,6 +1307,67 @@ class StitchedReferenceTest(unittest.TestCase):
         proof = next(r for r in confirm["rows"] if r["run"] == 0)["original_window_correctness"]
         self.assertTrue(proof["complete"], proof)
         self.assertEqual(proof["measured_reference"]["skipped"], "loki_disconnected")
+
+    def test_loki_read_answered_after_its_query_timeout_is_incomplete_and_stitched(self):
+        """A 200 that took Loki's query timeout holds holes: it is handled as a timed-out request and stitched. The
+        replay is the F1 row of a pull request's run (Loki 79.0 s, an answer of 19,678 points where the pieces hold 64,815)."""
+        for holes in (True, False):  # the answer with holes, and one that is slow but complete: the same stitched reference
+            calls = []
+            raw = self.run_matrix(self.loki(calls, slow=79.0, holes=holes))
+            loki = sorted((r for r in raw["rows"] if r["target"] == "loki"), key=lambda r: r["run"])
+            self.assertEqual([(r["status"], r.get("skipped"), r["reference_incomplete"]) for r in loki],
+                             [(200, None, "loki_timeout"), (200, "loki_timeout", "loki_timeout")])
+            self.assertEqual([r["seconds"] for r in loki], [79.0, 79.0])
+            self.assertIsNone(loki[0]["answer_proof"])
+            self.assertEqual(loki[0]["incomplete_answer_proof"], "answer")
+            self.assertTrue(all(r["stitched"]["complete"] and len(r["stitched"]["partitions"]) == 25 for r in loki))
+            proof = next(r for r in raw["rows"] if r["run"] == 0)["original_window_correctness"]
+            self.assertTrue(proof["complete"], proof.get("problem") or proof["reference"].get("problem"))
+            self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "same")
+            self.assertEqual(proof["measured_reference"]["reference_incomplete"], "loki_timeout")
+            self.assertEqual(proof["reference"]["reference_kind"], perf_matrix.STITCHED_KIND)
+            # One whole read, 25 pieces per run and the whole-request check: the same reads as a timeout.
+            self.assertEqual(sum(1 for c in calls if c[0] == "loki"), 1 + 25 * 2 + 1)
+            by_target = {}
+            for r in raw["rows"]:
+                by_target.setdefault(r["target"], []).append(r)
+            samples = report.request_samples(by_target, 2, "loki", "pr")
+            self.assertEqual((samples["loki"]["complete"], samples["loki"]["stitched"]), (True, 2))
+            # A confirm pass sends no whole read again and proves its original window the same way.
+            confirm = self.run_matrix(self.loki([], slow=79.0, holes=holes), runs=3, known=raw)
+            first = next(r for r in confirm["rows"] if r["run"] == 0)["original_window_correctness"]
+            self.assertTrue(first["complete"], first)
+            self.assertEqual(first["measured_reference"]["skipped"], "loki_timeout")
+            self.assertEqual(first["measured_reference"]["reference_incomplete"], "loki_timeout")
+
+    def test_loki_read_faster_than_its_query_timeout_is_its_answer(self):
+        for extra, slow in (([], 59.9), (["--loki-query-timeout", "0"], 79.0), (["--loki-query-timeout", "100"], 79.0)):
+            calls = []
+            raw = self.run_matrix(self.loki(calls, slow=slow), extra=extra)
+            loki = [r for r in raw["rows"] if r["target"] == "loki"]
+            self.assertTrue(all(r["status"] == 200 and "reference_incomplete" not in r and "stitched" not in r for r in loki), (extra, slow))
+            self.assertTrue(all(r["answer_proof"] == "answer" and not r.get("skipped") for r in loki), (extra, slow))
+
+    def test_stitched_reference_of_a_slow_read_still_fails_a_proxy_that_differs(self):
+        """The slow read's own answer is no reference, the stitched one is: a proxy that differs from the pieces fails."""
+        raw = self.run_matrix(self.loki([], slow=79.0, holes=True), extra=["--loki-query-timeout", "60"])
+        proof = next(r for r in raw["rows"] if r["run"] == 0)["original_window_correctness"]
+        self.assertTrue(proof["complete"])
+        # The proxies answered the whole window: they equal the stitched answer, which holds the points the slow read lost.
+        self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "same")
+        self.assertEqual(proof["targets"]["base"]["parity_vs_reference"], "same")
+
+        def proxy_with_hole(url, headers, tenant, timeout, **kwargs):
+            status, body, seconds, started, calls = self.loki([], slow=79.0, holes=True)(url, headers, tenant, timeout, **kwargs)
+            if urllib.parse.urlsplit(url).netloc == "pr" and status == 200:
+                doc = json.loads(body)
+                doc["data"]["result"][0]["values"].pop(3)
+                body = json.dumps(doc).encode()
+            return status, body, seconds, started, calls
+        raw = self.run_matrix(proxy_with_hole)
+        proof = next(r for r in raw["rows"] if r["run"] == 0)["original_window_correctness"]
+        self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "differs")
+        self.assertEqual(proof["targets"]["base"]["parity_vs_reference"], "same")
 
     def test_cached_pieces_are_read_again_and_a_cut_mismatch_is_no_reference(self):
         calls = []
@@ -1430,6 +1472,7 @@ class BoundedCompareTest(unittest.TestCase):
         # A forged proof: facets not those of the summaries, a summary of another size, a bounded proof of small answers.
         from copy import deepcopy
         for mutation, change in {
+            "digest-dropped": lambda w: w["proof"]["targets"]["pr"]["bounded"].pop("matrix_sha256"),
             "facets-dropped": lambda w: w["proof"]["targets"]["pr"]["bounded"].update(series=self.SERIES + 1),
             "top-short": lambda w: w["proof"]["reference"]["bounded"]["top"].pop(),
             "other-n": lambda w: w["proof"].update(bounded={"top_n": 10, "order": perf_matrix.BOUNDED_ORDER}),
@@ -1438,6 +1481,52 @@ class BoundedCompareTest(unittest.TestCase):
             changed = deepcopy(wrapper)
             change(changed)
             self.assertTrue(self.check(changed, samples), mutation)
+
+    def test_series_outside_the_top_are_compared_even_when_totals_match(self):
+        def answer(target, start, end, step, _):
+            obj = json.loads(self.answer(start, end, step, cache=target == "loki"))
+            rows = obj["data"]["result"]
+            if target == "pr":
+                rows[-1]["values"][0][0] -= step
+            if target != "loki":
+                rows.reverse()
+            return json.dumps(obj).encode()
+
+        raw, _ = self.run_matrix(answer)
+        wrapper, samples = self.proof_of(raw)
+        targets = wrapper["proof"]["targets"]
+        self.assertEqual(targets["base"]["parity_vs_reference"], "same")
+        self.assertEqual(targets["pr"]["parity_vs_reference"], "differs")
+        self.assertEqual(len(targets["pr"]["facets"]), 1)
+        self.assertIn("matrix_sha256", str(targets["pr"]["facets"]))
+        self.assertEqual(self.check(wrapper, samples), ["original-window answer differs or reference incomplete"])
+
+    def test_matrix_stream_rejects_bad_envelopes_and_duplicate_identities(self):
+        body = self.answer(0, 60, 5)
+        for bad in (body[:-1], body + b"{}", body.replace(b'"status":', b'"bad":NaN,"status":'),
+                    body.replace(b'"result":', b'"result":[],"result":'),
+                    body.replace(b'"result":', b'"other":{"result":[]},"result":'),
+                    body.replace(b"job-0119", b"job-0118"), body.replace(b'[60, "1"]', b'[60, "1"],[60, "1"]'),
+                    body.replace(b'[60, "1"]', b'[NaN, "1"]'), body.replace(b'[60, "1"]', b'[60, "oops"]')):
+            self.assertIsNone(perf_matrix.bounded_summary(200, bad, 100))
+
+    def test_progress_distinguishes_no_observation_from_zero_cache_hits(self):
+        row = dict(end=27, response_bytes=150, cache={"statsResult": {"entriesFound": 8}})
+        self.assertEqual(perf_matrix.matrix_progress(row), " end=27 bytes=150 result_hits=?/? vl_calls=?")
+        row.update(vl_calls_header=0, cache={"result": {"entriesFound": 0, "entriesRequested": 2}})
+        self.assertEqual(perf_matrix.matrix_progress(row), " end=27 bytes=150 result_hits=0/2 vl_calls=0")
+        row["cache"]["result"]["entriesFound"] = 1
+        self.assertIn("result_hits=1/2", perf_matrix.matrix_progress(row))
+
+    def test_rs1_stream_preserves_signature_cache_and_sample_validation(self):
+        from selection import load_shapes
+        shape = load_shapes()["sets"]["unwrap-root-sum-series"]["shapes"][0]
+        self.assertTrue(shape["name"].startswith("RS1 "))
+        body = self.answer(0, 60, 5)
+        summary, sig = perf_matrix.matrix_measurement(200, body, perf_matrix.bounded_spec(shape)["top_n"])
+        self.assertEqual(sig, perf_matrix.signature(200, body, False))
+        self.assertEqual(perf_matrix.cache_counters(summary["cache_raw"]), perf_matrix.loki_cache_stats(body))
+        self.assertEqual(perf_matrix.answer_proof(200, body, shape), "answer")
 
     def test_a_difference_in_the_counts_the_sum_or_the_top_series_fails(self):
         for name, answers in {

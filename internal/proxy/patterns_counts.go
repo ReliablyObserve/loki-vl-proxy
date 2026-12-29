@@ -217,6 +217,18 @@ type patternQueryScope struct {
 	filter         logsql.FilterExpr
 	startNs, endNs int64
 	step           time.Duration
+	// readFromNs, when over startNs, is where a read without the pattern state starts: Loki's pattern ingester holds
+	// the last retain_for of lines, so what a range wider than that mines is the retention's lines, not the whole
+	// range's. The steps stay on the request's grid (startNs). 0 reads from startNs.
+	readFromNs int64
+}
+
+// readStart is where the lines of the range are read from.
+func (s patternQueryScope) readStart() int64 {
+	if s.readFromNs > s.startNs {
+		return s.readFromNs
+	}
+	return s.startNs
 }
 
 // patternSelectorFilter is the VictoriaLogs filter of a /patterns query that is a bare stream selector, from its
@@ -256,7 +268,19 @@ func (p *Proxy) patternScope(lt *LabelTranslator, query, startParam, endParam, s
 		return patternQueryScope{}, false
 	}
 	filter = logsql.AllOf{filter, patternMinableLines}
-	return patternQueryScope{filter: filter, startNs: startNs, endNs: endNs, step: step}, true
+	scope := patternQueryScope{filter: filter, startNs: startNs, endNs: endNs, step: step}
+	if !p.patternsFullRange {
+		// The answer is Loki's: the lines of its retention (a range charted whole, -patterns-full-range, counts the
+		// part before onto the state's patterns instead).
+		now := time.Now()
+		if p.patternState != nil {
+			now = p.patternState.now()
+		}
+		if from := now.Add(-p.patternsModel.retention()).Truncate(time.Hour).UnixNano(); from < endNs {
+			scope.readFromNs = from
+		}
+	}
+	return scope, true
 }
 
 // patternsFromCounts answers /patterns from VictoriaLogs' counts of every line in the range rather than from a
@@ -275,11 +299,12 @@ func (p *Proxy) patternsFromCounts(r *http.Request, query, startParam, endParam,
 	}
 	// Only samples starting inside the range contribute, including all
 	// lines of the final sample when the request ends partway through it.
-	readStart, readEnd := patternSamplesEndNs(scope.startNs), patternSamplesEndNs(scope.endNs)
+	readStart, readEnd := patternSamplesEndNs(scope.readStart()), patternSamplesEndNs(scope.endNs)
 	if readStart >= readEnd {
 		return nil, true
 	}
-	windows := patternCountsWindows(readStart, readEnd)
+	// VictoriaLogs reads a window up to its end left out: each window ends where the next one starts.
+	windows := halfOpenQueryRangeWindows(patternCountsWindows(readStart, readEnd), readEnd)
 	inputs := make([]patternWindowInputs, len(windows))
 	oks := make([]bool, len(windows))
 	if len(windows) == 1 {
@@ -479,7 +504,8 @@ func (p *Proxy) readPatternCountRows(ctx context.Context, q *logsql.Query, start
 	return p.readPatternAnswer(ctx, q, startNs, endNs, func(body io.Reader) error { return scanPatternRows(body, maxRows, read) })
 }
 
-// readPatternAnswer runs a query of the patterns flow over [startNs, endNs] and hands its answer to scan.
+// readPatternAnswer runs a query of the patterns flow over [startNs, endNs), VictoriaLogs leaving the end out, and hands
+// its answer to scan.
 func (p *Proxy) readPatternAnswer(ctx context.Context, q *logsql.Query, startNs, endNs int64, scan func(io.Reader) error) error {
 	if err := ctx.Err(); err != nil {
 		// The request ended: nothing is sent (see readPatternRows).
@@ -525,4 +551,16 @@ func scanPatternRows(r io.Reader, maxRows int, read func(*fj.Value) bool) error 
 		}
 	}
 	return sc.Err()
+}
+
+// patternReadClamped reports whether a read without the state mined only Loki's retention of a wider range
+// (patternQueryScope.readFromNs) while the pattern state exists: the answer is Loki's patterns, but its retention
+// edge is the read's, not the state's (which trains from further back), so it is answered and not kept for a repeat:
+// the state, being built, answers the repeat.
+func (p *Proxy) patternReadClamped(r *http.Request, query, startParam, endParam, stepParam string) bool {
+	if p.patternState == nil {
+		return false
+	}
+	scope, ok := p.patternScope(p.labelsFor(r.Context()), query, startParam, endParam, stepParam)
+	return ok && scope.readFromNs > scope.startNs
 }

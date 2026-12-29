@@ -1,0 +1,37 @@
+id: semantics/epoch-template-entry-count
+title: Time templates return an extra production entry
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The recorded range has 99 entries instead of 98. Replay with a controlled clock to separate timing from filtering.
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: "{namespace=\"prod\"} | label_format nowEpoch=`{{(unixEpoch now)}}`,createDateEpoch=`{{unixEpoch (toDate \"2006-01-02\" .createDate)}}` | label_format dateTimeDiff=`{{sub .nowEpoch .createDateEpoch}}` | dateTimeDiff > 86400"
+    start: "1798289160"
+    end: "1798292760"
+    limit: "100"
+    direction: "backward"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 200 and the complete ordered result
+  proxy: The recorded range has 99 entries instead of 98. Replay with a controlled clock to separate timing from filtering.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
+  clusters:
+    - 'b33e9b5f'

@@ -39,6 +39,8 @@ compare:
   fields: [status]
   expect: |
     200 with Loki's answer.
+open_cases:
+  - semantics/logfmt-malformed-lines
 gap:
   status: fixed
   fixed_by: "#1210"
@@ -48,5 +50,4 @@ gap:
   loki: 'comments, offset forms and ip() forms Loki parses are accepted (test/e2e-compat comments_offsets_test.go)'
   proxy: '400'
   planned_test: 'TestRangeMetricCompatibilityLogfmtFlags and TestRangeMetricCompatibilityCommentsAndOffsets (test/e2e-compat, group semantics, against Loki); TestLogfmtFlagsLikeLoki, TestCommentsAndOffsetsLikeLoki (internal/logql, Loki''s recorded answers)'
-  clusters:
-    - 282fd2af
+  clusters: []

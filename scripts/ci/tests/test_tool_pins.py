@@ -90,7 +90,7 @@ class ToolPinTests(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
     def test_requirement_files_are_fully_hashed(self):
-        for name in ("security/requirements-semgrep.txt", "bench/visual/requirements.txt"):
+        for name in ("security/requirements-semgrep.txt",):
             text = (REPO / name).read_text()
             blocks = re.split(r"\n(?=[A-Za-z0-9][\w.-]*==)", text)[1:]
             self.assertGreater(len(blocks), 0, name)
@@ -111,7 +111,7 @@ class ToolPinTests(unittest.TestCase):
 
         self.assertGreaterEqual(version("mcp"), (1, 30, 0))
         self.assertGreaterEqual(version("opentelemetry-api"), (1, 45, 2))
-        self.assertGreaterEqual(version("wcmatch"), (11, 2))
+        self.assertGreaterEqual(version("wcmatch"), (13, 0))
         self.assertIn("--override requirements-semgrep.overrides", text.split("\n", 2)[1])
         workflow = (REPO / ".github" / "workflows" / "security-heavy.yaml").read_text()
         self.assertIn("pip install --no-deps --require-hashes -r security/requirements-semgrep.txt", workflow)

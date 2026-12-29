@@ -333,8 +333,7 @@ Proxy samples in this table that answered 200 with the same answer as a referenc
 
 A user opens the patterns of a service, an environment or a level in Logs Drilldown over 6 or 24 hours. Loki's pattern
 ingester keeps three hours, in chunks of one hour from each cluster's first sample; the proxy answers a range over the
-retention the same way when `-patterns-full-range=false`, and charts the whole range with the default
-(`true`). The state trains from `-patterns-train-horizon` back (default 6h) so each cluster's first sample, which
+retention the same way by default (`-patterns-full-range=false`), and charts the whole range when `-patterns-full-range=true` is set. The state trains from `-patterns-train-horizon` back (default 6h) so each cluster's first sample, which
 sets its chunk edges, is the one Loki saw ([patterns](patterns.md)). The 24h rows read the same 6.3 hours of data as
 the 6h rows, because that is how much the stack holds.
 
@@ -467,7 +466,7 @@ Requests answered 200: 44 of 44. Scenarios where main and the change answered th
 
 A user opens Logs Drilldown on `env=production`, looks at the Patterns tab over the last hour and the last six hours,
 then over the last 24 hours, and the page refreshes. Loki answers patterns from its pattern ingesters, which hold the
-last three hours; the proxy charts the whole range (`-patterns-full-range`): the patterns its state mined from the last
+last three hours; the proxy, opted in with `-patterns-full-range=true`, charts the whole range: the patterns its state mined from the last
 three hours, with the lines before them counted by VictoriaLogs in windows that are cached and shared with the peers.
 Before the change the part before the state was counted in one VictoriaLogs read, which on a busy environment returned
 more rows than `-patterns-max-counts-rows`: the chart showed only the last three hours and every request read the day

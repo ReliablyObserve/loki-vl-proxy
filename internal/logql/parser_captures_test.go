@@ -32,3 +32,28 @@ func TestParserCaptureLabels(t *testing.T) {
 		}
 	}
 }
+
+// The labels an extraction list names, once each and in query order; a stage that extracts every key names none.
+//
+// conformance: semantics/unwrap-bare-root-sum-series
+func TestListedLabels(t *testing.T) {
+	for q, want := range map[string][]string{
+		`sum_over_time({a="b"} | json x, y="y" | unwrap x [5m])`:               {"x", "y"},
+		`max_over_time({a="b"} | logfmt route, amount | unwrap amount [5m])`:   {"route", "amount"},
+		`sum(sum_over_time({a="b"} | logfmt x | logfmt x, z | unwrap x [5m]))`: {"x", "z"},
+		`sum_over_time({a="b"} | json | unwrap x [5m])`:                        nil,
+		`{a="b"} | regexp "(?P<x>.+)"`:                                         nil,
+		`{a="b"} | (`:                                                          nil,
+	} {
+		got := ListedLabels(q)
+		if len(got) != len(want) {
+			t.Errorf("%s: ListedLabels = %v, want %v", q, got, want)
+			continue
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Errorf("%s: ListedLabels = %v, want %v", q, got, want)
+			}
+		}
+	}
+}

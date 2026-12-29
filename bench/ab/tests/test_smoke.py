@@ -1,13 +1,30 @@
 """Unit tests for bench/ab/smoke.py (the daily report's perf smoke)."""
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import history  # noqa: E402
+import perfhistory
 import smoke  # noqa: E402
+
+BUILT = tempfile.mkdtemp()
+
+
+def setUpModule():
+    """judge() and write() run the Go program; build it once (PERFHISTORY_BIN) instead of `go run` for every call."""
+    os.environ[perfhistory.BIN_ENV] = os.path.join(BUILT, "perfhistory")
+    subprocess.run(["go", "build", "-o", os.environ[perfhistory.BIN_ENV], "./test/perf/cmd/perfhistory"],
+                   cwd=perfhistory.ROOT, check=True)
+
+
+def tearDownModule():
+    shutil.rmtree(BUILT, ignore_errors=True)
+    del os.environ[perfhistory.BIN_ENV]
 
 
 def row(shape, rng, main_cold, loki_cold, main_p50=0.2, loki_p50=0.2, status="200", loki_status="200", parity="same",
@@ -138,28 +155,6 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("control / a / 1h / loki-defaults / cold: 3.000s against Loki 1.000s", md)
         lines = history.read(os.path.join(self.dir, history.history_name("control", "loki-defaults")))
         self.assertEqual([e["commit"] for e in lines], ["0123456789abcdef"])
-
-
-class ReuseLostTest(unittest.TestCase):
-    """The harness gate for a redundant VictoriaLogs read: the A/B records each row's calls from the proxy's own
-    X-Loki-VL-Backend-Calls header, and an exact repeat that makes a call the previous record did not is a lost reuse
-    (the negative control of the stream label names cost proof: a redundant read on the rule's path is flagged)."""
-
-    @staticmethod
-    def rows(exact_repeat_calls):
-        return {"stream-label-names|SN2|1h|aligned": {
-            "cold_vl_calls": 1.0, "cold_vl_bytes": 100.0, "repeat_vl_calls": 0.0, "repeat_vl_bytes": 0.0,
-            "refresh_vl_calls": 0.0, "repeat_hits": {}, "exact_repeat_vl_calls": exact_repeat_calls}}
-
-    def test_a_redundant_read_on_an_exact_repeat_is_flagged(self):
-        lost = smoke.reuse_lost(self.rows(1.0), self.rows(0.0))
-        self.assertEqual(len(lost), 1)
-        self.assertEqual((lost[0]["set"], lost[0]["shape"]), ("stream-label-names", "SN2"))
-        self.assertIn("exact repeat VictoriaLogs calls 0 -> 1", lost[0]["detail"])
-
-    def test_the_same_calls_are_not_flagged(self):
-        self.assertEqual(smoke.reuse_lost(self.rows(0.0), self.rows(0.0)), [])
-        self.assertEqual(smoke.reuse_lost(self.rows(0.0), self.rows(1.0)), [])
 
 
 class JudgeCommandTest(unittest.TestCase):

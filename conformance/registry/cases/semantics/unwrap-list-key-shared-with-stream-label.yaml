@@ -1,0 +1,48 @@
+id: semantics/unwrap-list-key-shared-with-stream-label
+title: an extraction list that names a key the stream already holds as a label does not get Loki's _extracted suffix (open)
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  When a parser writes a label the stream already holds, Loki keeps the stream's value under the name and writes the
+  parsed one as `<name>_extracted`. For the bare parser the proxy does the same. For a list of plain keys at the root
+  of `sum_over_time`, `sum_over_time({service_name="api-gateway"} | json level, duration_ms | unwrap duration_ms
+  [5m])`, the series carry `level` (the stream's) and no `level_extracted`, where Loki's carry both (2,136 series
+  differ by that label on the Grafana stack at 1h). `main` answers the same, so the open difference predates the
+  plain-list route. The page that showed it is replaced by a list of keys the stream does not hold (`json method,
+  duration_ms`), which equals Loki.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    logql: 'sum_over_time({service_name="api-gateway"} | json level, duration_ms | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '14'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "observed on the real Grafana stack (bench/visual compare); no recording of a listed key shared with the stream yet"
+corpus:
+  dimensions:
+    shapes:
+      - logql: 'sum_over_time({service_name="api-gateway"} | json level, duration_ms | unwrap duration_ms [5m])'
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    The series labels equal Loki's, `level_extracted` included.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'the extra label is not drawn in the Explore legend of the page; the series sets differ'
+  impact: api-only
+  effort: S
+  area: 'internal/queryplan/lower (listed labels of the root identity route), internal/proxy/bare_root_bucket_merge.go'
+  loki: 'the stream label stays, the parsed key is written as <key>_extracted'
+  proxy: 'the stream label only'
+  planned_test: 'a recorded Loki engine answer over a stream label that is also a listed key, then TestExtractionListIdentityMatchLoki'
+  note: 'Same on main. Named under the open case semantics/unwrap-parsed-series-identity for lists.'
+  clusters: []

@@ -143,6 +143,24 @@ func (p *Proxy) requestBounds(ctx context.Context) requestBounds {
 	return b
 }
 
+// rootStreamBounds checks the two dimensions of a matrix written one series
+// at a time. Only the implicit sample budget can yield to these bounds. An
+// operator-supplied limit (including one equal to the default) is absolute.
+func (p *Proxy) rootStreamBounds(ctx context.Context, series, steps int64, sampleErr error) error {
+	l := executionLimitsFrom(ctx)
+	if l.outputSamplesConfigured || l.BinaryOutputSamples != DefaultBinaryMetricMaxOutputSamples {
+		return sampleErr
+	}
+	b := p.requestBounds(ctx)
+	if b.Value(limitspec.QuerySeries) <= 0 {
+		return sampleErr
+	}
+	if err := b.Check(limitspec.QuerySeries, series); err != nil {
+		return err
+	}
+	return b.Check(limitspec.LokiPointsPerSeries, steps)
+}
+
 // Value is id's bound: the most the request may measure.
 func (b requestBounds) Value(id limitspec.ID) int64 { return b.values[id] }
 
@@ -215,7 +233,13 @@ func (p *Proxy) requestExecutionLimits(orgID string) executionLimits {
 		field := boundField(&limits, id)
 		value := 0
 		for _, tenant := range tenants {
-			value = smallestNonZero(value, p.tenantBoundValue(tenant, id, *field))
+			override := p.tenantBoundValue(tenant, id)
+			if override == 0 {
+				override = *field
+			} else if id == limitspec.BinaryOutputSamples {
+				limits.outputSamplesConfigured = true
+			}
+			value = smallestNonZero(value, override)
 		}
 		if value > 0 {
 			*field = value
@@ -240,8 +264,8 @@ func hasTenantBoundOverrides(defaults map[string]any, tenants map[string]map[str
 	return false
 }
 
-// tenantBoundValue is id's bound for one tenant: its override, then the default override, then flagValue.
-func (p *Proxy) tenantBoundValue(tenant string, id limitspec.ID, flagValue int) int {
+// tenantBoundValue returns the tenant or default override, or zero when neither is set.
+func (p *Proxy) tenantBoundValue(tenant string, id limitspec.ID) int {
 	p.configMu.RLock()
 	v, ok := p.tenantLimits[tenant][id.Name()]
 	if !ok {
@@ -254,7 +278,7 @@ func (p *Proxy) tenantBoundValue(tenant string, id limitspec.ID, flagValue int) 
 			return n
 		}
 	}
-	return flagValue
+	return 0
 }
 
 // boundField is the execution limit that holds a per-tenant bound.

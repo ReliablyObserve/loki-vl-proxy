@@ -817,6 +817,9 @@ func (p *Proxy) unwrapGroupPushdown(lt *LabelTranslator, spec statsCompatSpec, m
 		return spec, false
 	}
 	spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit = kept, slices.Clone(labels), len(kept) == 0
+	// The rows are folded by the outer labels, so no series is named and the drop of the unwrapped label from the
+	// stream text (translate.UnwrapStreamLabelDrop) has nothing to merge.
+	spec.BaseQuery = strings.Replace(spec.BaseQuery, " "+translate.UnwrapStreamLabelDrop(spec.UnwrapField), "", 1)
 	return spec, true
 }
 

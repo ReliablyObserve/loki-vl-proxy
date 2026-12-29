@@ -1,0 +1,36 @@
+id: semantics/logfmt-count-without-pod
+title: Summing logfmt counts without pod collapses groups
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The range response contains 3 series where Loki returns 23464.
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: "sum without (pod) (count_over_time({app=\"payment-service\"} | logfmt [5m]))"
+    start: "1798289160"
+    end: "1798292760"
+    step: "60"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 200 and the complete ordered result
+  proxy: The range response contains 3 series where Loki returns 23464.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
+  clusters:
+    - 'd45a655e'

@@ -192,6 +192,9 @@ def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", rang
         extra = [*extra, "--not-like-for-like", name]
     raw = os.path.join(out, f"raw-{set_name}{tag}.json")
     initial_extra = [*extra, "--settle-pattern-history"] if initial_patterns else extra
+    if initial_patterns:  # no history is counted ahead where the proxy runs -patterns-full-range=false
+        for name in getattr(args, "patterns_history_off", ()):
+            initial_extra = [*initial_extra, "--patterns-full-range-off", name]
     subprocess.run(matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, initial_extra),
                    cwd=ROOT, check=True, stdout=sys.stderr)
     summary = os.path.join(out, f"summary-{set_name}{tag}.json")
@@ -587,6 +590,7 @@ def bounded_proof_problems(proof, shape, measured):
     sizes = [measured[t].get("response_bytes") for t in measured]
     def summary_ok(summary):
         return (isinstance(summary, dict) and summary.get("kind") == perf_matrix.BOUNDED_KIND
+                and re.fullmatch("[0-9a-f]{64}", str(summary.get("matrix_sha256")))
                 and (summary.get("top_n"), summary.get("order")) == (spec["top_n"], spec["order"])
                 and all(type(summary.get(k)) is int and summary[k] >= 0 for k in ("series", "points"))
                 and isinstance(summary.get("total"), str) and isinstance(summary.get("top"), list)
@@ -1496,7 +1500,8 @@ def check_loki_survived(st, profile, set_name, before):
     if now != before:
         st.capture_backends(f"measure-{profile}", "measure", extra={"set": set_name, "loki_restarts": [before, now]})
         raise RuntimeError(f"Loki exited during the {profile} pass of {set_name} and Docker restarted it "
-                           f"(RestartCount {before} to {now}): its answers are no reference; see "
+                           f"(RestartCount {before} to {now}; {st.loki_deaths().get('text') or 'how it ended is not known'}): "
+                           f"its answers are no reference; see "
                            f"measure-{profile}-backends.json and the Loki log tail")
 
 
@@ -1554,6 +1559,7 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
             args.pre_flush_loki = {profiles[0]: path}
         try:
             trees.update(stack.build_and_seed(st, builds, (seed_s, end, max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))))
+            st.fresh_loki(seed_s, end, max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))
         except BaseException as e:
             trees.update(getattr(e, "trees", {}))
             raise
@@ -1580,9 +1586,10 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
                     meta["profiles"]["aligned"].update(ran=False, why_not="the built binaries do not know "
                                                                           "-align-queries-with-step")
                 continue
-            restarted = profile != profiles[0]  # the first profile runs on the Loki the seed wrote to
+            restarted = profile != profiles[0]
             try:
                 settings = st.set_profile(profile, (end - seed_s, end), max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))
+                st.loki_reads("check", st.loki, stack.count_query(600), end - seed_s, end)
             except Exception as error:
                 st.capture_backends(f"profile-{profile}", "set_profile", error)
                 raise
@@ -1599,6 +1606,7 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
             lap(f"{profile}:proxies")
             by_name = {p.name: p for p in here}
             args.quiet_logs = {p.name: p.log_path for p in here}
+            args.patterns_history_off = [p.name for p in here if "-patterns-full-range=false" in getattr(p, "args", ())]
             track = getattr(args, "step_matrix", False) and meta is not None
             if track:
                 initial = reuse.inventory_snapshot(by_name)

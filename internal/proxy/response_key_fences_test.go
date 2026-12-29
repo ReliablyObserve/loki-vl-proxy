@@ -269,6 +269,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// The ordered logfmt evaluator fence (semantics/ordered-logfmt-escaped-quote) follows it.
 			logfmtEvaluator := orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			added += logfmtEvaluator
+			// The root sum identity fence (semantics/unwrap-bare-root-sum-series) follows it.
+			added += rootSumIdentityResponseKeyVersion(query)
 			added += bareLevelCountFence(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			// The template function fence (semantics/line-format-template-functions) ends the query chains.
 			added += templateFunctionResponseKeyVersion(query)
@@ -279,6 +281,9 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
+			// The window bounds fence (semantics/query-range-window-last-nanosecond) ends the range chains.
+			oldCompatRange += windowBoundsResponseKeyVersion(r, query)
+			oldInner += windowBoundsResponseKeyVersion(r, query)
 			if got := responseKeyFences(r, query, responseKeyCompatQuery); got != oldCompatQuery {
 				t.Errorf("compat query fences differ for %q (%s): got %q want %q", query, shape.name, got, oldCompatQuery)
 			}
@@ -297,7 +302,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
-				listedLogfmtRowResponseVersion,
+				rootSumIdentityResponseVersion,
+				listedLogfmtRowResponseVersion, windowBoundsResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -333,7 +339,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, levelAfterStageResponseVersion,
 		otelLabelAfterParserResponseVersion,
-		orderedLogfmtEvaluatorResponseVersion, storedSpellingResponseVersion,
+		orderedLogfmtEvaluatorResponseVersion, storedSpellingResponseVersion, rootSumIdentityResponseVersion,
 	} {
 		if !fired[f] {
 			t.Errorf("no corpus query fires %s: the differential does not cover it", f)

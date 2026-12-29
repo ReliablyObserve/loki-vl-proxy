@@ -1,0 +1,57 @@
+id: semantics/logfmt-count-by-level-windows
+title: A bare logfmt count grouped by level keeps the stream's level at every window
+pending: true
+proves:
+  - metric-series-identity
+  - parser-logfmt
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Loki groups a line by its stream's level when the logfmt body holds a level of its own; the parsed value goes to
+  level_extracted. A line whose stream has no level takes the parsed one, after a level in its structured metadata.
+
+  The proxy grouped by the parsed level as long as it held no listing of the tenant's stream labels. In the reported
+  1h window it answered a second group, `{level="info"}`, and 314 instead of 358 for `{level="debug"}` at
+  1797143405, while the 3h window equalled Loki. The stream tag is now read before the parser, whatever the proxy has
+  listed.
+
+  TestBareLogfmtLevelCountWindowsMatchLoki replays the query over 1h and 3h at a 5s step and as an instant query, for
+  a level in the stream, the line, the structured metadata, and both stream and metadata. It compares the operand
+  (the count before the outer grouping) as well: every label, sample and the order equal the recorded answers of Loki
+  3.7.10, on VictoriaLogs v1.49.0 and v1.56.0, with lowering on and off. Without the fix it fails.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: sum by (level) (count_over_time({service_name="cache-redis"} | logfmt [1m]))
+    start: now-1h
+    end: now
+    step: '5'
+  headers:
+    X-Scope-OrgID: '0'
+  precondition: Streams of service_name="cache-redis" labelled level="debug" whose logfmt lines hold other levels.
+  verify:
+    blocked_by: fixture
+    reason: The verifier's stack holds no logfmt stream whose level label differs from the level its lines write.
+compare:
+  mode: exact
+  fields: [status, series, labels, values, timestamps]
+  expect: Loki's groups, one per level a line carries after the parser, with Loki's samples in Loki's order.
+gap:
+  status: fixed
+  fixed_by: "#2324"
+  impact: explore-visible
+  effort: S
+  area: stream label restoration before the logfmt parser (internal/proxy/plain_stream_labels.go)
+  loki: One series, `{level="debug"}`, for the streams of the reported window.
+  proxy: The same series and samples; before the fix a second one, `{level="info"}`, held the lines of that parsed level.
+  planned_test: TestBareLogfmtLevelCountWindowsMatchLoki (internal/querycorpus)
+  note: 'Reported in issue #2206. The 3h window (start 3h before the same end, step 5) is its control.'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: true
+  locked_since: "2026-12-18"
+  effort_exception: null

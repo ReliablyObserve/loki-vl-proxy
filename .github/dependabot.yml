@@ -31,6 +31,21 @@ updates:
       - dependencies
       - go
 
+  # Keep the benchmark and visual-proof module (bench/go.mod) up to date.
+  - package-ecosystem: gomod
+    directory: /bench
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      bench-go-minor:
+        update-types: ["minor", "patch"]
+    labels:
+      - dependencies
+      - go
+
   # Keep the builder base image up to date.
   - package-ecosystem: docker
     directory: /
@@ -104,23 +119,9 @@ updates:
       - dependencies
       - testing
 
-  # Keep the hash-pinned Pillow install for visual-smoke up to date.
-  - package-ecosystem: pip
-    directory: /bench/visual
-    schedule:
-      interval: weekly
-      day: monday
-    cooldown:
-      default-days: 7
-    groups:
-      visual-python-deps:
-        patterns: ["*"]
-    labels:
-      - dependencies
-      - testing
-
-  # Keep the hash-pinned Semgrep install for the security scan up to date.
-  - package-ecosystem: pip
+  # Keep the hash-pinned Semgrep install for the security scan up to date. The uv ecosystem, because the lock is
+  # compiled with uv: uv takes the overrides from security/pyproject.toml, which pip-compile does not read.
+  - package-ecosystem: uv
     directory: /security
     schedule:
       interval: weekly

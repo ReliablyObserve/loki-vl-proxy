@@ -50,11 +50,33 @@ sum by (outcome) (
 
 Eligibility exclusions are `disabled`, `drilldown_profile`, `mixed_parsers`,
 `shape`, `bounds` and `phase`. An exclusion is not a lookup miss. Admission
-rejections are `canceled`, `error`, `oversize`, `headers` or `evaluator`.
+rejections are `canceled`, `error`, `oversize`, `budget`, `headers` or `evaluator`.
+`oversize` is an answer above `-backend-max-buffered-response-bytes` plus
+`-query-range-steps-oversize-bytes`; `budget` is an answer that would fit but
+found that budget (answer bytes above the buffered limit, held at once on the
+replica) taken by other requests. Both write the answer as always and keep no
+steps; `-query-range-steps-oversize-bytes=1` restores the earlier behaviour of
+keeping nothing above the buffered limit.
 `evaluator` means the route did not certify a complete per-step answer: native
 stats/field routes and truncated Drilldown results can use other caches, but
 must not be treated as complete retained points. These fixed labels are
 exported through the existing Prometheus and OTLP internal-operation families.
+
+A `sum without (...)` over a bare `| logfmt` count or byte count whose window
+holds more than 2,000 distinct lines streams its answer and keeps no settled
+points. It keeps its settled buckets instead, folded into the sum's series, one
+entry per split, under the extent cache's TTL and freshness:
+
+```promql
+sum by (outcome) (
+  rate(loki_vl_proxy_internal_operation_total{operation="identity_fold_hours"}[5m])
+)
+```
+
+`hit` means no line read was sent, `partial` that only the buckets no entry held
+were read, and `miss` that the whole window was read. `stored` counts background
+admissions, not requests. A window whose read names an `__error__` line stores
+nothing, so its repeats stay `miss` or `partial`.
 
 For parser-dependent metrics, inspect
 `loki_vl_proxy_parser_metric_evaluations_total{evaluator,reason}`. `raw_rows`

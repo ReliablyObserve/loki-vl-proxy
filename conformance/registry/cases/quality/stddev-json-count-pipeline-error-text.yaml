@@ -1,34 +1,28 @@
 id: quality/stddev-json-count-pipeline-error-text
-title: F3 stddev of a json count answers its pipeline error with a text other than Loki's (open)
+title: F3 stddev of a json count answers Loki's pipeline error for a series Loki names at its first failing step
 pending: true
-evidence: needs recording
 proves:
   - loki_api_v1_query_range
   - parser-error-and-label-collision
 consumer: explore
 why: |-
-  The perf smoke row F3 (`stddev(count_over_time({env="production"} | json [5m]))`,
-  set json-parser-error-fail-fast) answers HTTP 400 with a JSONParserErr pipeline
-  error on both sides, but the text differs from Loki's. The facet is not
-  accepted by the series check of quality/pipeline-error-series-chosen-at-random
-  (bench/ab/error_series.py). In run 48901964065 (2026-12-12) the base eab761ba1
-  and the pull request failed identically at 3h, 6h and 24h in both Loki
-  profiles. Earlier pull request runs failed on F3 too.
+  The perf smoke row F3 (`stddev(count_over_time({env="production"} | json [5m]))`, set json-parser-error-fail-fast)
+  answers HTTP 400 with a JSONParserErr pipeline error on both sides, and the texts named different series. There were
+  two causes. The proxy could name a stream that fails only at a later step; it now searches the earlier windows first.
+  And Loki itself names one of the series that fail at its first failing step, another one on identical requests
+  (quality/pipeline-error-series-chosen-at-random).
 
-  An unordered read could return a later failing stream first. Since #2311
-  the raw JSON check searches the earlier windows before naming that stream.
-  TestStddevJSONCountFirstWindowMatchesLoki replays the exact F3 expression
-  over 3h, 6h and 24h at a 60s step. Only worker-39 fails in the first
-  window. Another 39 pods fail later. The recorded Loki HTTP status,
-  Content-Type and complete error body must match with alignment and lowering
-  independently on and off on VL 1.49 and 1.56. The recording is in
-  internal/querycorpus/testdata/stddev-json-count-first-window-loki-diff.jsonl.gz.
+  TestStddevJSONCountFirstWindowMatchesLoki holds the first: one stream fails in the first window and 39 later, so
+  Loki's answer is always the same and the proxy's must equal it to the byte. Without the search it fails.
 
-  This isolates which window supplies the error. The seeded workload can
-  have multiple failing pods in that window. Independent error text for
-  those requests remains open under https://github.com/ReliablyObserve/loki-vl-proxy/issues/2167.
-  Keep the F3 comparison in
-  bench/ab/base-differences.json until the full workload is verified.
+  TestStddevJSONCountSeveralFailingStreamsMatchLoki holds the second: six streams fail in the first window and 34
+  later. The recording asks Loki each request again and again; Loki names every one of the six at each range (1h, 3h,
+  6h, 24h) and for the instant query, and never another. The proxy's answer must name one of them, with the status, the
+  Content-Type and the complete body Loki gives for that series.
+
+  Both run on VictoriaLogs v1.49.0 and v1.56.0, with alignment and lowering on and off. The perf smoke checks the same
+  rule on its own data (bench/ab/error_series.py), and its row equalled Loki at every range in both profiles in the
+  weekly run of 2026-12-21.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -44,19 +38,21 @@ request:
     blocked_by: fixture
     reason: "The case needs the perf smoke's seeded history, with lines that are not JSON objects, which the verifier's stack does not hold."
 compare:
-  mode: observed
+  mode: exact
   fields:
     - status
     - errorType
     - error_text
-  values:
-    status: 400
-  expect: HTTP 400 with Loki's pipeline error text, or a series the series check accepts.
+  expect: HTTP 400 with Loki's complete answer for a series Loki names at its first failing step.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2311"
   impact: explore-visible
   effort: M
-  area: JSON parser error text of a range aggregation (internal/proxy) and the perf smoke's series check (bench/ab/error_series.py)
-  loki: 400 pipeline error naming a series of its first erroring step
-  proxy: 400 pipeline error whose text differs from Loki's
-  planned_test: TestStddevJSONCountFirstWindowMatchesLoki (internal/querycorpus) and the original F3 windows in bench/ab/pr_smoke.py
+  area: JSON parser error text of a range aggregation (internal/proxy)
+  loki: 400 pipeline error naming one of the series of its first failing step, not the same one on every request
+  proxy: 400 pipeline error naming one of those series, with Loki's complete answer for it
+  visual: none
+  visual_reason: The panel shows an error whose series Loki itself changes between identical requests, so two captures need not agree.
+  planned_test: TestStddevJSONCountFirstWindowMatchesLoki, TestStddevJSONCountSeveralFailingStreamsMatchLoki (internal/querycorpus)
+  note: 'Reported in issue #2167.'

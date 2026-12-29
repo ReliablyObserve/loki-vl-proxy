@@ -221,6 +221,58 @@ func ServesUnwrapRejectedOnly(p *queryplan.Plan) bool {
 	return ok && ra.In != nil && rejectsOnly(ra.In)
 }
 
+// dropsStreamLabel reports a range function over an unwrapped label of a log query with no parser and no keep: the
+// the label's place (stream or not) is the data's, so the drop is always written.
+func dropsStreamLabel(sel *queryplan.LogSelect) bool {
+	if sel == nil || unwrapStage(sel) == nil || hasParser(sel) {
+		return false
+	}
+	_, kept := trailingKeepLabels(sel, true)
+	return !kept
+}
+
+// WritesUnwrapStreamLabelDrop reports a plan with, at any depth, a range function over an unwrapped label of a log
+// query with no parser and no keep: its series are the stream less the unwrapped label, which the lowering writes
+// where the string translator leaves the label in the stream text
+// (semantics/unwrap-stream-label-dropped-from-series). The proxy serves such a plan from the lowering when the text
+// carries the drop (WritesStreamLabelDrop: a stats grouped by something else writes none); the shadows hold it to
+// Loki, not to the translator.
+func WritesUnwrapStreamLabelDrop(p *queryplan.Plan) bool {
+	var walk func(n queryplan.Node) bool
+	walk = func(n queryplan.Node) bool {
+		switch n := n.(type) {
+		case *queryplan.RangeAgg:
+			return n.Op != logql.RangeAbsentOverTime && dropsStreamLabel(n.In)
+		case *queryplan.VectorAgg:
+			return walk(n.In)
+		case *queryplan.Rank:
+			return walk(n.In)
+		case *queryplan.LabelReplace:
+			return walk(n.In)
+		case *queryplan.BinOp:
+			return walk(n.L) || walk(n.R)
+		}
+		return false
+	}
+	return walk(p.Root)
+}
+
+// ServesUnwrapStreamLabelDrop reports the plans of WritesUnwrapStreamLabelDrop whose root is a range function alone
+// or under vector aggregations; an operand of a binary operation, a ranking or a label_replace call is translated as
+// a query of its own by the handlers, which reach it there.
+func ServesUnwrapStreamLabelDrop(p *queryplan.Plan) bool {
+	n := p.Root
+	for {
+		v, ok := n.(*queryplan.VectorAgg)
+		if !ok {
+			break
+		}
+		n = v.In
+	}
+	ra, ok := n.(*queryplan.RangeAgg)
+	return ok && ra.Op != logql.RangeAbsentOverTime && dropsStreamLabel(ra.In)
+}
+
 // rejectsOnly reports a log query with a filter after its unwrap stage that keeps only the rejected samples.
 func rejectsOnly(sel *queryplan.LogSelect) bool {
 	at := slices.IndexFunc(sel.Stages, func(st queryplan.Stage) bool { _, ok := st.(*queryplan.Unwrap); return ok })
@@ -337,6 +389,16 @@ type unwrapQuery struct {
 	// leaves as VictoriaLogs names them, none for one series.
 	kept    []string
 	keptSet bool
+	// rootJSONList are the keys of a json extraction list under the root identity (withRootIdentity): the query's own
+	// unpack reads those keys alone, so a key of the line the list does not name (a level the line carries) is not
+	// written over the stored one the series group by.
+	rootJSONList []string
+	// dropped is the unwrapped stream label whose value the stream text of the series loses (dropsUnwrapLabel):
+	// Loki's series of an unwrap are the stream less the unwrapped label.
+	dropped string
+	// bare says the query is a range function alone with no clause: its stats group nothing, and the handlers add
+	// the grouping by the stream (and its level) to the text the lowering writes, so the drop stands ahead of it.
+	bare bool
 	// dynamic says kept is the dynamic identity (withDynamicIdentity): the stream and the hash of the parsed labels.
 	dynamic bool
 	// ahead are the pipes of the dynamic identity written before the unwrap gate (Profile IdentityAhead).
@@ -510,6 +572,8 @@ func unwrapRange(ra *queryplan.RangeAgg, prof Profile) (physical.Op, error) {
 	var pipeBuf [4]string
 	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0]}
 	q.kept, q.keptSet = keptIdentity(ra.In, prof)
+	q.dropped = droppedUnwrapLabel(log, q.keptSet, u.Label)
+	q.bare = ra.By == nil
 	if prof.RootIdentity && !rate && !prof.StreamIdentity {
 		q.withRootIdentity(ra, u.Label)
 	}
@@ -567,6 +631,9 @@ func (q *unwrapQuery) op(op unwrapOp, log metricLog, field, conv string, prof Pr
 			empty = true
 		}
 		names, narrowed = narrowedFields(field, by, empty, log.resolvable)
+	}
+	if q.rootJSONList != nil && log.unpacks == 1 && log.bareMask&1 != 0 && strings.Count(log.pipes, bareUnpackJSON) == 1 {
+		log.pipes = strings.Replace(log.pipes, bareUnpackJSON, logsql.PipeUnpackJSON{Fields: q.rootJSONList}.String(), 1)
 	}
 	pre := log
 	if narrowed {
@@ -724,10 +791,11 @@ func (q *unwrapQuery) text(log metricLog, field, conv, keys string, prof Profile
 		service = translate.ServiceNameGroupingPipes(prof.Caps)
 	}
 	// The gate is translate.UnwrapGateForBase written in pieces: its form follows the log query's pipes and the
-	// key pipes, the text the string translator chooses over (the derivation chain and the identity pipes ahead
-	// of the gate define no unwrapped field).
+	// key pipes and the restore of the stream labels, the text the string translator chooses over (the derivation
+	// chain and the identity pipes ahead of the gate define no unwrapped field; the restore extracts a stream
+	// label as text, so an unwrap of one is read as text).
 	var match, convert string
-	if translate.UnwrapFieldIsText(log.pipes, field) || translate.UnwrapFieldIsText(keys, field) {
+	if translate.UnwrapFieldIsText(log.pipes, field) || translate.UnwrapFieldIsText(keys, field) || translate.UnwrapFieldIsText(log.restore, field) {
 		match, convert = translate.UnwrapGateParts(field, conv)
 	} else {
 		match, convert = translate.UnwrapGatePartsStored(field, conv)
@@ -743,6 +811,10 @@ func (q *unwrapQuery) text(log metricLog, field, conv, keys string, prof Profile
 	// resolved the unwrapped label or a copy defines it (a stored stream value, a json expression).
 	b.WriteString(keys)
 	b.WriteString(q.ahead)
+	if q.dropped != "" && (q.bare || q.groupsByStream()) {
+		b.WriteByte(' ')
+		b.WriteString(translate.UnwrapStreamLabelDrop(q.dropped))
+	}
 	b.WriteString(match)
 	b.WriteString(convert)
 	b.WriteString(translate.UnwrapFilterPipe)
@@ -762,6 +834,27 @@ func (q *unwrapQuery) text(log metricLog, field, conv, keys string, prof Profile
 		return logsql.GuardReservedFieldCase(b.String())
 	}
 	return b.String()
+}
+
+// droppedUnwrapLabel is the unwrapped label a series loses: a log query with no parser and no keep. Loki's series of
+// such an unwrap are the stream without that label, and two streams that differ only in it are one series
+// (semantics/unwrap-stream-label-dropped-from-series). Whether the label is a stream label is the data's: the drop
+// removes it from the stream text where it stands and leaves a stream without it as it is.
+func droppedUnwrapLabel(log metricLog, keptSet bool, label string) string {
+	if log.parser || keptSet {
+		return ""
+	}
+	return label
+}
+
+// groupsByStream reports a stats pipe that groups by the stream, the only identity that holds the dropped label.
+func (q *unwrapQuery) groupsByStream() bool {
+	for _, p := range q.pipes {
+		if strings.Contains(p, "_stream") {
+			return true
+		}
+	}
+	return false
 }
 
 // rangeByLabels are the labels of a range aggregation's by clause as VictoriaLogs names them; empty says the
@@ -841,6 +934,7 @@ func unwrapVectorStats(va *queryplan.VectorAgg, ra *queryplan.RangeAgg, prof Pro
 	var pipeBuf [4]string
 	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0]}
 	q.kept, q.keptSet = keptIdentity(ra.In, prof)
+	q.dropped = droppedUnwrapLabel(log, q.keptSet, u.Label)
 	if !prof.StreamIdentity {
 		q.withDynamicIdentity(va, ra, u.Label, labels, prof.IdentityAhead)
 	}

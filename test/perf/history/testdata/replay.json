@@ -1,0 +1,447 @@
+{
+ "scripts": {
+  "bench/ab/history.py": "96bfc5802934e1de1eb46cbfabc541c7147723e604d611d98757f1bf96b3588b",
+  "bench/ab/over2x.py": "e4783a8c4ec9f2a89dfaef05a38baf4bc53b29b0f62ddf8245628b991417293f"
+ },
+ "steps": {
+  "2026-10-21": {
+   "acceptance.json": "82087ae6afe3898822d9e3da5d80eac6bab3aeba2e569bbc793b605dc215e59d",
+   "alerts.json": "c25d5d1ab15d21dbdc4b8b12d218959159d9a95ee6076716ab7d1698b0cf78db",
+   "alerts.md": "381475aafaec002083caedbd1f2f9fbade8a702f13ac93c676876907d3dce179",
+   "body.md": "51b6fbfe15f6ddc9c692b8c4927ba0b3c4cf6f6eeaa9d74015cff8567750225e",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "18ca25bf7f5945364eb2424505a8c9bcd850680bcc1f42e36e061f29475de58b",
+   "ratchet.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+   "trend.md": "c8ea18ba45bc9f29c771618f7d60c734dbdde0fafc28e3de75a4fe5b093b139e"
+  },
+  "2026-10-22": {
+   "acceptance.json": "1991eb45f3dd100608e68212ffcc69d9d5bdb0d2f8fb8e0200db5be99e240465",
+   "alerts.json": "edf228525d837a2e970bc5c2e4405d38242a44dc49da114e3c159e913232f66b",
+   "alerts.md": "ae62667e96ed7dd9c45b1b68d51c36aa7c0f7163f2d2fc990bb3a47a469b04e9",
+   "body.md": "c27f65f514bc5e243cb324c2427bc7b1d73b4dbe113085df12571019088b1a2f",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "3bdfb9b9232fd89b17f9cbb6f76e6e85681d28f3b32d80ddb9edd9e6717ce9bc",
+   "ratchet.json": "580d1acd6c6f399ba9f6c8f19ca91899229f41a33714f3ff0a71fc3c143ab74f",
+   "trend.md": "327804e29c6bc1bcec2e5cf02252589525f7c48819c47dcc32585484a92d7512"
+  },
+  "2026-10-23": {
+   "acceptance.json": "16e02ae7719d6c93f37352922cbdfa48587780bc99fea44da4ed2dfbcb50a569",
+   "alerts.json": "37959405eb7ae3a6efbaf8b04eed414d76280a808738e65ec5c633ed85ccb564",
+   "alerts.md": "b362172a7af871b2b3bfe0ad1aea6f2bf862ea6c74376091258054134f306c5a",
+   "body.md": "5dac770dc3f9a0b2649a8d864391d5067847f00b27e15063a381172528ebb8ac",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "c18fd0e6dc8d9d5fb0c35113a0def7442b53378d6ff2ac53b868879997adb0da",
+   "ratchet.json": "948376f7b74d4dea8e5a9a6dec50ac42b39666237aea1fc3abec980b99457070",
+   "trend.md": "f6585adb7ae9743f14710b69f6d2127d7c8c95353a50fad0fb68fcb93915d23d"
+  },
+  "2026-10-24": {
+   "acceptance.json": "e7d9f4fcd1c725fe29df5cfb4e01e269297132c1e38a8fb32c7162b2ed5656e6",
+   "alerts.json": "c41d1da792c60fd565fa492a7098c3655c041d9b310c0bbbe4e415dc875fbc81",
+   "alerts.md": "b5957d3e448e7040613e677fcfc6e3df6f4fb52debed698af49e2dc87f10f812",
+   "body.md": "ed87d7c5abb81a158657460167aea797574cc57a5a376e6983f779f0ef0a07b2",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "410b55097019f0a9e6113fb2a2dc932b5a21160cfca08c17a00816e1c1be8dee",
+   "ratchet.json": "168cdfe6dd3a19b361c1a855beb52a1184aec47e01718f2ba9fc71fb2bd455e9",
+   "trend.md": "f5e446137d34fc93fe8a4be17d56a5ffaf0c97de2efc7e87df27f305f25e608c"
+  },
+  "2026-10-27": {
+   "acceptance.json": "9a734f22e8b6f16bb2a9ead067d03612e2e74a483e21774d792fb2260893fa50",
+   "alerts.json": "bf8f36f764459a8d659e68918766dbda3a967199245c04c98b0980bb3f96c04f",
+   "alerts.md": "050293e85c6ebfa677791d879e11152831cd5bb294c69bede191803084e75691",
+   "body.md": "37da2e0967c122c03e4017b650d363e7eb4fa965bc1d1d3369b6889d21f9f27d",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7573c074cd79a90e849db813e49faa2dd8c20f37cb4de8cfdd098f3403e2390e",
+   "ratchet.json": "c4bce3721881c1b0a1841a871cffabed2e52d8bc32dc5e9a5e4349b9ef9e2566",
+   "trend.md": "391a39be10c5d502fb16c16816cf52f4486c2882513fa1b25d27dbf2634cd24e"
+  },
+  "2026-10-28": {
+   "acceptance.json": "183427dd3f0b1de829f44177640820a0937942c7c95d36bab837a5c1bf292211",
+   "alerts.json": "7fc2de628562b3b72f85536b18ac4f1973c5c73213e12a1f222216545de3d482",
+   "alerts.md": "480d6a46d5c9ee190fefd692a37d414300248b11b529ac8ec23525441778e3ae",
+   "body.md": "72c5698520d88a41def5a4f5004fd5577d3ffc71529da50de4d30af3337edc76",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "1e99b44de9a9d78bf43978e4b0d13e94416c6375ae827054598b61bc67021a41",
+   "ratchet.json": "7422add303d96fd5176690cf639fd0c643e6c5cb1441151250238eaf6ef2c230",
+   "trend.md": "e5e85cff9875d429f1cc35d145864a0f0e17474d0a3704ade62358d1d19b3cfc"
+  },
+  "2026-10-29": {
+   "acceptance.json": "9005eff7cc2eb6a1b9562c05f684eeb7d749428733cf8e3fc698891be5df179a",
+   "alerts.json": "15547a1fd1de0128d5c8c6307ee7916d57799ab7dbc15f5b2c04fbff4e0652e8",
+   "alerts.md": "717d8e95215f39678787dfffd22acd63fe883ae31673bd048abd343a642e544e",
+   "body.md": "988464856ff7af6e5d045786ded0cdc4b3821c1cdc84593d97558d2cc2f11c52",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "1e99b44de9a9d78bf43978e4b0d13e94416c6375ae827054598b61bc67021a41",
+   "ratchet.json": "fd9fcd9beeab348055f1a7bba0c5f504e1a83ae202df793de60a2a1d5dd7dbb4",
+   "trend.md": "38e9765b13040ebca44d97983388ac973938cec4b1377229761cb3bad0eaaffe"
+  },
+  "2026-10-30": {
+   "acceptance.json": "ba385a4a5dc22c2ad18d2ea0ba13f3acca8a0ab066a64c7818539790cd6d0776",
+   "alerts.json": "4d8860c079ef895e6c503234ad9720e222d0e4dd0139dafa4e65241939ed91fe",
+   "alerts.md": "92a505d5faec9e888a183f1ccecb29308b533cd1fe9a6b2a41deb46e1db529e1",
+   "body.md": "e3506cc0a221fbbc91f1f97faa3637e33dcc202d46afe77306a637dbdbff7e08",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "c92f782922eb95546cc8991b475b4c3b7635feabd99f64a18403a0097ece23c3",
+   "ratchet.json": "c468690cd160cc3088dac4960a1a548e84f589dc6e8f99a151900f7da2959baf",
+   "trend.md": "0c718f0e261dfcab497a839d45ec81f3161ddae41dc8fe0bc6a01c5b3c3b24b2"
+  },
+  "2026-10-31": {
+   "acceptance.json": "54a655a98a2c986b75088271b263f12556ede9fef5de1e01cdf40b43733a3981",
+   "alerts.json": "d69c1e78ed0be064091767dcadb5319ab9c4fc396fb82abcb52fd7dccf63e57c",
+   "alerts.md": "d3fe5cf0dc64168ce2cf7d7d4489641e27ebc941a7e1a5c6f026f22ca1d1b0f6",
+   "body.md": "7ccdb448c42c6611149bf294033a5b80d46ddf5040b46a5b8befd296f0293ea0",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "c957464c51ffcfd2cad8df3db8f926b49325dff425231bfb78b87202526118ed",
+   "ratchet.json": "ce53e4086c69562668fd2687a836af2d300c47832e4fe50d4bfb94454540a2f5",
+   "trend.md": "053260d4e492bf8d8564550436b09409f3796d3df0f9b0694247211a5d6e1af6"
+  },
+  "2026-11-01": {
+   "acceptance.json": "ef610090c492d3ff45189a86664649882795de0669c66938eb8187021168aaab",
+   "alerts.json": "d0e58224b836051eea538f1cf3a8cdb2326327d820b6a788db754150599e7463",
+   "alerts.md": "ba9b82722623cf06ed9b73911fc1474090ac6c046daa4fb4620d221c0dc97c6f",
+   "body.md": "2bc796d4d068e3d622920e6e9a398d8caff91f7339760f040ec0dd85fea2c279",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "a2aef27065b6e16ab90196483b9157a793264716976350dd5db9e43acaf70bc6",
+   "ratchet.json": "7e84c657f3a96493572ce9b0105e13d98e9eea06032ff7af4e3297e301989a7b",
+   "trend.md": "51e69da15f7a58707d68dc60cf11b21e3c19a471a6a1170068734b17a42756bf"
+  },
+  "2026-11-02": {
+   "acceptance.json": "ed216d273e8780dda40062be2c89ae512417b80fb15fac1c7cf49d72e4b5b2b6",
+   "alerts.json": "4a26dbcef04719f8ea3ca83a4597cd1b3aecdc18b9e4739fe4803a1cdd2995c6",
+   "alerts.md": "36dfc6bc017959bb76f6e2f91baeb9545da2c6fd7a1e63d875996cc56bd3af46",
+   "body.md": "ad66d96f9c28eb7c92a0275076115a6be8ded7201a254a7d934cfe6d87982987",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "267134b145b388297f9a01e88eb0cdbaac3d9fc65c8f3a876960e0bc675cfb5e",
+   "ratchet.json": "b04e524a2d0b0a66b88a2e9c33079403a1330dcb339a04961cb355cf2d64c3a5",
+   "trend.md": "542ef3f4cd6585cc9d291cff3b8121aa9f596987e258ddb0d60ddf3e11254a6e"
+  },
+  "2026-11-03": {
+   "acceptance.json": "cf0404c972a5a87a48888230c9469ccc6eb4ed651314c94183601226101c6cfb",
+   "alerts.json": "3d44c2db5efe7c47c11d6c5253155d818c23477b37c893db16ec397cb99456a8",
+   "alerts.md": "f3cad6f4c00263f31799f2bcafd020d0bb5f469861cf273842db4f01967aa919",
+   "body.md": "472b01a32614cf1227403123f7aea166cad70c3801e6592623707f4d0c02983c",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "911c0a4778a1ab9f0760c8f2b11a315e55a315c4d8b2f57475e400d8c88b2f32",
+   "ratchet.json": "7d25905d682c34f360471f880702b782ee5e123dd978bcaf75c6c2c28a454311",
+   "trend.md": "e33013086f6c1b9dd8404bc7e2e480bcc63a8846483fe53f9640f3ba7bc15fbd"
+  },
+  "2026-11-04": {
+   "acceptance.json": "5d8a194a69dae1072e689a9c337163dcf169a06e7a1435cc5063124c494e2a81",
+   "alerts.json": "d2638e8a106ccc30cb6da60eb479b46d7b0f50c4d8f50a13bb48f0edf95c1433",
+   "alerts.md": "e20530b20aac8803cf57f3d8a79cd0f6124ac0e8b839ebd00e9ed7d30a8af0c0",
+   "body.md": "8bdac7602a41de98d8d1ee4226771b969159510c920048263163889bbab383a5",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "1fcc146728d67faf77332bc26ac69810c7355436179b0cc43d9cbdd25df09ca5",
+   "ratchet.json": "c067e80b41629f447756306033d829af776b3d5775c8ade367296aac1eca3e16",
+   "trend.md": "3871e3c672f85cedb9bf620d3b5b57e3f7b879fad2549be7b1136c0795a045a3"
+  },
+  "2026-11-04T16:42:56Z": {
+   "acceptance.json": "00c46f4002b7e67f44868c570205be8cf189562065a175e820047b0c14f452b1",
+   "alerts.json": "ae32d06a1fa352398304d62a711a1beebf0d1f58511d0bd603f512eb71348b88",
+   "alerts.md": "dc1fdc095507436d2203312495f8d9244966cca8f816ece31d61d20306ca7300",
+   "body.md": "2aba513856f9806261899a7914d035bdb17e4558343f99cd37230a3c0a8b9ac7",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "4da30eb9829df22980d34e8eca130d1db4869db044259745e0b9d7fcf6e80d88",
+   "ratchet.json": "476d829040563c01feda8b66702f53f67744c4e3f61db0d5e238aa29ffabcdf0",
+   "trend.md": "ce768607c5e0495e06c316ebb88d737e53cfb469e8cb96b419a6c9c3809b3c2d"
+  },
+  "2026-11-05T03:22:31Z": {
+   "acceptance.json": "e23219a2d88619a3f7037e58f3a5c0f4e70c63df47b9fdec83a64839cedc9a7b",
+   "alerts.json": "1fb9e68d4086baeb4a4e684ab065eaae5350d6bc1c54cbdf9cfdf952999d5ffd",
+   "alerts.md": "e2fa21cfc0e7add926857b5cf8eada2c044acf19fa0e30fc486aed0d2f870420",
+   "body.md": "ef0e7750aeb1d3ac87654e2af51893b229375e660f5640d05fbb2d4999702f80",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "a61ce2f9366975c764ac4c78db85fadaf8523a9b407001575704bae00a59cc52",
+   "ratchet.json": "22c3bf6f753a7c55d2ad194395b3140b3b406ce3e0109ca4b6b8cda580a8a746",
+   "trend.md": "1809f7f1509558e35d32d0ded8006bcb650525516f61f7c02bda52c17c50cb2a"
+  },
+  "2026-11-06T03:22:00Z": {
+   "acceptance.json": "1ff9b5f27c17d66728771ff99701d079e9c8b8174fbfbfb5984272f3131be0dd",
+   "alerts.json": "6faf77188b42f49c0b35eafe4890cb9654178e0b4f7f463fa33a185d7f70044d",
+   "alerts.md": "7b1cc8a86e1c238f06e6ced2579589c22e906411acdc8412649b07a0e7a0dc7c",
+   "body.md": "1bb92b719bd9c3748bde22b1a2facedf872f21b3c46d878876e70d0c66f6a362",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "1eb61622ac675860719d2238b71bf6b8652861576a9d59cde66a8c299c7bdf9f",
+   "ratchet.json": "a6f69a792ac07a41e7c43970f6c1cf995d5b8f7dffcf813554ff91a700e5cf36",
+   "trend.md": "14e26ec4c08ff3bbde5c36e5a746e81c0d645775996a452b5a1b0340e33314ef"
+  },
+  "2026-11-07T03:21:07Z": {
+   "acceptance.json": "87a7a7e944908a121ebf856e30aaf7f82f9cb443c04186dcee5bb3c1cb6d94ea",
+   "alerts.json": "aae22ecb9e0a0b61e0aa27c4cb49b7c089be2be279625dc992c08789e8c2634c",
+   "alerts.md": "2c59065c701d5552d9e587327b731b68901f6ec3a1d158e5bbf75434cfa5dba8",
+   "body.md": "5c9399d6fe36a4e73eaab9149e398eb0ac13f1a49375542eb9c3ccb4e63ef950",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "3161502f3990653886fc5e1371d4de59b83b394156e487ac1b638a15961140ac",
+   "ratchet.json": "d851c4b698cb9775e5ca591d18092b614bda32ca298a9103719e265ac0e07f26",
+   "trend.md": "7c4bce356faaedfc9fb03ab740deb1918c14ca318310f0497c9efc7164c09259"
+  },
+  "2026-11-08T03:22:29Z": {
+   "acceptance.json": "6dc00b951e74bb1dc12c8296208185bc31673353c4dd7ae90a16c9c3d89210b1",
+   "alerts.json": "bb87763f5f79825b1813d910e31d04c89ba340991c9660d53b1e6a4fd5f35e58",
+   "alerts.md": "e2f13be320d15da25697dcd94daefefeb3e0c29791b51cbb8f25fc26ccde2908",
+   "body.md": "fbed0a402df35c758f1780a971f322ffc4cd3f89cf37b37d319ff562c0db75d8",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "3668a1ddba189870ee362552b0865fee2ebf4ca8f3b5a76e4fe1800fc4b2f60d",
+   "ratchet.json": "1cc4afea541894844108cd559ea42756f9f3235a708c45689ffe9eda8d663e43",
+   "trend.md": "0bc9697bc5ae9483215697ca2ef1cca082408bf40f85f58c68b1a7108a6f8128"
+  },
+  "2026-11-09T03:27:00Z": {
+   "acceptance.json": "2eaf4563c605876299e25a75ec318968c3be973cf68a13af054c12a142bdada7",
+   "alerts.json": "320b22520b2e19a74cfe23452629a41eacff35248afbc80f66e45f102f1fd669",
+   "alerts.md": "9a3a10c1600513085d090a2a8f18dbb2149bf304f4d10e881a802206859cccf5",
+   "body.md": "14d155eb382a40a0ef7a5e2c32bb3008bf5f83c1b2b721acbd1b4f6a625c0130",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "c6adaea51fb005d377ed773e0019961c1c40c15d4157d8d07a92f114b1891bb6",
+   "ratchet.json": "394ac1e8f9abaea5b4f283c66aa53722751f00c63c192e1ec6709af92b05cd2a",
+   "trend.md": "bdb143854349fec12f28da1fce04177549e6928c4fa46e92db901ffb798807ee"
+  },
+  "2026-11-16T03:31:15Z": {
+   "acceptance.json": "d23249fece5791a0d57fd42907587f1518608a6b5ff02eea3e9dbba8f084954b",
+   "alerts.json": "847652fc1bf6ccb0ca0a9084d0c02a106c53f2679ba904ebd4c73f501813439a",
+   "alerts.md": "22d73d19ae9d78a85855c585f27cc6dff4d1d28027cf5726e0a964bc903d43f0",
+   "body.md": "89d668c0f8969ac087d9c0f9e660fe84e8fe57e712083740af4f7335adde79ca",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "a9bc90ea3d971bf479437a825d23f3af753ab69e631d56c59e6821905eb95e5e",
+   "ratchet.json": "1a9b99cdaa48433831c2d0d07fcc84580ff94e8755685370dee7a48553ad2e2f",
+   "trend.md": "c57e31142b6e6dafd2df8ab1d91f20ff0d7ebf9a20116d634b533056c5bf7df4"
+  },
+  "2026-11-23T03:27:42Z": {
+   "acceptance.json": "3e1f0e95174c109d0a4ea79e41a53ce69e6ef786bdb79d11eb9b4e8d2a94d7f6",
+   "alerts.json": "4a59e8bfb23bce501e3d74ac0307a3eb5a443ab8ea6671f8364070f96d3ea143",
+   "alerts.md": "6704f4ee7f86005cbd651424436bafc5145b183cbf0098e3a1e9785a23c93ed4",
+   "body.md": "c74a697efc9290f2ff962632ffd76f2f5c0c410e6130f75dc0923aaef2792c67",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "0afa97dd186bad6f2027e06383e8fdf14326142aaf9697b159d6967423a982ec",
+   "ratchet.json": "c4fa6190b3808d425c1de3fafc251b155250364199b627a13311edd5b887cf87",
+   "trend.md": "52791136692fee9640d2a7d94bd4f4df35591170972843500dc6b573bf697a0a"
+  },
+  "2026-11-30T03:29:38Z": {
+   "acceptance.json": "d37cb317a7de4cbb9a995039e1da02a2268edf87c1a13738380eb3995e7058c5",
+   "alerts.json": "f9330e1f8105b0f31b2df20211ff05e019490a360a12e4079a7bbe1b80c9d0b3",
+   "alerts.md": "f6fd5ce9c7b2e268d5c0dd7eb6d8c9daf51ac2d37994979fdacde77b586f9229",
+   "body.md": "52fea59dda20e8249012fbfd4f8f9f107b57cec0aa703f6b14447f989cb490e5",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "4c4f2255c4910c68daaeccff3f7c34365e7f89e073e1747651d303bbdad4366f",
+   "ratchet.json": "3b9eb4f0d2b0728192250b6348e1f0407f17bab65602a5ed252c50538c8195e7",
+   "trend.md": "aa14bf34135987431a348afa9e280200246754cd83cd42949b431ae046aaac54"
+  },
+  "2026-12-07T03:28:53Z": {
+   "acceptance.json": "592560661a30e10eb16380c817193b5d8a1bfd33f5584f4cf7d154d75b1d11b9",
+   "alerts.json": "6252bc13f09d406bb6bef408775981be59fd4dc53407f22551e26dca09a1e0ab",
+   "alerts.md": "4a492b3c554073435107efc0cc4179050706517468f08aa2d1d686e5cd955c2c",
+   "body.md": "0099df6b8aef18c85621c0dc23a5d2f9defb799e6385f82d2bc4c737d4c1151c",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "fda7623e4617f0d99392e03d9db0d4f64b2d068c591349d8ee83bd0d3e51345a",
+   "ratchet.json": "9322f35d9d9e37bf5a7f1c75e28fc9b20e5dfdeb0f29571fa6a4687f0b5f5307",
+   "trend.md": "bc9fffe28f75f4df36a2bf0cc8712dbcb1df19543e66e80a0a17bcfb2302c7e8"
+  },
+  "2026-12-14T03:34:24Z": {
+   "acceptance.json": "476628925a8ec1234f0f2047ab4d7668c102cf7a33559cc128414afc443823ca",
+   "alerts.json": "e158af06dfe80dd5cc090e92a17b4aeded75c4c78dbf7957a2171a33f84d7b2a",
+   "alerts.md": "14f85b01c12477457eb1ef3293a1d0c2579efb107ec4aeb07898059c3a17d8c4",
+   "body.md": "7bbcb9876a84dc0cba812590bb51404a366d63080fd97dafc654a66ff68cf9d4",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "885ee187a5fb5426aa577780b8d7a7a7863905e4eabde3aa218e3d51cd21f56c",
+   "ratchet.json": "4add1c0c88db481c00bd30f7238dd4229b58d60a8212d6c064234fa5c6d939b4",
+   "trend.md": "7a0b43f8e8ac399bd0ce30039af997e255b2bde7b4a615fd00f89654132cd61e"
+  },
+  "2026-12-21T03:26:58Z": {
+   "acceptance.json": "065390fbe18956977ec9fa753e236a78f9492fd1554bbfebab02a4d001cc54e3",
+   "alerts.json": "2f37f171664ea2b93af6e4eaa4c14adc736889070e8b136d044cbc1a881f310f",
+   "alerts.md": "aabab74f5d0e599bf1a5200478d46fdab1255cbba6faf3a055b707aeb65d8df3",
+   "body.md": "af92c02e272edefe182a7395fbee22897b47242c55f50ea1028c2e47769f3a02",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "ab63758aca63ebd979f8e7bfcf6417dcdb65cac33343a187473a4f1c8a374366",
+   "ratchet.json": "af65a302545ac335187165778dc7ed64aa8cb9a810542542d94a2ef782299dbf",
+   "trend.md": "41404d564afcd9ab4303a40bbf4101fadf0939134d3b1de5e7ef50248f9ef34a"
+  },
+  "2026-12-28T03:27:18Z": {
+   "acceptance.json": "76c921ade3838d86f970abfc435e8364213ed5ab63fca03332160d270e150a2f",
+   "alerts.json": "861211f2cd1163f7e2561d83213504324482d5cd978e752ecbc93f8dc417f6c5",
+   "alerts.md": "8bd15afad274b786a0673ac650026ff7fcf070bcb0da5ec9194dc9ba54b3268a",
+   "body.md": "9b0fcdbfd3c58294b66c6922673eea54ecfe9204e336eb715a4f28c5ffdff4b1",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "4d23a118695e808b412bf38fac13741538d286fc3665cdfcb6d38f406b233190",
+   "ratchet.json": "a158a00ef89ce901ea9e914d19446ab4dc05d862b50251dd0525d35c9e6a6ca4",
+   "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
+  },
+  "a build without the setting": {
+   "acceptance.json": "c2a0b27471cd9e9132b6b7a09eff0e004e659a1bf711ca17363a0e57e1ae1409",
+   "alerts.json": "ce8e1514f728ebfd348fbdb4f92e8990bfed74cfc756cf844ca8df6849b6cb42",
+   "alerts.md": "fa09775da38be39e6b9919a6d3b2e04135c421d28c75713467d631b3673cc767",
+   "body.md": "9982dcdad613b439665dd3f97ba43c2ff0619b68738e1b35e7f82beeaac2c057",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "c96844e0bdd20b8da7f69796e675b0fe31a17f15ea18b770294463bee7f384ec"
+  },
+  "a cut-down run": {
+   "acceptance.json": "12a19f7b77b6e83f30638710b7ef380c9086527b8469fa4ebc32bdc054042b52",
+   "alerts.json": "82dc90230699184cae18d46eb5d3464872544704693cfd83bd240d28fcf97859",
+   "alerts.md": "8a4536459892da499a38891f9d5a8d22b13614ebf429a275bb59ac9a639f1385",
+   "body.md": "8a4536459892da499a38891f9d5a8d22b13614ebf429a275bb59ac9a639f1385",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "901c16a4c95e452bd0f73330f62d4fa625a4958c73d7886d472d32075ffaa625"
+  },
+  "a fast proxy": {
+   "acceptance.json": "bfa2919b41dfbde85c8d2d8e17214eb56c714286ed501fd3ae8d9ecfaca98744",
+   "alerts.json": "1274df81089ff3a05fd7e85d4821fc5d4b14c18bb8d5653e9e5ce27310d2fb93",
+   "alerts.md": "069fc5240475b1c5a625207b1b49bfab0394054682e748292a3876289e6d173a",
+   "body.md": "b3d2ed55006beef5b8b7f699e89d8d46f53b26fc557acdc0ed0319988304fecb",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "eab703135316dfbf61008f27b5d2749b68a907ac3bc3b38487c28d8669f39788",
+   "trend.md": "84586e9ede9c0cd14052010c428262492fcdf7988085a408d1cd9281d2b63aab"
+  },
+  "a ratchet with an unknown set and a broken entry": {
+   "acceptance.json": "76c921ade3838d86f970abfc435e8364213ed5ab63fca03332160d270e150a2f",
+   "alerts.json": "9310c99989603abce7b0367b87bb736d12e54b7d878ccf4ed5b7969383153512",
+   "alerts.md": "1c1ef4b6f8af9afc85d38d710339a20f3a17d8b046871fd5d196d13c55db5c35",
+   "body.md": "ea26a02bfd34e3375e1d991298cb18d1cadec8dbfdbe33bf0c3f387acc374500",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "ratchet.json": "15563d23169a1acb5d7c3368de1b4cbd1a0daab03e317b0aaa2b516f7edf8b1b",
+   "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
+  },
+  "a restarted Loki": {
+   "acceptance.json": "76c921ade3838d86f970abfc435e8364213ed5ab63fca03332160d270e150a2f",
+   "alerts.json": "c7d2f365cdb5fc57c17fd583857772eb67566caf98512309e9f4323751c26ede",
+   "alerts.md": "b826d72b62682bf1a064490f14970bf033938e23ee099b623c59e69bb89a1a57",
+   "body.md": "ed6fb6761a5667b83915e3e0bfb9bde24a05d7d9be6b5f2095649f0daeaf7d4f",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
+  },
+  "a slow proxy": {
+   "acceptance.json": "94a7ab36f0f04967018945dba802f7c9e2e4e86c5f84505793acd81e7d801cc4",
+   "alerts.json": "bd32a0f3cf9073facb31d882162cd65723ac66f7c468442d420b96f49162bc57",
+   "alerts.md": "053241edf34ae28ebf2413e907a055dcef368b9bb0ae7db852aa648dd731a951",
+   "body.md": "db4073c548f9763db4120a71de81a25d51096efaedf83e75b9fc2bf29eab1ea0",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "d9f9e46d61166cffb50722caaca40324e4dfbff2a19aa33daf565c315536631b",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "a4dc711cf1faca0669d016a57038ad17126b9e0bb3a90554c84f33b2b2c7549c"
+  },
+  "a slow runner": {
+   "acceptance.json": "bcedf22b932e54b87009bfe18107de2e1e6a3f7200bbf2de3beb226922ee8af2",
+   "alerts.json": "abd4177b848dca9a2ff5ab8f45c120e98f7c404ab119adb90c35d6779388e743",
+   "alerts.md": "05ae68775f70bfc5b8d2814f303180a5305cee3bd382f7776263c131db55523d",
+   "body.md": "d5ebd80602e84446e89b1f313863c724b8b2c5b2a459967c1cb426abcc76a057",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "9c79a86e158dbf27087fff24406ffc31ae1bd3ec25cdfb4d9d3ffe0443f98e16"
+  },
+  "an invalid run": {
+   "acceptance.json": "12a19f7b77b6e83f30638710b7ef380c9086527b8469fa4ebc32bdc054042b52",
+   "alerts.json": "82dc90230699184cae18d46eb5d3464872544704693cfd83bd240d28fcf97859",
+   "alerts.md": "8a4536459892da499a38891f9d5a8d22b13614ebf429a275bb59ac9a639f1385",
+   "body.md": "8a4536459892da499a38891f9d5a8d22b13614ebf429a275bb59ac9a639f1385",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "e5092f901a156298c2925210b688e7b32c9adf4a1d2c277b450bc42197e55b5b"
+  },
+  "append full": {
+   "control.loki-defaults.jsonl": "bf60fafbfa9dfc3a76b2d165b79e88fd4cdc785cb28d8364e213619424cf8baa"
+  },
+  "append no rows": {
+   "control.jsonl": "d6f16612c46a61b3f0de5878c9da2408c7669a8020d2530f59d827ab84b70da8"
+  },
+  "append no sides": {
+   "control.jsonl": "2a184b8114c91bcd97aa6f5d924528fbc1c553d34f41436aec59dc25aabd4d63"
+  },
+  "append plain": {
+   "control.jsonl": "11993dadc4b37e1ce17ae4a7494101e40281eb097770bca4938e30b5df91dc14"
+  },
+  "failures": {
+   "acceptance.json": "6623da58f9009dcbcc7e4c48861eae7e2d20d9ad39efe0287829fa5fb49b49c8",
+   "alerts.json": "05cfa1eb42380358a1b23bac381d17fc52d8d7b63c1640e783fef98d75f9a1fc",
+   "alerts.md": "8d6048c5186faecc74a2f3ac1f71757e2a6e8450028fd13a530b08129212fd8d",
+   "body.md": "fb72fdde0c6e46eec489ae83f00fdf2059507876ada52d9194a380aabd0e69a8",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "5c6ae280c3dff6cb8518e146b960002050f1f9a2dac36a89e4c538abbbfd81b8"
+  },
+  "no build with the setting": {
+   "acceptance.json": "ea2273d3e67257cd08b6bc3e69e321fb188f8efde3513b14b337f5506bd72982",
+   "alerts.json": "3bc1f676f7ea15fcf93defaebfd159a163216222b937582b7c6bc9929189ce14",
+   "alerts.md": "2aaf30f986e2987384699c19bf6e1c401d844d105304432a46987d527c5490cf",
+   "body.md": "2aaf30f986e2987384699c19bf6e1c401d844d105304432a46987d527c5490cf",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "612bd418fc828e832ee4ff69bcc642e1749304262afc2b46e97fe0b7e1239795"
+  },
+  "no commit": {
+   "acceptance.json": "8c132c39d443f28162335b7bffc9c545632dc16bcbc9fb3444abf1ac65ed19e5",
+   "alerts.json": "6c07c808ccc1dbad141a76a149a11c446eb15d7095b98f6c97d787e9a5ab214e",
+   "alerts.md": "b86ca9e700d160cf122d323170cbb2b54162e35944cb4fa6d29f09c7c9462860",
+   "body.md": "27fe207b9797bb68d355ab961eec6a74e45173ef112129c0af9281149a03978d",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "f5e2dd807bc2a4db950e08894f4701e3d0faf79c1b3be9a70b641fb5eadd0528"
+  },
+  "no history": {
+   "acceptance.json": "b597fdd10f6c5758db459f3f50d0173e100e73fcd73227c7c76d9d52c0f1c9bb",
+   "alerts.json": "8af7ab851ef27775c309ce382c70e98ba41c4a3ef9fef894b6e142ae4c1561ac",
+   "alerts.md": "be46e2a4554b46c62b1e4e873043d96a27d719672ef1c6a3ce1d6f9f0beebc36",
+   "body.md": "be46e2a4554b46c62b1e4e873043d96a27d719672ef1c6a3ce1d6f9f0beebc36",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "ratchet.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+   "trend.md": "267a82819ecd629b7c02d8d3d350971116b820833d2681800644cbcc0d55bf36"
+  },
+  "no ratchet and no list": {
+   "acceptance.json": "76c921ade3838d86f970abfc435e8364213ed5ab63fca03332160d270e150a2f",
+   "alerts.json": "630ba7be62743bd2d141859f57142c7bccd9caa16af3cf53b266b3bc12173271",
+   "alerts.md": "32b54b6ad95e7db72f8b6db391ebd6778ab480600f533f258ef02a3a2b6bad21",
+   "body.md": "7ff4830b382c96be16acdbab76ad133e908a0a7e9d6da46e283d47baf7c93d33",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "ratchet.json": "fdd4f7a1ff66199a13ba5cfa3302486e3edd58c9680c3a08353f321c49f66d93",
+   "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
+  },
+  "other results": {
+   "acceptance.json": "76c921ade3838d86f970abfc435e8364213ed5ab63fca03332160d270e150a2f",
+   "alerts.json": "23822b22a37f66ed1f4c8fb5f63d323f2d21d47d800d919ad40e57e623d46d90",
+   "alerts.md": "ff8b124bf0c75ab89da27866e382aa80a9e3f813781faf855f4cf3bbffb348f9",
+   "body.md": "32703aad60f479361f00f9beda475fe7824098a1ede451fd3e196fa28a2d7e10",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "149014d5c3e293dc8d28542c6ee181c74b293c509d6b8295670808a6925a7383",
+   "trend.md": "14bb0728c9b864d8f42fcad3bbf20fc2705a7e2bf8d46df52b5b78d5487edac5"
+  },
+  "today's ratchet and list": {
+   "acceptance.json": "76c921ade3838d86f970abfc435e8364213ed5ab63fca03332160d270e150a2f",
+   "alerts.json": "c5fb68463c1d5b1ac99f7e2e2ad70f6c91122a9f210a3cfedc6847a703b9a4b7",
+   "alerts.md": "2a392d1709c6750f4be6ec9a1aedde01719c888711069ae80589e1db3b158b68",
+   "body.md": "512af8427e0e8cc4c8a031a5d4629e821f06a5572f20f6a4c7c69c5d4a001fe3",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
+  },
+  "two sets": {
+   "acceptance.json": "76c921ade3838d86f970abfc435e8364213ed5ab63fca03332160d270e150a2f",
+   "alerts.json": "af6fc9e4a33a8c9197f32accba2b25dd6e43632037e51e3cd725fa7fc530055b",
+   "alerts.md": "35a8f7ab73ab2d13d4e0c5a0dd92267481baa790aed9b43eb4bfacdafaae35dc",
+   "body.md": "35a8f7ab73ab2d13d4e0c5a0dd92267481baa790aed9b43eb4bfacdafaae35dc",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "77e41c8cd07c61684ee827d885c5ffb3569edeec4f5fcda339b3e7d5d46e893d"
+  },
+  "zero and missing times": {
+   "acceptance.json": "aa5ca5bfc59ce7af6ddf6713fb0880b352ad462b430c50ef6259e0ca509872de",
+   "alerts.json": "305e977e091f983d7b513157f43f076bf6edce95dfd2f560f0985d7125c400a9",
+   "alerts.md": "a7b19ea0a7733a65bd8719bfbbc2d8350f468b8ac039a1be524f5cc673de6cff",
+   "body.md": "53dcfd3b5af8e90f1bd1394c44c0eccb635ac611af8c1009de4758bbd4de0f7b",
+   "last-commit": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "over-2x-loki.json": "7a1f0f98eb99663d506b16a9facbdf78559e86cc76eeca9ba0e1498cc4f50425",
+   "ratchet.json": "33e22d6ad201654084efc32e0a7cd37410a49c97be6104c5bb913a0f21138b64",
+   "trend.md": "818534030324751aeb1862a94fe86c9857a6f40d26b5dfb1d9bdf3b28453802d"
+  }
+ }
+}

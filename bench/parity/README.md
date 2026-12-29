@@ -9,7 +9,7 @@ must account for. It discovers and registers gaps; it fixes nothing.
 | `corpus.py` | builds the request corpus from five sources: the LogQL examples of Loki's published query documentation (`--loki-docs`, the documentation version such as `v3.7.x`, fetched from grafana.com; selectors are moved onto the seeded data; no Loki source is read), the repository's grammar sweep (`--sweep`: the queries `internal/querycorpus` enumerates from the LogQL grammar, with Loki's recorded accept or reject for each; per query shape and outer operation a few accepted ones moved onto the seeded data, per Loki error text a few rejected ones as written, and our own compositions of the sweep's pipelines and of the stages Explore and Logs Drilldown build inside the range and vector aggregations they use, with and without `unwrap`), the repository's parity cases (`test/e2e-compat`, `query-semantics-matrix.json`, `bench/ab/shapes.json`, every registry case's request), a seeded sweep generated from what Loki reports for the window (every label and value, every service's detected fields with the stages Explore and Logs Drilldown build on them, the metadata endpoints, patterns, format_query and tail), and every request Grafana Explore and Logs Drilldown sent on the `bench/visual` pages (`--captures`). |
 | `run.py` | proves both sides healthy and the data equal, then sends every request to Loki and the proxy (query endpoints twice: with `X-Loki-Response-Encoding-Flags: categorize-labels`, as Grafana sends them, and without), replays the Grafana requests through Grafana's API against the Loki and proxy datasources, and diffs each pair (`differ.py`). |
 | `differ.py` | the semantic diff: status and error text, result type, log entries matched by timestamp and line (stream order ignored, entry order inside a stream checked against the query's direction; ties at the line limit's boundary timestamp ignored, Loki breaks them arbitrarily), per-entry labels and label categories, metric series sets (including one label set returned as several series) and values (relative tolerance 1e-6; scalars compared as numbers), name/value sets of the metadata endpoints, detected_fields types/parsers/cardinality (5 % for Loki's sketch), index/stats streams and entries. Stats blocks and execution metadata are ignored. Label names are generalised to their class (`__error__`, `*_extracted`, `<stream-label>`, `<line-or-metadata-key>`, ...) so one cause clusters once. Recorded deviations carry their registry case id and are never ranked. |
-| `cluster.py` | one cluster per differing request: endpoint class, query shape (outer operation, parser, stages and the kinds of filter used: line, label, pattern), the request's most fundamental differing facet (status before series before labels before values) with error texts reduced to a template. Ranked by user impact (explore- and drilldown-visible first), then distinct corpus queries. Writes `clusters.json` and `report.md`. |
+| `cluster.py` | one cluster per differing request: endpoint class, query shape (outer operation, parser, stages and the kinds of filter used: line, label, pattern), the request's most fundamental differing facet (status before series before labels before values) with error texts reduced to a template (quoted values, numbers and generated hexadecimal values such as trace ids masked; the series a pipeline error names masked too, but only when Loki's and the proxy's texts are the same up to that series, because Loki names one of the failing series at random). Ranked by user impact (explore- and drilldown-visible first), then distinct corpus queries. Writes `clusters.json` and `report.md`. The clustering is Go (`bench/parity/cluster`, run as `bench/cmd/paritycluster`); `cluster.py` is its adapter for `run.py`, `corpus.py` and their tests, and builds the binary on first use (or runs `$PARITY_CLUSTER_BIN`). |
 | `refresh.py` | the whole flow below in one entrypoint, as CI runs it (stack, captures, corpus, run, record, prune, regenerate, summary, tear down). |
 | `publish.py` | records a run in `conformance/registry/generated/parity-discovery.json`; `conformance/scripts/parity_gaps.py` ranks the registry's gap cases with those counts into `conformance/reports/parity-gaps.md`, and the conformance gate fails while a discovered cluster is accounted for by no registry case. |
 
@@ -56,7 +56,9 @@ examples out (and a corpus source with none refuses pruning). The result goes to
 `bench/parity-refresh` as a pull request (never to `main`): the recorded run, the registry cases that lost cluster
 ids, the regenerated reports, and a summary with every cluster no registry case claims yet. A run that cannot
 prove both sides healthy, or whose corpus sources did not all send requests, fails the job and opens nothing. New
-signatures need a registry case by hand: the pull request is opened anyway and the job ends red.
+signatures need a registry case by hand: the pull request is opened anyway, as a draft, and the job ends red. It
+stays a draft (an open one is turned back into a draft) until a run the conformance gate passes marks it ready
+for review (`TestParityRefreshDraftsAPullRequestTheGateDoesNotPass`, `test/ciworkflows`).
 
 A pull request that edits the pipeline runs `refresh.py --mode validate`: an evenly spaced slice of every corpus
 source (25 each) through the same steps, recorded as partial. Pruning refuses a partial run, and the result is only
@@ -69,6 +71,12 @@ markdown); an open, owner-kept, documented or upstream case left with no cluster
 status is never changed by the script. It refuses a run with no cluster, a partial run or a corpus source that sent
 no request.
 
+The same ownership rule runs with the unit tests: `TestParityDiscoveryClustersHaveOneOwner` (`test/registry`) fails
+while a cluster of `parity-discovery.json` is claimed by no case or by more than one, or a case claims a cluster the
+run does not hold. It reports the same problems as `parity_gaps.py --check`. The refresh pull request therefore fails
+the required `test` check until every new cluster has a case. The conformance job also checks this, but it runs
+after the unit tests and is not a required check.
+
 ## Corpus breadth
 
 The corpus is the same size or larger than the one that read Loki's test files (the run of 2026-11-07, kept as
@@ -80,7 +88,7 @@ The corpus is the same size or larger than the one that read Loki's test files (
 | Loki's test files (retired) | 3,592 | 0 |
 | Loki's documentation examples | 0 | 162 (81 entries) |
 | grammar sweep | 0 | 4,946 (2,473 entries) |
-| repository cases | 3,362 | 4,972 (2,486 entries) |
+| repository cases | 3,362 | 5,104 (2,552 entries) |
 | seeded sweep from Loki's own labels, fields and metadata | 5,484 | built live, the same code |
 | Grafana's own requests | 493 | captured live, the same code |
 

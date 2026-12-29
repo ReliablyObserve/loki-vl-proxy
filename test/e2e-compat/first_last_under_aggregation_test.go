@@ -47,12 +47,8 @@ func ensureFirstLastFixtures(t *testing.T) *firstLastFixtures {
 			for k, name := range []string{"a", "b", "c"} {
 				stream := slidingLiveFixture{app: fmt.Sprintf("flat-%s-%d-%s", format, id, name)}
 				for i := 0; i < 180; i++ {
-					amount := float64((i*7+k*3)%13)*1.25 + 0.5
 					ts := fx.s0.Add(time.Duration(3+2*k)*time.Second + time.Duration(i)*10*time.Second)
-					msg := fmt.Sprintf(`msg=tick id=%d amount=%v`, i, amount)
-					if format == "js" {
-						msg = fmt.Sprintf(`{"msg":"tick","id":%d,"amount":%v}`, i, amount)
-					}
+					msg := firstLastFixtureLine(format, k, i)
 					stream.lines = append(stream.lines, slidingLiveLine{ts: ts, msg: msg})
 				}
 				all = append(all, stream)
@@ -65,6 +61,15 @@ func ensureFirstLastFixtures(t *testing.T) *firstLastFixtures {
 		t.Fatal("the first/last fixtures were not ingested; see the first test that ran")
 	}
 	return firstLastFx
+}
+
+// firstLastFixtureLine is shared with the focused root-sum matrix input.
+func firstLastFixtureLine(format string, stream, line int) string {
+	amount := float64((line*7+stream*3)%13)*1.25 + 0.5
+	if format == "js" {
+		return fmt.Sprintf(`{"msg":"tick","id":%d,"amount":%v}`, line, amount)
+	}
+	return fmt.Sprintf(`msg=tick id=%d amount=%v`, line, amount)
 }
 
 func firstLastQuery(outer, function, selector, parser, window string) string {

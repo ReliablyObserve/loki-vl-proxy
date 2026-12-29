@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -109,5 +110,50 @@ func TestQuoteKeywordField(t *testing.T) {
 	}
 	if allocs := testing.AllocsPerRun(100, func() { _ = QuoteKeywordField("kubernetes_pod_name") }); allocs != 0 {
 		t.Errorf("a plain name allocates %v times", allocs)
+	}
+}
+
+// A keyword the parser reads bare as the field of the first filter (or:="x", which VictoriaLogs accepts there) is
+// written quoted, so the text still reads as a field filter once another filter comes before it, as when the regexp
+// guard writes `NOT or:~"\n" ...` around it. Every recorded query the parser reads is printed again after a filter
+// and must parse.
+//
+// conformance: semantics/translator-writes-keyword-field-names-bare
+func TestReprintedKeywordFieldReadsAfterAnotherFilter(t *testing.T) {
+	read := 0
+	for _, r := range readKeywordFieldVerdicts(t) {
+		q, err := Parse(r.Query)
+		if err != nil || len(r.Query) >= len("options") && strings.EqualFold(r.Query[:len("options")], "options") {
+			continue
+		}
+		read++
+		text := `app:="a" ` + q.String()
+		if _, err := Parse(text); err != nil {
+			t.Errorf("%s: printed after another filter as %s, it does not parse: %v", r.Query, text, err)
+		}
+	}
+	if read < 500 {
+		t.Fatalf("%d recorded queries read", read)
+	}
+	for in, want := range map[string]string{`or:~"0.00"`: `"or":~"0.00"`, `AND:="x"`: `"AND":="x"`, `app:="x"`: `app:="x"`} {
+		q, err := Parse(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := q.String(); got != want {
+			t.Errorf("Parse(%s).String() = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// BenchmarkParseFieldFilters parses a query of the shape the proxy sends, with several field filters, a keyword field
+// among them: the cost of reading each field name.
+func BenchmarkParseFieldFilters(b *testing.B) {
+	const q = `{app="api",env="prod"} level:="error" "in":="x" method:~"GET|POST" status:>=500 user_id:* | fields _time, _msg`
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Parse(q); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

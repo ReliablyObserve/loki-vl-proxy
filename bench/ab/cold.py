@@ -59,7 +59,7 @@ def median(values):
 
 def flagged(findings):
     """The (shape, range) pairs with a new or worsened cold finding: the rows whose cold needs more samples."""
-    return sorted({(f["shape"], f["range"]) for f in over2x.failing(findings) if f["mode"] == "cold"})
+    return sorted({(f["shape"], f["range"]) for f in over2x.needs_remeasure(findings) if f["mode"] == "cold"})
 
 
 def spare_region(end, blocks, range_secs):
@@ -185,7 +185,7 @@ def resample(proxies, shape, rng, ranges, cold_end, n, base, cand, tenant="0", t
             if not valid or reference["reference_skip"]:
                 return None
             for target in (base, cand):
-                facets = differ.diff(endpoint, reference["status"], decoded, 200, replies[target],
+                facets = perf_matrix.answer_diff(endpoint, reference["status"], decoded, 200, replies[target], (end, step),
                                      limit=shape.get("limit", 0), direction=shape.get("direction", "backward"), query=query,
                                      documented_values=shape.get("documented_values"))
                 if evidence is not None:

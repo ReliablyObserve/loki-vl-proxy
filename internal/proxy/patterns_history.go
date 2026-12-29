@@ -127,7 +127,9 @@ var patternHistoryRanges = []time.Duration{24 * time.Hour, 12 * time.Hour, 6 * t
 // patternHistoryEndNs is where a full-range answer's counted history ends: an hour after the state's part
 // begins, because Loki's pruning takes a chunk whole and the state holds none of a pruned chunk's samples that lie
 // in that first hour.
-func patternHistoryEndNs(stateFromNs int64) int64 { return stateFromNs + int64(time.Hour) }
+func patternHistoryEndNs(stateFromNs int64, chunkSpan time.Duration) int64 {
+	return stateFromNs + int64(chunkSpan)
+}
 
 // patternHistoryPrewarmEvery is how often at most the holder counts a selector's history ahead: a settled window
 // is added every hour, the others are cached.
@@ -154,7 +156,7 @@ func (p *Proxy) prewarmPatternHistory(r *http.Request, filter logsql.FilterExpr,
 		defer cancel()
 		for _, span := range patternHistoryRanges {
 			startNs := now.Add(-span).UnixNano()
-			endNs := patternHistoryEndNs(retainFromNs)
+			endNs := patternHistoryEndNs(retainFromNs, p.patternsModel.chunkSpan())
 			if startNs >= endNs || ctx.Err() != nil {
 				continue
 			}

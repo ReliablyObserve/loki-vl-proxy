@@ -1,0 +1,31 @@
+id: quality/ab-loki-reads-each-line-once
+title: 'The reference Loki of an A/B run reads each seeded line once, on every profile'
+pending: true
+proves:
+  - ab-loki-reads-each-line-once
+consumer: operator
+why: |
+  On a short seed the second profile ran on a Loki that had replayed its write-ahead log: it held the seed in memory and in
+  storage, read each line twice, and was killed at memory limits the first profile kept. The proxy was compared with a
+  Loki that did twice the work.
+request:
+  scope: build
+  entry: 'go test ./test/registry/lokireads; cd bench && go test ./ab'
+compare:
+  mode: exact
+  expect: |
+    Recorded count answers of a real Loki: 15,867 duplicates in 1,101,181 lines on the process the seed was written to are
+    refused, a new process without a write-ahead log is accepted with as many lines processed as counted. The harness starts
+    a new process only when the old one holds no chunk, and stops when Loki reads a line twice. The alerts compare a line of
+    the history with earlier lines of the same reference only.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: M
+  area: 'A/B harness, Loki reference'
+  loki: 'n/a (the project A/B tooling)'
+  proxy: 'the A/B ratios of a short seed compared the proxy with a Loki that read each line twice'
+  planned_test: 'TestReadsRealLokiCounts, TestLokiOverlaysAreTheBaseCommandAndTheirOwnFlags (test/registry/lokireads, unit shard rest), TestHarnessMeasuresANewLokiThatReadsEachLineOnce, TestHistoryComparesOneLokiReference (bench/ab)'
+  note: 'Reported in issue #2173. Harness only; no proxy answer changes.'
+  clusters: []

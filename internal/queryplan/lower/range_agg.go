@@ -187,6 +187,8 @@ type metricLog struct {
 	levelChain bool
 	// aliasField and fieldAlias are the profile's AliasField and FieldAlias.
 	aliasField, fieldAlias func(string) string
+	// firstWins is the profile's LogfmtFirstWins.
+	firstWins bool
 	// query is the typed log query that head and pipes print (StatsRead).
 	query logsql.Query
 	// rejectedOnly says a label filter after the unwrap keeps only the samples the conversion rejects
@@ -266,7 +268,7 @@ func metricLogQuery(in *queryplan.LogSelect, prof Profile, owner string) (metric
 		}
 	}
 	m := metricLog{head: head, restore: restore, pipes: pipesText, parser: hasParser(in), copies: copies, bareLogfmt: bare,
-		unpacks: uint8(min(unpacks, 255)), logfmtMask: mask, bareMask: bareMask, levelChain: levelChain, aliasField: prof.AliasField, fieldAlias: prof.FieldAlias, query: q}
+		unpacks: uint8(min(unpacks, 255)), logfmtMask: mask, bareMask: bareMask, levelChain: levelChain, aliasField: prof.AliasField, fieldAlias: prof.FieldAlias, firstWins: prof.LogfmtFirstWins, query: q}
 	// The translator narrows the unpack when its text of the query holds exactly one unpack pipe, quoted text included.
 	if unpacks != 1 || strings.Count(head, "| unpack_")+strings.Count(restore, "| unpack_")+strings.Count(m.pipes, "| unpack_") != 1 {
 		m.bareLogfmt = -1

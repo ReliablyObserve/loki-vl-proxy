@@ -17,6 +17,7 @@ import (
 // a selector with no line filter, a part of a fenced key, or a key that lives in this process only.
 var regexpExactKeyExempt = map[string]string{
 	"flightNamesKey":                  "the stream label names of a query, a part of the fenced response keys",
+	"rootRowsHintKey":                 "a local-only routing hint keyed by the hash of queryStepsBaseKey, which reads the fence chain; no answer",
 	"listedChunkSizeKey":              "a chunk size learned for the query, no answer",
 	"slidingChunkSizeKey":             "a chunk size learned for the query, no answer",
 	"inventoryCountCacheKey":          "a metadata inventory count of a stream selector, no line filter",
@@ -25,6 +26,7 @@ var regexpExactKeyExempt = map[string]string{
 	"patternWindowCacheKey":           "keyed by the LogsQL text sent, or the typed filter of it",
 	"responseNamesCacheKey":           "a part of queryRangeCacheKey and buildResponseKey, which read the fence chain",
 	"queryStepsBaseKey":               "builds its key with queryRangeCacheKey, which reads the fence chain",
+	"queryRangeCacheKey":              "builds its key with queryRangeCacheKeyNamed, which reads the fence chain",
 	"queryRangeWindowHasHitsCacheKey": "keyed by the LogsQL text sent",
 	"queryRangeWindowCacheKey":        "keyed by the LogsQL text sent",
 	"meanLineKey":                     "the mean line size of the query stats estimate, no answer rows",

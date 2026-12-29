@@ -1236,7 +1236,7 @@ func TestContract_Patterns_WindowedSamplingCoversUTCDayBoundary(t *testing.T) {
 		endNs := parseBound(r.FormValue("end"))
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		for ts := fixtureStart; !ts.After(fixtureEnd); ts = ts.Add(step) {
-			if ts.UnixNano() < startNs || ts.UnixNano() > endNs {
+			if ts.UnixNano() < startNs || ts.UnixNano() >= endNs { // VictoriaLogs reads [start, end)
 				continue
 			}
 			_, _ = fmt.Fprintf(w, `{"_time":"%s","_msg":"stable_pattern_alpha component=collector action=scrape outcome=ok","level":"info"}`+"\n", ts.Format(time.RFC3339Nano))

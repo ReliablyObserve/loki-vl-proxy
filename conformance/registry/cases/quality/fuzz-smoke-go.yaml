@@ -1,0 +1,30 @@
+id: quality/fuzz-smoke-go
+title: 'The Go fuzz smoke command gives the keys, the shard lists, the printed lines and the ledger the Python script gave'
+pending: true
+proves:
+  - fuzz-smoke-targets-in-go
+consumer: operator
+why: |
+  The fuzz smoke script computed a skip key for every target of a shard on every pull request run, asking the go tool
+  three questions per target and rereading the closure of the package each time, and its unit tests took 28.7 s of the
+  lint job (p50 of 7, 2026-12-26). It is now a Go command that must give the same keys, lines and files.
+request:
+  scope: build
+  entry: 'go test ./test/fuzzsmoke'
+compare:
+  mode: exact
+  expect: |
+    The recorded scenarios (the answers of the script on a frozen tree, with hostile spellings of every input) give
+    the keys, the registry rows and errors, the shard lists, the check messages, the printed lines, the commands and
+    the ledger bytes of the script; the keys of the 285 targets of the repository equal the script's.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: M
+  area: 'fuzz-smoke job, lint job unit tests'
+  loki: 'n/a (the project CI tooling)'
+  proxy: 'each fuzz shard spent about 17 s computing keys before it could skip a target; the unit tests 28.7 s of the lint job'
+  planned_test: 'TestReplayAgainstTheRecordedPython (test/fuzzsmoke, unit shard rest)'
+  note: 'Speed only; no key or decision changes, except that every key changes once because the tool hashes its own source.'
+  clusters: []

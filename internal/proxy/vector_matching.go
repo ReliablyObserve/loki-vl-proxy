@@ -28,6 +28,12 @@ type bufferedResponseWriter struct {
 	// did: callers that retry a failure read it with errors.Is instead of
 	// reading the client text.
 	failure error
+	// foldPending, when set, builds the answer the writer was given no body for: a without aggregation's fold of an
+	// identity leaf whose matrix passes the buffered bound (identityLeafFold.pending), run where the query's answer
+	// is written so that it may stream.
+	foldPending identityLeafFoldBuild
+	// foldLines: the answer is a busy sum's, folded from its line read (identityLeafFold.prefolded).
+	foldLines bool
 }
 
 func (w *bufferedResponseWriter) recordFailure(err error) { w.failure = err }
@@ -443,37 +449,26 @@ func validateVectorMatchCardinality(leftBody, rightBody []byte, onLabels []strin
 }
 
 func validateVectorMatchCardinalityContext(ctx context.Context, leftBody, rightBody []byte, onLabels []string, ignoringLabels []string, allowGroupLeft, allowGroupRight bool) error {
-	_, err := firstVectorMatchFailure(ctx, leftBody, rightBody, onLabels, ignoringLabels, allowGroupLeft, allowGroupRight)
+	// An answer that does not decode has no series to check.
+	left, _ := decodeBinaryOperand(leftBody)
+	right, _ := decodeBinaryOperand(rightBody)
+	_, err := firstVectorMatchFailure(ctx, left, right, onLabels, ignoringLabels, allowGroupLeft, allowGroupRight)
 	return err
 }
 
-// vectorMatchCounts counts, for every evaluation time, how many series of a
-// response share each match key: the non-empty on() labels, or every non-empty
-// label but the ignoring() ones.
-func vectorMatchCounts(ctx context.Context, body []byte, onLabels, ignoringLabels []string) (map[float64]map[string]int, error) {
-	var response struct {
-		Data struct {
-			Result []struct {
-				Metric map[string]string `json:"metric"`
-				Value  []interface{}     `json:"value"`
-				Values [][]interface{}   `json:"values"`
-			} `json:"result"`
-		} `json:"data"`
-	}
-	result := make(map[float64]map[string]int)
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if json.Unmarshal(body, &response) != nil {
-		return result, nil
-	}
+// vectorMatchKeys is the match key of every series of an operand: its non-empty on() labels, or every non-empty label
+// but the ignoring() ones. unique reports that no two of its samples share a key and an evaluation: every key belongs
+// to one series, whose samples are in time order.
+func vectorMatchKeys(ctx context.Context, operand []*binaryOperandSeries, onLabels, ignoringLabels []string) (keys []string, unique bool, err error) {
 	ignore := make(map[string]bool, len(ignoringLabels))
 	for _, label := range ignoringLabels {
 		ignore[label] = true
 	}
-	for _, series := range response.Data.Result {
+	keys, unique = make([]string, len(operand)), true
+	seen := make(map[string]bool, len(operand))
+	for i, series := range operand {
 		if err := ctx.Err(); err != nil {
-			return result, err
+			return nil, false, err
 		}
 		labels := make(map[string]string, len(series.Metric))
 		if onLabels != nil {
@@ -489,25 +484,41 @@ func vectorMatchCounts(ctx context.Context, body []byte, onLabels, ignoringLabel
 				}
 			}
 		}
-		encoded, _ := json.Marshal(labels)
-		key := string(encoded)
-		values := series.Values
-		if len(series.Value) == 2 {
-			values = append(values, series.Value)
+		keys[i] = binaryLabelKey(labels)
+		unique = unique && !seen[keys[i]] && pointsInTimeOrder(series.points())
+		seen[keys[i]] = true
+	}
+	return keys, unique, nil
+}
+
+// pointsInTimeOrder reports whether every point has a timestamp later than the one before it.
+func pointsInTimeOrder(points binaryPoints) bool {
+	last := math.Inf(-1)
+	for _, point := range points {
+		if point.fault != 0 || point.ts <= last {
+			return false
 		}
-		for _, value := range values {
-			if err := ctx.Err(); err != nil {
+		last = point.ts
+	}
+	return true
+}
+
+// vectorMatchCounts counts, for every evaluation time, how many series share each match key (vectorMatchKeys).
+func vectorMatchCounts(ctx context.Context, operand []*binaryOperandSeries, keys []string) (map[float64]map[string]int, error) {
+	result := make(map[float64]map[string]int)
+	poll := contextPoll{ctx: ctx}
+	for i, series := range operand {
+		for _, point := range series.points() {
+			if err := poll.err(); err != nil {
 				return result, err
 			}
-			if len(value) != 2 {
+			if point.fault != 0 {
 				continue
 			}
-			if ts, ok := value[0].(float64); ok {
-				if result[ts] == nil {
-					result[ts] = make(map[string]int)
-				}
-				result[ts][key]++
+			if result[point.ts] == nil {
+				result[point.ts] = make(map[string]int)
 			}
+			result[point.ts][keys[i]]++
 		}
 	}
 	return result, nil
@@ -516,7 +527,7 @@ func vectorMatchCounts(ctx context.Context, body []byte, onLabels, ignoringLabel
 // firstVectorMatchFailure returns the first evaluation, by time, whose join
 // Loki rejects for its cardinality, with the error it raises there. Any other
 // error (a cancelled context) is returned with no evaluation.
-func firstVectorMatchFailure(ctx context.Context, leftBody, rightBody []byte, onLabels []string, ignoringLabels []string, allowGroupLeft, allowGroupRight bool) (float64, error) {
+func firstVectorMatchFailure(ctx context.Context, left, right []*binaryOperandSeries, onLabels []string, ignoringLabels []string, allowGroupLeft, allowGroupRight bool) (float64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -525,11 +536,22 @@ func firstVectorMatchFailure(ctx context.Context, leftBody, rightBody []byte, on
 	// step), so the checks run per evaluation, oldest first. Streams which
 	// never overlap must not create a false many-to-one error across the
 	// whole range.
-	leftCounts, err := vectorMatchCounts(ctx, leftBody, onLabels, ignoringLabels)
+	leftKeys, leftUnique, err := vectorMatchKeys(ctx, left, onLabels, ignoringLabels)
 	if err != nil {
 		return 0, err
 	}
-	rightCounts, err := vectorMatchCounts(ctx, rightBody, onLabels, ignoringLabels)
+	rightKeys, rightUnique, err := vectorMatchKeys(ctx, right, onLabels, ignoringLabels)
+	if err != nil {
+		return 0, err
+	}
+	if leftUnique && rightUnique {
+		return 0, nil // no evaluation can hold a key twice on either side
+	}
+	leftCounts, err := vectorMatchCounts(ctx, left, leftKeys)
+	if err != nil {
+		return 0, err
+	}
+	rightCounts, err := vectorMatchCounts(ctx, right, rightKeys)
 	if err != nil {
 		return 0, err
 	}

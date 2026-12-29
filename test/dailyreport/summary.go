@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry"
+	"time"
 )
 
 // Summary is summary.json: every number the daily report re-verifies, with the run it comes from.
@@ -404,6 +405,9 @@ func (s *Summary) errors(in Inputs) error {
 	return nil
 }
 
+// sweepMaxAge is how old the last finished run of the sweep's workflow may be, which runs every day.
+const sweepMaxAge = 48 * time.Hour
+
 func (s *Summary) sweep(in Inputs) error {
 	var g struct {
 		Queries     int            `json:"queries"`
@@ -418,14 +422,21 @@ func (s *Summary) sweep(in Inputs) error {
 	// The live re-verification of the sweep and the differentials is query-corpus's own run of the day.
 	var runs struct {
 		Workflows map[string]struct {
-			Main      map[string]any `json:"main"`
-			Scheduled map[string]any `json:"scheduled"`
+			Main     map[string]any `json:"main"`
+			Finished map[string]any `json:"finished"`
 		} `json:"workflows"`
 	}
 	if ok, err := s.optional("workflow runs", in.Runs, &runs); err != nil || !ok {
 		return err
 	}
 	last := runs.Workflows[in.SweepWorkflow].Main
+	// A cancelled run proved nothing either way: the last one that ran to its end speaks, when it is recent enough.
+	if last != nil && last["conclusion"] == "cancelled" {
+		if last = runs.Workflows[in.SweepWorkflow].Finished; last == nil {
+			s.red("%s: every recorded run on main was cancelled, so the sweep and differential numbers are not re-verified", in.SweepWorkflow)
+			return nil
+		}
+	}
 	if last == nil {
 		s.red("%s: no run on main recorded, so the sweep and differential numbers are not re-verified", in.SweepWorkflow)
 		return nil
@@ -433,6 +444,12 @@ func (s *Summary) sweep(in Inputs) error {
 	s.Sweep.LiveCheck = map[string]any{"workflow": in.SweepWorkflow, "conclusion": last["conclusion"], "date": last["date"], "url": last["url"]}
 	if last["conclusion"] != "success" {
 		s.red("%s: the live re-verification of the sweep and the differentials ended %v on %v", in.SweepWorkflow, last["conclusion"], last["date"])
+	}
+	if ran, err := time.Parse(time.DateOnly, fmt.Sprint(last["date"])); err == nil {
+		if day, err := time.Parse(time.DateOnly, in.Date); err == nil && day.Sub(ran) > sweepMaxAge {
+			s.red("%s: no finished run on main newer than two days, the last is of %v, so the sweep and differential numbers are not re-verified",
+				in.SweepWorkflow, last["date"])
+		}
 	}
 	return nil
 }
