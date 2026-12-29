@@ -14,6 +14,10 @@ why: |
   returns no data. Select the live policy explicitly to test the first
   state. The default uses overlap with observed stream time bounds.
   A selector, a search or a restrictive tenant lookback must not broaden.
+  Trace both empty and nonempty lookups. The scoped cache reports a miss
+  on a cold lookup and a hit without VL requests on an immediate repeat.
+  A multi-day backfill can publish names older than the three-hour event
+  horizon in the same index. Keep this gap separate from cache hits.
   VictoriaLogs alone does not report external publication events.
 request:
   method: GET
@@ -48,7 +52,7 @@ gap:
   area: 'internal/proxy/label_active_window.go and internal/proxy/label_handlers.go'
   loki: 'The active stream set can answer outside the bounds of a published index.'
   proxy: 'Uses event-time evidence by default or a live horizon with -label-names-active-index. Cannot infer a remote flush.'
-  planned_test: 'TestLabelsActiveStreamsOnShortWindows, TestRecentLabelNamesOverlapAndScope, TestRecentLabelNamesAuth, TestRecentLabelNamesShiftRequiresOverlapProof, TestRecentLabelNamesGuard and TestRecentLabelNamesGenericFallbackKeepsRequestedBounds'
+  planned_test: 'TestLabelsActiveStreamsOnShortWindows, TestRecentLabelNamesOverlapAndScope, TestRecentLabelNamesAuth, TestRecentLabelNamesShiftRequiresOverlapProof, TestRecentLabelNamesGuard, TestRecentLabelNamesCacheTelemetry and TestRecentLabelNamesGenericFallbackKeepsRequestedBounds'
   visual: explore-unpack-sum-count
   clusters: []
 perf:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -43,7 +44,7 @@ func (p *Proxy) recentLabelProof(r *http.Request) (string, []byte) {
 }
 
 func (p *Proxy) storeRecentLabelProof(key string, listing *activeLabelListing, body []byte, ttl time.Duration) {
-	if key == "" || listing.cut == 0 || metadataListPayloadEmpty(body) {
+	if key == "" || listing.cut == 0 || len(body) > math.MaxInt-8 || metadataListPayloadEmpty(body) {
 		return
 	}
 	left := slices.Min([]time.Duration{ttl / 2, p.metadataMaxStaleness, p.recentTailRefreshMaxStaleness}) - time.Since(listing.at)
@@ -155,4 +156,16 @@ func (p *Proxy) readRecentLabelNames(ctx context.Context, params url.Values, lis
 	names := listingValues(merged)
 	p.labelsFor(ctx).LearnStreamFieldAliases(names)
 	return names, nil
+}
+
+func reportRecentLabelCache(ctx context.Context, hit bool) {
+	if hit {
+		setCacheResult(ctx, cacheResultHit)
+		return
+	}
+	setCacheResult(ctx, "miss")
+}
+
+func (p *Proxy) prefetchLabelInventory(r *http.Request, recent bool) bool {
+	return !recent || !p.labelNamesActiveIndex && isHourlyLabelRequest(r)
 }

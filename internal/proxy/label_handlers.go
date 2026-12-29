@@ -19,6 +19,20 @@ import (
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 )
 
+func (p *Proxy) genericRecentLabelNames(ctx context.Context, original *http.Request, query, search string) ([]string, error) {
+	// A generic listing must use the original bounds, outside both
+	// the shared stream flight and its cache.
+	params, paramErr := p.metadataQueryParams(ctx, relaxedFieldDetectionQuery(query), lokiLabelStartToVL(original.FormValue("start")), lokiLabelEndToVL(original.FormValue("end")), "", search)
+	if paramErr != nil {
+		return nil, paramErr
+	}
+	declared := p.snapshotDeclaredLabelFields()
+	if p.labelTranslator.listsAliases() {
+		declared = nil
+	}
+	return p.genericLabelNames(withNamesOnlyListing(ctx), params, declared)
+}
+
 // handleLabels returns label names.
 // Loki: GET /loki/api/v1/labels?start=...&end=...
 // VL:   GET /select/logsql/stream_field_names?query=*&start=...&end=...
@@ -58,6 +72,11 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 			cached, serve = proven, true
 		}
 	}
+	// The outer cache deliberately bypasses recent listings. Report the
+	// outcome of the scoped metadata cache, including empty answers.
+	if recent {
+		reportRecentLabelCache(r.Context(), serve)
+	}
 	if serve {
 		w.Header().Set("Content-Type", lokiJSONUTF8)
 		_, _ = w.Write(cached)
@@ -68,7 +87,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 		}
 		// An answer from the response cache still prefetches the hours the
 		// next moved window needs, as a listing would.
-		if !recent || !p.labelNamesActiveIndex && isHourlyLabelRequest(r) {
+		if p.prefetchLabelInventory(r, recent) {
 			p.prefetchLabelsWindow(r)
 		}
 		if p.inventoryWarm != nil {
@@ -104,17 +123,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 		})
 		fallback := errors.Is(err, errLiveNamesUnavailable)
 		if fallback {
-			// A generic listing must use the original bounds, outside both
-			// the shared stream flight and its cache.
-			params, paramErr := p.metadataQueryParams(ctx, relaxedFieldDetectionQuery(query), lokiLabelStartToVL(original.FormValue("start")), lokiLabelEndToVL(original.FormValue("end")), "", search)
-			if paramErr != nil {
-				return nil, paramErr
-			}
-			declared := p.snapshotDeclaredLabelFields()
-			if p.labelTranslator.listsAliases() {
-				declared = nil
-			}
-			labels, err = p.genericLabelNames(withNamesOnlyListing(ctx), params, declared)
+			labels, err = p.genericRecentLabelNames(ctx, original, query, search)
 		}
 		if err != nil {
 			return nil, err

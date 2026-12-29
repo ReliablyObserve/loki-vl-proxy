@@ -252,3 +252,33 @@ func TestRecentLabelNamesShiftRequiresOverlapProof(t *testing.T) {
 		t.Fatalf("after invalidation %s", refreshed)
 	}
 }
+
+// conformance: semantics/short-label-inventory-history, loki_api_v1_labels
+func TestRecentLabelNamesCacheTelemetry(t *testing.T) {
+	end := time.Now().Add(-5 * time.Minute)
+	for _, active := range []bool{false, true} {
+		for _, empty := range []bool{true, false} {
+			vl := &fakeVictoriaLogs{}
+			if !empty {
+				vl.add(fakeVLRow{ts: end.Add(-30 * time.Second).UnixNano(), stream: map[string]string{"app": "yes"}})
+			}
+			srv := httptest.NewServer(vl)
+			t.Cleanup(srv.Close)
+			_, h := newFlightProxy(t, srv.URL, func(c *Config) {
+				c.DebugVLCallsHeader = true
+				c.LabelNamesActiveIndex = active
+				c.MetadataMaxStaleness = 10 * time.Second
+			})
+			path := "/loki/api/v1/labels?start=" + strconv.FormatInt(end.Add(-time.Minute).UnixNano(), 10) + "&end=" + strconv.FormatInt(end.UnixNano(), 10)
+			for _, want := range []string{"miss", "hit"} {
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+				calls, err := strconv.Atoi(w.Header().Get(vlBackendCallsHeader))
+				got := w.Header().Get(vlCacheResultHeader)
+				if w.Code != http.StatusOK || err != nil || got != want || (calls == 0) != (want == "hit") {
+					t.Errorf("active=%v empty=%v want %s, got HTTP %d cache=%q calls=%d err=%v", active, empty, want, w.Code, got, calls, err)
+				}
+			}
+		}
+	}
+}
