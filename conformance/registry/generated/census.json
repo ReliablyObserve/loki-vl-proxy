@@ -1913,6 +1913,9 @@
     "semantics/unwrap-conversion-error | query",
     "semantics/unwrap-conversion-error-binary-operand | compare:observed",
     "semantics/unwrap-conversion-error-binary-operand | query",
+    "semantics/unwrap-conversion-error-first-failing-window | compare:exact",
+    "semantics/unwrap-conversion-error-first-failing-window | gap:fixed",
+    "semantics/unwrap-conversion-error-first-failing-window | query",
     "semantics/unwrap-conversion-error-keep-and-pattern | compare:exact",
     "semantics/unwrap-conversion-error-keep-and-pattern | gap:fixed",
     "semantics/unwrap-conversion-error-keep-and-pattern | perf",
@@ -4212,6 +4215,7 @@
     "internal/proxy/unwrap_range_last_point_test.go | window-bounds-and-step-alignment",
     "internal/proxy/unwrap_raw_hit_window_test.go | semantics/unwrap-bare-root-sum-series",
     "internal/proxy/unwrap_raw_hit_window_test.go | semantics/unwrap-conversion-error",
+    "internal/proxy/unwrap_read_from_test.go | semantics/unwrap-conversion-error-first-failing-window",
     "internal/proxy/unwrap_read_from_test.go | semantics/unwrap-conversion-error-postfilter-forms",
     "internal/proxy/unwrap_recent_errors_test.go | semantics/unwrap-conversion-error",
     "internal/proxy/unwrap_recorded_loki_test.go | parser-error-and-label-collision",
@@ -4353,6 +4357,7 @@
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | quality/unwrap-named-line-replay",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/count-over-stdvar-answers-variance",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-bare-range-exposes-parsed-labels",
+    "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-conversion-error-first-failing-window",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-conversion-error-names-another-line",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-extraction-list-conversion-error",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-extraction-list-series-identity",
@@ -4607,6 +4612,8 @@
     "internal/querycorpus/unwrap_extraction_list_stats_loki_diff_test.go | semantics/unwrap-extraction-list-grouped-and-wide",
     "internal/querycorpus/unwrap_extraction_list_wide_loki_diff_test.go | semantics/unwrap-extraction-list-grouped-and-wide",
     "internal/querycorpus/unwrap_extraction_list_wide_loki_diff_test.go | semantics/unwrap-extraction-list-range-grouping-hints",
+    "internal/querycorpus/unwrap_first_window_loki_diff_test.go | quality/pipeline-error-series-chosen-at-random",
+    "internal/querycorpus/unwrap_first_window_loki_diff_test.go | semantics/unwrap-conversion-error-first-failing-window",
     "internal/querycorpus/unwrap_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/unwrap_identity_ahead_error_loki_diff_test.go | semantics/stdvar-lowering-loses-unwrap-error",
     "internal/querycorpus/unwrap_identity_ahead_error_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
@@ -5610,12 +5617,12 @@
       "any": 66,
       "api": 135,
       "drilldown": 91,
-      "explore": 435,
+      "explore": 436,
       "grafana-datasource": 5,
       "operator": 33
     },
     "claiming_tests": {
-      "go": 1344,
+      "go": 1345,
       "playwright": 3
     },
     "page_kinds": {
@@ -5640,7 +5647,7 @@
     "shape_covers_distinct": 187,
     "shapes_path_only": 10,
     "unwired_items": 208,
-    "wired_items": 720
+    "wired_items": 721
   },
   "gates": [
     "A/B shape selection",
