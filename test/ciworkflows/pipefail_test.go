@@ -21,10 +21,7 @@ import (
 // maskedPipeAllowlist names the steps that still hide failures behind such a pipe, keyed
 // "<workflow>/<job>/<step>": each one fails on main today, so adding pipefail would turn it red until its
 // failures are fixed. Remove an entry together with that fix.
-var maskedPipeAllowlist = map[string]string{
-	"e2e-pipeline.yml/e2e-pipeline/Run pipeline e2e tests": "TestQueryRange_LogfmtUnwrap answers 400 " +
-		"(maximum number of series (1000) reached) on main",
-}
+var maskedPipeAllowlist = map[string]string{}
 
 type pipeStep struct {
 	Name  string `yaml:"name"`
