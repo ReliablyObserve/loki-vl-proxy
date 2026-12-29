@@ -1,0 +1,475 @@
+{
+ "label": "pr-smoke-b",
+ "date": "2026-12-29",
+ "set": "unwrap-root-sum-series",
+ "description": "Bare sum_over_time parsed-series identity (#2085): RS1 keeps the exact reported full-parser query, whose Loki answer is hundreds of thousands of series on the generated high-cardinality windows. This set holds its 1h cell; the 6h and 12h cells run in unwrap-root-sum-series-wide, because a first-pass finding on the 1h cell re-measures every range of the shape in the same set, and the 12h re-measure (about 12 minutes a profile) took the one shard past its 90 minute limit. The 18h cell was dropped earlier for the same reason; at 24h both Loki and the proxy refuse the query with the series limit and at 48h Loki times out, which tells nothing and costs about ten minutes a range. Dedicated full-parser small-fixture matrix and fleet cases hold the strict bucket-merge coverage. Run with control.",
+ "baseline": "base",
+ "candidate": "pr",
+ "reference": "loki",
+ "profile": "aligned",
+ "not_like_for_like": [],
+ "runs": 4,
+ "valid": true,
+ "restart_before": "0",
+ "restart_after": "0",
+ "noise": 0.25,
+ "refresh_s": null,
+ "refresh_runs": null,
+ "timing": "warm",
+ "verdicts": {
+  "same": 1
+ },
+ "result_differs_from_reference": 0,
+ "result_differs_preexisting": 0,
+ "stale_answers": {
+  "base": 0,
+  "pr": 0,
+  "loki": 0
+ },
+ "rows": [
+  {
+   "shape": "RS1 original full-parser reproducer",
+   "range": "1h",
+   "p50": {
+    "base": 2.618,
+    "pr": 2.587,
+    "loki": 1.896
+   },
+   "p95": {
+    "base": 2.653,
+    "pr": 2.634,
+    "loki": 1.915
+   },
+   "cold": {
+    "base": 2.839,
+    "pr": 2.747,
+    "loki": 4.372
+   },
+   "status": {
+    "base": "200",
+    "pr": "200",
+    "loki": "200"
+   },
+   "vl_cpu_max": {
+    "base": 237.45,
+    "pr": 242.6,
+    "loki": 2.8
+   },
+   "step_matrix": {
+    "matrix": [
+     {
+      "target": "base",
+      "run": 0,
+      "end": 1798471560,
+      "covers": [
+       "semantics/unwrap-bare-root-sum-series",
+       "loki_api_v1_query_range"
+      ],
+      "route": "root-buckets",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "miss",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": 7,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "base",
+      "run": 1,
+      "end": 1798471500,
+      "covers": [
+       "semantics/unwrap-bare-root-sum-series",
+       "loki_api_v1_query_range"
+      ],
+      "route": "root-buckets",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "miss",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": 6,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "cache"
+     },
+     {
+      "target": "base",
+      "run": 2,
+      "end": 1798471440,
+      "covers": [
+       "semantics/unwrap-bare-root-sum-series",
+       "loki_api_v1_query_range"
+      ],
+      "route": "root-buckets",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "miss",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": 6,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "cache"
+     },
+     {
+      "target": "base",
+      "run": 3,
+      "end": 1798471380,
+      "covers": [
+       "semantics/unwrap-bare-root-sum-series",
+       "loki_api_v1_query_range"
+      ],
+      "route": "root-buckets",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "miss",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": 7,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "cache"
+     },
+     {
+      "target": "pr",
+      "run": 0,
+      "end": 1798471560,
+      "covers": [
+       "semantics/unwrap-bare-root-sum-series",
+       "loki_api_v1_query_range"
+      ],
+      "route": "root-buckets",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "miss",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": 7,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": true,
+      "error_body_match": null,
+      "signature_match": true,
+      "oracle_parity": null
+     },
+     {
+      "target": "pr",
+      "run": 1,
+      "end": 1798471500,
+      "covers": [
+       "semantics/unwrap-bare-root-sum-series",
+       "loki_api_v1_query_range"
+      ],
+      "route": "root-buckets",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "miss",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": 6,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "cache"
+     },
+     {
+      "target": "pr",
+      "run": 2,
+      "end": 1798471440,
+      "covers": [
+       "semantics/unwrap-bare-root-sum-series",
+       "loki_api_v1_query_range"
+      ],
+      "route": "root-buckets",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "miss",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": 6,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "cache"
+     },
+     {
+      "target": "pr",
+      "run": 3,
+      "end": 1798471380,
+      "covers": [
+       "semantics/unwrap-bare-root-sum-series",
+       "loki_api_v1_query_range"
+      ],
+      "route": "root-buckets",
+      "planner": "on",
+      "response_cache": "miss",
+      "lookup": "miss",
+      "eligible": true,
+      "bypass": null,
+      "admission": null,
+      "fallback": null,
+      "vl_calls": 6,
+      "status": 200,
+      "loki_status": 200,
+      "code_match": null,
+      "error_body_match": null,
+      "signature_match": null,
+      "oracle_parity": null,
+      "reference_skip": "cache"
+     }
+    ]
+   },
+   "response_bytes": {
+    "base": 87029289,
+    "pr": 87029282,
+    "loki": 87029391
+   },
+   "cache": {
+    "base": {
+     "cold": {
+      "result": {
+       "entriesFound": 0,
+       "entriesRequested": 4,
+       "bytesReceived": 0
+      },
+      "statsResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "volumeResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "seriesResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "labelResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "instantMetricResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      }
+     },
+     "warm": {
+      "result": {
+       "entriesFound": 0,
+       "entriesRequested": 12,
+       "bytesReceived": 0
+      },
+      "statsResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "volumeResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "seriesResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "labelResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "instantMetricResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      }
+     }
+    },
+    "pr": {
+     "cold": {
+      "result": {
+       "entriesFound": 0,
+       "entriesRequested": 4,
+       "bytesReceived": 0
+      },
+      "statsResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "volumeResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "seriesResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "labelResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "instantMetricResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      }
+     },
+     "warm": {
+      "result": {
+       "entriesFound": 0,
+       "entriesRequested": 12,
+       "bytesReceived": 0
+      },
+      "statsResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "volumeResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "seriesResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "labelResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "instantMetricResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      }
+     }
+    },
+    "loki": {
+     "cold": {
+      "result": {
+       "entriesFound": 0,
+       "entriesRequested": 2,
+       "bytesReceived": 0
+      },
+      "statsResult": {
+       "entriesFound": 0,
+       "entriesRequested": 2,
+       "bytesReceived": 0
+      },
+      "volumeResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "seriesResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "labelResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "instantMetricResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      }
+     },
+     "warm": {
+      "result": {
+       "entriesFound": 6,
+       "entriesRequested": 6,
+       "bytesReceived": 262049539
+      },
+      "statsResult": {
+       "entriesFound": 3,
+       "entriesRequested": 3,
+       "bytesReceived": 588
+      },
+      "volumeResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "seriesResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "labelResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      },
+      "instantMetricResult": {
+       "entriesFound": 0,
+       "entriesRequested": 0,
+       "bytesReceived": 0
+      }
+     }
+    }
+   },
+   "reference_skipped": {
+    "cache": 3
+   },
+   "parity_vs_reference": "same",
+   "baseline_parity_vs_reference": "same",
+   "parity_vs_baseline": "same",
+   "verdict": "same",
+   "speedup": 1.01
+  }
+ ]
+}
