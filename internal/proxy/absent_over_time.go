@@ -206,18 +206,25 @@ func (s absentOverTimeCompatSpec) series() (labels map[string]string, value stri
 // foldAbsentSeries folds the one absent series through one vector aggregation; none is true when no series is
 // left (a ranking of k < 1).
 func foldAbsentSeries(agg *logqlpkg.VectorAggregation, labels map[string]string, value string) (map[string]string, string, bool) {
+	return foldSingleton(agg, labels, value, "0", "1")
+}
+
+// foldSingleton applies one aggregation to a single input. An absent result
+// has a wire value, while a vector literal stays numeric until encoding.
+func foldSingleton[T string | float64](agg *logqlpkg.VectorAggregation, labels map[string]string, value, zero, one T) (map[string]string, T, bool) {
 	switch agg.Op {
 	case logqlpkg.VectorSort, logqlpkg.VectorSortDesc:
 		return labels, value, false // a sort keeps the series whole
 	case logqlpkg.VectorTopK, logqlpkg.VectorBottomK:
 		if int(agg.Param) < 1 {
-			return nil, "", true
+			var empty T
+			return nil, empty, true
 		}
 		return labels, value, false
 	case logqlpkg.VectorCount:
-		value = "1"
+		value = one
 	case logqlpkg.VectorStddev, logqlpkg.VectorStdvar:
-		value = "0"
+		value = zero
 	}
 	kept := map[string]string{}
 	switch g := agg.Grouping; {

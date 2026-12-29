@@ -1069,14 +1069,17 @@ func replaceLabel(in map[string]string, re *regexp.Regexp, spec translator.Label
 	if idx == nil {
 		return in
 	}
-	res := re.ExpandString(nil, spec.Replacement, src, idx)
+	return withReplacementValue(in, spec.DstLabel, re.ExpandString(nil, spec.Replacement, src, idx))
+}
+
+func withReplacementValue(in map[string]string, dst string, res []byte) map[string]string {
 	out := make(map[string]string, len(in)+1)
 	for k, v := range in {
 		out[k] = v
 	}
-	delete(out, spec.DstLabel)
+	delete(out, dst)
 	if len(res) > 0 {
-		out[spec.DstLabel] = string(res)
+		out[dst] = string(res)
 	}
 	return out
 }

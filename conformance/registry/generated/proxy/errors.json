@@ -604,6 +604,30 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
+      "expression": "r.Context(), newBufferLimitError(flagBackendMaxBufferedResponseBytes, int64(limit)+1, int64(limit), causeBinaryOutputLabels)",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/constant_series.go answerConstantSeries",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "r.Context(), err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/constant_series.go answerConstantSeries",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
       "expression": "r, err",
       "kind": "layer",
       "message": null,
@@ -2428,12 +2452,36 @@
       "dynamic": false,
       "error_text": false,
       "error_type": null,
+      "expression": "correlationOnly(r.Context()), lokierr.LiteralEvaluation()",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/query_tree_validation.go answerEmptyResult",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "correlationOnly(r.Context()), lokierr.Parse(0, 0, logqlpkg.EmptyCompatibleMatchersDetail)",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
+      "where": "internal/proxy/query_tree_validation.go answerEmptyResult",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
       "expression": "r.Context(), err",
       "kind": "layer",
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/query_tree_validation.go answerRootVectorRange",
+      "where": "internal/proxy/query_tree_validation.go answerConstantRange",
       "writer": "writeErr"
     },
     {
@@ -3117,11 +3165,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 220,
+        "count": 224,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 216,
+        "layer_sites": 220,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -3129,6 +3177,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 252
+    "call_sites": 256
   }
 }

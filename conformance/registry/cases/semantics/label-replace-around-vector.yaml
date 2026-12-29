@@ -1,17 +1,16 @@
 id: semantics/label-replace-around-vector
-title: label_replace around vector() answers no series on the proxy and one on Loki (open)
+title: label_replace transforms the single series returned by vector()
 pending: true
 proves:
   - loki_api_v1_query
   - loki_api_v1_query_range
 consumer: explore
-evidence: needs recording
 why: |
-  Loki evaluates `label_replace(vector(1), "a", "$1", "b", "(.*)")`: the
-  label_replace evaluator transforms the one series vector() answers. The
-  proxy answers an empty `streams` answer on query_range (the vector() call
-  is not routed as a number under label_replace). Split from
-  semantics/label-replace-around-ranking-and-vector, whose rankings are fixed.
+  For label_replace around vector(n), there is a single unlabelled input
+  at every step. Evaluate the typed value and transform its labels once.
+  A non-empty replacement can create a label even when the source is missing.
+  A clear removes it. Check the instant and range responses, including the
+  media type, exact values and ordered timestamps.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -23,18 +22,25 @@ request:
   headers:
     X-Scope-OrgID: "0"
 compare:
-  mode: observed
-  fields: [status, series labels, values]
+  mode: exact
+  fields: [data.resultType, data.result]
   expect: |
     One series, the value 1 at every step, as Loki answers.
 gap:
-  status: open
+  status: fixed
+  fixed_by: 'this branch (fix/singleton-range-fold)'
   impact: edge
   effort: S
-  area: 'internal/proxy/proxy.go (handleQueryRange routing of a label_replace whose inner expression is vector())'
-  loki: 'label_replace transforms the series of vector(), one series of the number at every step'
-  proxy: 'empty streams on query_range'
-  planned_test: 'TestCompat_LabelReplaceAroundVector (test/e2e-compat, group semantics)'
-  visual: none
-  visual_reason: 'a constant under label_replace; no Grafana panel sends it'
+  area: internal/proxy/constant_series.go
+  loki: 'One series after label replacement on a vector literal.'
+  proxy: 'The same labels and samples, with no backend read.'
+  planned_test: 'TestConstantSeriesAnswers, TestConstantSeriesCache and TestQuerySemanticsMatrixConstantSeries'
+  visual: explore-constant-label-replace
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

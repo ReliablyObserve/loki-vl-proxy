@@ -141,6 +141,10 @@ const (
 	absentAtEveryStep
 	// rootVector: a single unlabelled series with a constant value.
 	rootVector
+	rootScalar
+	wrappedVector
+	missingConstantSelector
+	literalEvaluationFailure
 )
 
 func typedVectorValue(expr logqlpkg.Expr) (float64, bool) {
@@ -152,8 +156,8 @@ func typedVectorValue(expr logqlpkg.Expr) (float64, bool) {
 
 // dataFreeAnswerOf is the data-free answer of a metric expression.
 func dataFreeAnswerOf(expr logqlpkg.Expr) dataFreeAnswer {
-	if _, ok := typedVectorValue(expr); ok {
-		return rootVector
+	if kind := constantSeriesKind(expr); kind != noDataFreeAnswer {
+		return kind
 	}
 	switch {
 	case emptyWhateverTheData(expr):
@@ -165,13 +169,20 @@ func dataFreeAnswerOf(expr logqlpkg.Expr) dataFreeAnswer {
 }
 
 // answerEmptyResult handles queries whose answers are independent of stored data.
-// The instant evaluator already handles vector literals.
 func (p *Proxy) answerEmptyResult(w http.ResponseWriter, r *http.Request, endpoint, query string, start time.Time) bool {
-	switch cachedQueryValidation(query).answer {
+	switch kind := cachedQueryValidation(query).answer; kind {
 	case noDataFreeAnswer:
 		return false
-	case rootVector:
-		return endpoint == "query_range" && p.answerRootVectorRange(w, r, query, start)
+	case literalEvaluationFailure:
+		status := p.writeErr(w, correlationOnly(r.Context()), lokierr.LiteralEvaluation())
+		p.metrics.RecordRequest(endpoint, status, time.Since(start))
+		return true
+	case missingConstantSelector:
+		p.writeErr(w, correlationOnly(r.Context()), lokierr.Parse(0, 0, logqlpkg.EmptyCompatibleMatchersDetail))
+		p.metrics.RecordRequest(endpoint, http.StatusBadRequest, time.Since(start))
+		return true
+	case rootVector, rootScalar, wrappedVector:
+		return p.answerConstantSeries(w, r, endpoint, query, start, kind)
 	case absentAtEveryStep:
 		return p.answerAbsentEveryStep(w, r, endpoint, query, start)
 	}
@@ -180,17 +191,8 @@ func (p *Proxy) answerEmptyResult(w http.ResponseWriter, r *http.Request, endpoi
 	return true
 }
 
-// answerRootVectorRange uses the constant operand evaluator so its point,
-// output and response size limits apply to a standalone vector too.
-func (p *Proxy) answerRootVectorRange(w http.ResponseWriter, r *http.Request, query string, start time.Time) bool {
-	plan := resolvedPlan(query)
-	if plan == nil {
-		return false
-	}
-	vec, ok := plan.Root.(*queryplan.VectorLit)
-	if !ok {
-		return false
-	}
+// Use the bounded constant operand evaluator on the request grid.
+func (p *Proxy) answerConstantRange(w http.ResponseWriter, r *http.Request, query string, start time.Time, labels map[string]string, value float64) bool {
 	lo, hi, valid := lokiRangeBounds(r, start)
 	if !valid || hi.Before(lo) {
 		return false
@@ -208,7 +210,7 @@ func (p *Proxy) answerRootVectorRange(w http.ResponseWriter, r *http.Request, qu
 	} else if _, ok := parsePositiveStepDuration(r.FormValue("step")); !ok {
 		return false
 	}
-	body, err := binaryConstantVectorResponse(r, vec.V, "matrix")
+	body, err := constantSeriesResponse(r, value, "matrix", labels)
 	status := http.StatusOK
 	if err != nil {
 		status = p.writeErr(w, r.Context(), err)

@@ -140323,6 +140323,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/label-replace-around-vector": [],
   "semantics/label-replace-instant-vector": [
     {
       "baseline": "release",

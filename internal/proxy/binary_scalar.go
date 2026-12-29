@@ -81,6 +81,9 @@ func binaryConstantVectorResponse(r *http.Request, value float64, resultType str
 }
 
 func binaryConstantResponse(r *http.Request, value float64, resultType string) ([]byte, error) {
+	return constantSeriesResponse(r, value, resultType, map[string]string{})
+}
+func constantSeriesResponse(r *http.Request, value float64, resultType string, labels map[string]string) ([]byte, error) {
 	encoded := strconv.FormatFloat(value, 'f', -1, 64)
 	if resultType != "matrix" {
 		ts, ok := parseLokiTimeToUnixNano(r.FormValue("time"))
@@ -114,5 +117,5 @@ func binaryConstantResponse(r *http.Request, value float64, resultType string) (
 		}
 		points = append(points, metricPoint{ts: lokiSampleSeconds(start + i*int64(step)), v: value})
 	}
-	return encodeBinarySeriesContext(ctx, map[string]*binaryMatchedSeries{"{}": {labels: map[string]string{}, points: points}}, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
+	return encodeBinarySeriesContext(ctx, map[string]*binaryMatchedSeries{"{}": {labels: labels, points: points}}, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
 }

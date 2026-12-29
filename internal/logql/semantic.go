@@ -9,9 +9,11 @@ import (
 	"strings"
 )
 
-// errEmptyCompatibleMatchers is Loki's text for a selector with no equality matcher, rendered as a
-// parse error.
-const errEmptyCompatibleMatchers = `parse error : queries require at least one regexp or equality matcher that does not have an empty-compatible value. For instance, app=~".*" does not meet this requirement, but app=~".+" will`
+// EmptyCompatibleMatchersDetail is shared with the frontend when a
+// syntactically valid expression supplies no selector.
+const EmptyCompatibleMatchersDetail = `queries require at least one regexp or equality matcher that does not have an empty-compatible value. For instance, app=~".*" does not meet this requirement, but app=~".+" will`
+
+const errEmptyCompatibleMatchers = "parse error : " + EmptyCompatibleMatchersDetail
 
 // validateSemantics walks the AST and enforces constraints that cannot be
 // caught by the parser alone. Returns a Loki-compatible error string, or ""

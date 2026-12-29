@@ -467,11 +467,6 @@ func compatCacheableEndpoint(endpoint string) bool {
 	}
 }
 
-// Only a candidate literal needs validation on a response-cache hit.
-func isRootVectorQuery(query string) bool {
-	return !strings.HasPrefix(strings.TrimSpace(query), "{") && containsFold(query, "vector") && cachedQueryValidation(query).answer == rootVector
-}
-
 func (p *Proxy) shouldUseCompatCache(endpoint string, r *http.Request) bool {
 	if p.compatCache == nil || r.Method != http.MethodGet || !compatCacheableEndpoint(endpoint) {
 		return false
@@ -484,7 +479,7 @@ func (p *Proxy) shouldUseCompatCache(endpoint string, r *http.Request) bool {
 	}
 	// An implicit end moves with the clock. A vector literal has no
 	// backend work to reuse and its timestamps would be stale on a hit.
-	if endpoint == "query_range" && r.FormValue("end") == "" && isRootVectorQuery(r.FormValue("query")) {
+	if (endpoint == "query_range" && r.FormValue("end") == "" || endpoint == "query" && r.FormValue("time") == "") && cachedConstantKind(r.FormValue("query")) != noDataFreeAnswer {
 		return false
 	}
 	if (endpoint == "query" || endpoint == "query_range") && requestCallsNow(r.FormValue("query")) {
@@ -1082,7 +1077,7 @@ func (p *Proxy) serveCompatHit(endpoint, route string, w http.ResponseWriter, r 
 // request's stats (query_stats_cache.go), anything else as stored, in the client's encoding when one is negotiated.
 func (p *Proxy) writeCompatValue(endpoint string, w http.ResponseWriter, r *http.Request, cacheKey string, value []byte, remainingTTL time.Duration) {
 	contentType := cachedJSONContentType(endpoint)
-	if endpoint == "query_range" && isRootVectorQuery(r.FormValue("query")) {
+	if (endpoint == "query_range" || endpoint == "query") && cachedConstantKind(r.FormValue("query")) != noDataFreeAnswer {
 		contentType = lokiJSONUTF8
 	}
 	w.Header().Set("Content-Type", contentType)
