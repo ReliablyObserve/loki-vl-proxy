@@ -1726,6 +1726,21 @@
    ]
   },
   {
+   "id": "explore-constant-label-replace",
+   "kind": "explore",
+   "query": "label_replace(vector(2.5), \"zone\", \"east\", \"src\", \"(.*)\")",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/label-replace-around-vector",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/label-replace-around-vector"
+   ]
+  },
+  {
    "id": "explore-unwrap-rate-sum",
    "kind": "explore",
    "query": "sum(rate({service_name=\"payment-service\"} | logfmt | unwrap amount [5m]))",

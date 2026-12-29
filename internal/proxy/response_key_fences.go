@@ -127,8 +127,8 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(countVarianceResponseKeyVersion(query))
 	if site == responseKeyCompatQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
-		b.add(rootVectorRangeFence(query))
 	}
+	b.add(constantResponseFence(query, site))
 	if site == responseKeyCompatQueryRange || site == responseKeyInnerQueryRange {
 		// Only the range handler's answers of a ranking over a binary operation changed.
 		b.add(rankOverBinaryResponseKeyVersion(query, ranked || words.stddev))
@@ -793,11 +793,20 @@ func sentParserFlagsFence(r *http.Request, logfmtWord bool) string {
 	return ":lfpf" + strconv.Itoa(len(sent)) + ":" + sent
 }
 
-// Earlier replicas could cache streams for a root vector literal.
-// This answer is now served before the inner range cache.
-func rootVectorRangeFence(query string) string {
-	if isRootVectorQuery(query) {
-		return "rootVectorMatrix1"
+// These early answers bypass the inner range cache. Keep the existing
+// root vector range version so that valid matrices survive this upgrade.
+func constantResponseFence(query string, site responseKeySite) string {
+	if site != responseKeyCompatQueryRange && site != responseKeyCompatQuery {
+		return ""
+	}
+	switch cachedConstantKind(query) {
+	case rootVector:
+		if site == responseKeyCompatQueryRange {
+			return "rootVectorMatrix1"
+		}
+		return "constantSeries1"
+	case rootScalar, wrappedVector:
+		return "constantSeries1"
 	}
 	return ""
 }

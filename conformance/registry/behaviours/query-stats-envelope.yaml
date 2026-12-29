@@ -59,6 +59,9 @@ victorialogs: |
   sum_len(_msg)` about 15 ms).
 
 proxy: |
+  TestQueryStats_MediaType checks the UTF-8 JSON media type for successful
+  responses and cache hits on all four endpoints. Error responses and
+  non-JSON content keep their original headers.
   One layer (queryStatsLayer) fills data.stats for every query and
   query_range answer whatever path wrote it (tested: log, categorized log,
   metric, binary, instant, literal, multi-tenant log and metric, response

@@ -64,6 +64,13 @@
      "covers": [
       "semantics/root-vector-range"
      ]
+    },
+    {
+     "name": "RV2 labelled vector literal",
+     "query": "label_replace(vector(2.5), \"zone\", \"east\", \"src\", \"(.*)\")",
+     "covers": [
+      "semantics/label-replace-around-vector"
+     ]
     }
    ]
   },
