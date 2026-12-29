@@ -36,7 +36,7 @@ window back a minute, and from run 1 on Loki's results cache usually answers the
 request whole from the extents of the runs before it (its own counters: every
 `entriesRequested` found). Those put-together answers are no reference: they can
 hold a step twice with other ranked members (a `topk(5, …)` answer with more than
-5 series at a step) or lose a step's sample. `report.py` leaves out a Loki run its
+5 series at a step) or lose a step's sample. The summary (`perfreport summarize`) leaves out a Loki run its
 results cache answered whole, and a ranked (`topk`/`bottomk`) Loki run with more
 points than k per step (`ranked_max_points`, which `perf_matrix.py` writes on
 every ranked row), and counts both under `reference_skipped`. A run the cache
@@ -48,7 +48,7 @@ affected.
 |---|---|
 | `shapes.json` | Named query sets and ranges. `control` is the shared no-degradation set; add a set per change. Shapes marked `"smoke": true` run on every code change. |
 | `perf_matrix.py` | Runs a set against two or more proxy builds and Loki direct, interleaved, and writes raw rows. No target gets a `Cache-Control` header; `--refresh-s` runs the windows forward like a dashboard refresh; `--flush-before-run0 http://HOST:ADMIN_PORT/admin/cache/flush` (repeatable, token from `$AB_ADMIN_TOKEN`) empties a proxy's cache tiers (memory and disk: responses, kept stats buckets, parse-risk verdicts) before run 0 of every shape and range, so run 0 is that proxy's cold first request. A request does not wait for the VictoriaLogs CPU sampler (`docker stats` runs in its own thread; each row's `vl_cpu_*` is read from its samples after the loop), and Loki is asked once about a shape and range it times out on: its later runs are not sent and their rows repeat the timeout marked `"skipped": "loki_timeout"` (the raw file lists the first ones under `timeouts`; `--known-timeouts RAW.json` carries them into the refresh and confirm passes). In a runtime-proof pass (`--range-plan`) the answer of such a Loki query_range is stitched for every run, timed out or not sent: Loki is asked the run's window in consecutive pieces of the same grid (`stitch_plan`: pieces of Loki's own 1 h split interval, of 15 minutes for a window shorter than 3 h so the whole-request check below has its two pieces, each starting one step after the previous one ends, the first at the window's start and the last at its end), one after another, and the answers are joined per label set (`"stitched"` on the row). Only the answer comes from the pieces: the row's status and seconds stay the timeout's, so no Loki timing is compared for it. The original window's stitched reference needs every piece computed by Loki (a piece its results cache answered whole is read again, all pieces with a correctness spelling and `no-cache`), and a whole-request check: Loki's whole answer of the two pieces around the middle cut, itself a correctness read, must equal the stitched points of that window. `pr_smoke.py` recomputes the pieces from the window and accepts Loki's timeout status only when every run of every pass was stitched and the stitched proof holds. `--pause SECONDS` (default 0) waits after every request. |
-| `report.py` | `summarize` turns raw rows into a compact table and a summary JSON; `compare` diffs two summaries. |
+| `perfreport` (`test/perf/cmd/perfreport`) | `summarize` turns raw rows into a compact table and a summary JSON; `compare` diffs two summaries. The Go port of `report.py summarize` and `compare`, byte for byte; `report.py` keeps the helpers `perf_matrix.py` and `pr_smoke.py` import until they are ported, and a Go test holds its summarize and compare to the same bytes on the same inputs. |
 | `selection.py` | Picks the shapes a change needs from the files it touches, through the registry. `--check` is part of the conformance gate. |
 | `stack.py` | A fresh Loki + VictoriaLogs stack under its own compose project and ports, seeded with a fixed window of the log generator's data; proxy builds run as host processes with the stack proxy's flags, set for the Loki profile (see [Like for like](#like-for-like-the-two-loki-profiles)). |
 | `docker-compose.ab-loki-defaults.yml` | The A/B-only overlay that gives the stack's Loki its own defaults for `align_queries_with_step` and `max_cache_freshness_per_query` (the `loki-defaults` profile). The shared e2e Loki config is not touched. |
@@ -57,6 +57,7 @@ affected.
 | `cold.py` | The warm-up before a build's first measured request and the cold re-measure of a flagged row (below, "Cold cells that one sample cannot fail"). |
 | `daily.py` | The weekly run: last release vs `main` vs Loki, every set and range up to 24h. |
 | `history.py` | Appends the daily results to `history/<set>.jsonl` (`history/<set>.loki-defaults.jsonl` for the second profile) and renders `history/trend.md`. |
+| `test/perf/cmd/perfhistory` | The Go program `daily.py` calls (`go run`): `weekly-write` appends the weekly run's lines to the history and renders `history/trend.md`, `acceptance.json` and the alerts; `smoke-plan`, `smoke-write` and `smoke-judge` plan, judge and record the daily perf smoke (`test/perf/history`). |
 | `results/` | Saved summaries, `<date>-<label>.json` from pull requests and `daily-<set>.json` (`daily-<set>.loki-defaults.json` for the second profile) from the weekly run. Commit these; keep raw rows out of the repository. |
 | `history/` | Written by the weekly run only: append-only JSONL per set and the generated trend report. |
 
@@ -159,7 +160,7 @@ python3 bench/ab/perf_matrix.py --set control --runs 5 \
   --target main=http://127.0.0.1:13190 --target branch=http://127.0.0.1:13192 \
   --target loki=http://127.0.0.1:13101 --long-runs main=1 --out /tmp/control.raw.json
 
-python3 bench/ab/report.py summarize /tmp/control.raw.json \
+go run ./test/perf/cmd/perfreport summarize /tmp/control.raw.json \
   --baseline main --candidate branch --label pr123-control --save bench/ab/results/
 ```
 
@@ -177,7 +178,7 @@ To see what moved between two saved runs (a release against the previous one,
 or a pull request against the last result for the same set):
 
 ```bash
-python3 bench/ab/report.py compare bench/ab/results/2026-09-23-pr611-control.json \
+go run ./test/perf/cmd/perfreport compare bench/ab/results/2026-09-23-pr611-control.json \
   bench/ab/results/<new>.json --target branch
 ```
 
@@ -338,7 +339,8 @@ evidence record names its profile:
 | `aligned` | the stack as it is: align on, freshness 0s | `-align-queries-with-step=true` |
 | `loki-defaults` | `docker-compose.ab-loki-defaults.yml`: `-querier.align-querier-with-step=false -frontend.max-cache-freshness=10m` (flags win over the config file, as in `docker-compose.ab-loki-uncached.yml`) | their defaults: the flag is removed from the build's own stack flags, and a build whose `-align-queries-with-step` defaults to on (`stack.source_align_default`, read from the build's `cmd/proxy/main.go`) runs aligned, recorded as `proxy_align: on`. That is like for like: a Loki with its defaults floors the start to the step too, in its metric splitter (`split_queries_by_interval`, 1h by default, per Loki's configuration reference), and rounds the end up where the aligned proxy moves it down |
 
-- One seeded stack serves both: after the first profile `stack.set_profile` recreates only
+- One seeded stack serves both, each on a Loki process of its own ("What the reference Loki
+  holds" below): after the first profile `stack.set_profile` recreates only
   Loki (its results cache is in memory, so the second Loki starts cold) on the same volume,
   checks `/config` shows the profile's two values and waits until Loki and VictoriaLogs count
   the same lines again. Every build is restarted per profile with its own work directory and log.
@@ -387,12 +389,25 @@ evidence record names its profile:
   what both profiles share), and the weekly run keeps one `end` for all sets. Read a `loki-defaults`
   Loki number next to the age of its window, not as a property of the profile alone.
 - The profiles run in the order `loki-defaults`, `aligned`; their blocks of windows are planned in
-  that order. `loki-defaults` runs on the Loki the seed wrote to, which has the data in its
-  ingesters as the daily history always had. `aligned` runs on a Loki recreated on the same data (empty
-  caches, chunks read from the store), so its colds are slower and a cold ratio against it is the more
-  lenient one: every range-metric shape it runs is also run, cold included, against the seeded
-  Loki in `loki-defaults`. Its lines carry `loki_restarted`, and the ratchet takes neither entries nor
+  that order. Both run on a new Loki process that reads the seed from storage. The lines of the
+  profile that ran second carry `loki_restarted`, and the ratchet takes neither entries nor
   losses from them. Compare a proxy with the Loki of its own profile, not the profiles with each other.
+- What the reference Loki holds: every seeded line once, in storage, and none in memory. When the
+  seed is in, the harness waits until Loki has no chunk in memory and no flush queued, and starts a new
+  Loki process (`stack.Stack.fresh_loki`). Before each profile it asks Loki to count the seed and reads
+  the statistics of that answer (`test/registry/cmd/lokireads`): a line read twice, or other lines
+  processed than counted, stops the run with the reason. The A/B Loki has no write-ahead log
+  (`-ingester.wal-enabled=false`): with it, a new process replayed the seed into memory beside the copy
+  in storage, read each line twice and needed far more memory. Until 2026-12-28 this was
+  the `aligned` Loki of a run with a short seed, and `loki-defaults` ran on the seed's own process, which
+  held part of the seed twice.
+- Recent data: a deployed Loki keeps its newest rows in memory and the older ones in storage. The A/B
+  measures the storage part only. The process that took the seed is no better model of the memory
+  part: it has hours of rows and a flush backlog from one backfill. So a figure here says nothing
+  about how fast a deployed Loki answers for rows it has not flushed yet.
+- The mark in the history: a line measured on this reference has `"loki_reference": "stored-once"`,
+  as has its day in `acceptance.json`. The alerts compare a line only with earlier lines of the same
+  reference, so the first run after the change is compared with nothing.
 - CI cost (local figures: a laptop with a warm Go build cache, the control smoke subset of 8 shapes plus
   `unwrap-conversion-error`, 1h, 4 runs, no refresh; a hosted runner is slower in the build and the seed,
   which this change does not touch):
@@ -497,8 +512,8 @@ and `-probes.json`.
   (`stack.Stack.seed_fresh`; `meta.json` `seed_attempts`, evidence per attempt
   in `seed-<profile>[-attemptN]-*`): nothing is pushed twice to a stack, so
   Loki and VictoriaLogs never hold different copies of a line; a seed that
-  finished on a Loki that restarted is done again too, so the first profile
-  runs on the process the seed wrote to. A Loki moved to a profile
+  finished on a Loki that restarted is done again too: without a write-ahead log
+  the lines it held in memory may be lost. A Loki moved to a profile
   (`set_profile`) that exits on its own is recreated on the same data, at most
   `PROFILE_ATTEMPTS` (3) times (`profile-<profile>-attemptN-*`). Any other
   failure, a Loki killed for memory (no `panic:` line in its log) included,
@@ -704,7 +719,9 @@ by default. A lower one saves memory on a laptop that also runs that stack, but
 Loki may then be killed, which stops the run and is named in `loki-deaths.json`.
 Measured on 2026-12-28: one set at 1h peaked at 2.8 GiB; 14 shapes at 1h and 3h
 in one profile peaked at 5.8 GiB; two shapes at 1h and 3h were killed at a limit
-of 3 GiB. 7 GiB is enough for one set at 1h, not for every selection:
+of 3 GiB. 7 GiB is enough for one set at 1h, not for every selection. The seed is
+the peak (5.9 GiB with about 4 h of it); the profiles, on a new Loki process, stayed
+below 2 GiB:
 
 ```bash
 python3 bench/ab/pr_smoke.py --base origin/main --out /tmp/ab-smoke --loki-mem 7g --vl-mem 4g
@@ -732,7 +749,7 @@ What to look at on the result (`comment.md`, `summary-<set>.json`, `meta.json`):
 - `meta.json` `windows`: one block per set; no two sets share an `end`.
 - The refresh columns exist only with `--refresh-s`; `perf_matrix.py --refresh-s 60
   --runs 5 --end <e> --set <set> --target ... --out refresh.raw.json`, then
-  `report.py summarize raw.json ... --refresh refresh.raw.json`, does the same by hand.
+  `perfreport summarize raw.json ... --refresh refresh.raw.json`, does the same by hand.
 
 ### The baseline run
 
@@ -828,7 +845,7 @@ contract's expression and the measured expression identical.
 ### The daily report's perf smoke
 
 `.github/workflows/daily-report.yaml` runs `daily.py --smoke` once a day on
-`main` (`smoke.py`): the first two shapes of every set (each set lists its
+`main` (`perfhistory smoke-write`, `test/perf/history/smoke.go`): the first two shapes of every set (each set lists its
 headline shapes first) at 1h and 6h, three runs, cold and warm, under both Loki
 profiles, against the newest release and Loki, on a seeded window of about 6h.
 A set with neither range is left to the weekly run. Its history is kept apart:
@@ -836,10 +853,11 @@ A set with neither range is left to the weekly run. Its history is kept apart:
 day in the format below. The weekly run, its trend, ratchet and above-2x list,
 `perf_evidence.py` and the README never read it.
 
-The smoke is red when a row is above 2x Loki (cold or warm, either profile,
-`over2x.judge`) or a row of the weekly ratchet (`history/ratchet.json`, read
-only) lost it: a different result or a new error at once, a cold run slower
-than Loki's computed cold on two smoke days (`history.ratchet_loss`). It writes
+The smoke is red when a row is above 2x Loki (cold or warm, either profile)
+or a row of the weekly ratchet (`history/ratchet.json`, read only) lost it: a
+different result or a new error at once, a cold run slower than Loki's
+computed cold on two smoke days. A first ask above its absolute bound and a
+cache reuse that dropped against the previous smoke day turn it red too. It writes
 `smoke.json` and `smoke.md`, which the daily report folds into its summary and
 pull request.
 
@@ -922,7 +940,7 @@ release build's 24h ranges are capped at 3 runs. It writes:
 
 | path | content |
 |---|---|
-| `results/daily-<set>.json`, `results/daily-<set>.loki-defaults.json` | the summary per set and Loki profile (`report.py` format) of the latest full run of every set, overwritten by the next one; git history keeps every run, and `perf_evidence.py` reads the newest run's summaries, of one commit and stamp, as evidence (`loki-defaults` first). A run of some sets, or a cut-down one, enters the history but leaves these files alone, so the README states one run. The `aligned` profile runs its range-metric shapes when a build supports `-align-queries-with-step` |
+| `results/daily-<set>.json`, `results/daily-<set>.loki-defaults.json` | the summary per set and Loki profile (`perfreport summarize` format) of the latest full run of every set, overwritten by the next one; git history keeps every run, and `perf_evidence.py` reads the newest run's summaries, of one commit and stamp, as evidence (`loki-defaults` first). A run of some sets, or a cut-down one, enters the history but leaves these files alone, so the README states one run. The `aligned` profile runs its range-metric shapes when a build supports `-align-queries-with-step` |
 | `history/<set>.jsonl`, `history/<set>.loki-defaults.jsonl` | one line per set and profile per run, append-only (the first file also holds every line written before the profiles existed): date, `measured_at` (UTC start of the run, the same on every line the run wrote), `run` (the CI run id and attempt), commit, baseline, runs, validity, and one row per shape × range in the column order its `cols` names (proxy status, warm p50, cold, Loki p50, cold and status, result vs Loki, release p50, verdict vs release, and whether Loki computed its cold run or its results cache answered it) |
 | `history/trend.md` | per set: proxy p50, day-over-day and week-over-week change (🟢/🔴 beyond 25% and 50 ms), Loki p50, proxy ÷ Loki warm and cold, result vs Loki and a 14-day sparkline |
 | `history/ratchet.json` | the rows that were as good as Loki, one entry per set × shape × range; the run only adds to it |

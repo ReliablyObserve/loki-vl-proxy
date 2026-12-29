@@ -35,4 +35,4 @@ gap:
   proxy: 'busiest series kept'
   planned_test: 'cases/limits/drilldown-partial-with-warning (exists)'
   clusters:
-    - b88d1f5c
+    - f6bbb1e1

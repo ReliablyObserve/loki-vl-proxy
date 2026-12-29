@@ -175,7 +175,7 @@ def raw_path(out, set_name, profile="", suffix=""):
 
 def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", ranges=None, label="pr-smoke",
                extra=(), refresh=None, profile="", unlike=()):
-    """perf_matrix.py for one set, then report.py summarize; returns the summary.
+    """perf_matrix.py for one set, then perfreport summarize (test/perf/cmd/perfreport); returns the summary.
 
     targets are (name, url) pairs: baseline, candidate, then Loki as 'loki'.
     refresh is (end, seconds per run, runs) for an extra refresh-mode pass whose
@@ -198,7 +198,7 @@ def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", rang
     subprocess.run(matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, initial_extra),
                    cwd=ROOT, check=True, stdout=sys.stderr)
     summary = os.path.join(out, f"summary-{set_name}{tag}.json")
-    report_cmd = [PY, os.path.join(HERE, "report.py"), "summarize", raw, "--baseline", targets[0][0],
+    report_cmd = ["go", "run", "./test/perf/cmd/perfreport", "summarize", raw, "--baseline", targets[0][0],
                   "--candidate", targets[1][0], "--label", f"{label}-{set_name}{tag}", "--save", summary,
                   "--noise", str(args.noise), "--min-delta", str(args.min_delta)]
     if refresh:
@@ -1559,6 +1559,7 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
             args.pre_flush_loki = {profiles[0]: path}
         try:
             trees.update(stack.build_and_seed(st, builds, (seed_s, end, max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))))
+            st.fresh_loki(seed_s, end, max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))
         except BaseException as e:
             trees.update(getattr(e, "trees", {}))
             raise
@@ -1585,9 +1586,10 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
                     meta["profiles"]["aligned"].update(ran=False, why_not="the built binaries do not know "
                                                                           "-align-queries-with-step")
                 continue
-            restarted = profile != profiles[0]  # the first profile runs on the Loki the seed wrote to
+            restarted = profile != profiles[0]
             try:
                 settings = st.set_profile(profile, (end - seed_s, end), max(900, int(seed_s * SEED_TIMEOUT_PER_SECOND)))
+                st.loki_reads("check", st.loki, stack.count_query(600), end - seed_s, end)
             except Exception as error:
                 st.capture_backends(f"profile-{profile}", "set_profile", error)
                 raise

@@ -398,6 +398,12 @@ func queryStepsOrderedJSON(query string) (*orderedJSONMetricPlan, bool) {
 // queryStepsBaseKey is the response cache key of a request with its window
 // left out: the query, the step and everything else that shapes the answer.
 func (p *Proxy) queryStepsBaseKey(r *http.Request, logqlQuery string) string {
+	return p.queryStepsBaseKeyNamed(r, logqlQuery, true)
+}
+
+// queryStepsBaseKeyNamed is queryStepsBaseKey, without the stream label names when named is false
+// (queryRangeCacheKeyNamed).
+func (p *Proxy) queryStepsBaseKeyNamed(r *http.Request, logqlQuery string, named bool) string {
 	clone := r.Clone(r.Context())
 	_ = clone.ParseForm()
 	form := url.Values{}
@@ -407,7 +413,7 @@ func (p *Proxy) queryStepsBaseKey(r *http.Request, logqlQuery string) string {
 	form.Del("start")
 	form.Del("end")
 	clone.Form = form
-	return p.queryRangeCacheKey(clone, logqlQuery)
+	return p.queryRangeCacheKeyNamed(clone, logqlQuery, named)
 }
 
 // queryStepsExtent is the stats extent request the steps of a grid are stored
@@ -458,6 +464,13 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	if len(gaps) == 1 && gaps[0] == [2]int64{grid.first, grid.last} {
 		p.logQueryStepsDecision(r.Context(), "miss", grid, gaps, 0)
 		return whole("miss", "")
+	}
+	if queryStepsChunksRoute(chunks) == logfmtIdentityWithoutLinesStepsRoute {
+		// A busy sum without's steps merge only with steps of its own route, which the window of a few missing steps
+		// does not take (under the line ceiling it takes the stats route), so they are not evaluated apart: the
+		// window's line read reads the same missing minutes past its kept buckets (identity_fold_hours).
+		p.logQueryStepsDecision(r.Context(), "route_pinned", grid, gaps, 0)
+		return whole("fallback", "route_pinned")
 	}
 	if grid.root && p.queryStepsGapsOversize(r, chunks, gaps) {
 		// The gaps' answers are held whole and would pass the operand bound (-binary-metric-max-operand-samples): each
@@ -633,6 +646,18 @@ func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gap
 		fragments = append(fragments, f)
 	}
 	return fragments, nil, true
+}
+
+// queryStepsChunksRoute is the route the kept steps were evaluated by ("" for none, or steps of several routes).
+func queryStepsChunksRoute(chunks map[int64]*statsExtentChunk) string {
+	route := ""
+	for _, c := range chunks {
+		if len(c.names) < 3 || route != "" && c.names[2] != route {
+			return ""
+		}
+		route = c.names[2]
+	}
+	return route
 }
 
 // queryStepsGapsOversize reports whether the missing steps would answer more samples than an answer held whole may hold

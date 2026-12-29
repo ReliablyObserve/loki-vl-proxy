@@ -31,4 +31,4 @@ gap:
   proxy: The proxy omits eight names including job, pipeline and case-sensitive underscore variants.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, detectedLabels.label against Loki.
   clusters:
-    - '5415c21b'
+    - 'fce17e18'

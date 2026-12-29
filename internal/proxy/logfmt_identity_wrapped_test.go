@@ -505,6 +505,16 @@ func flaggedWindowBackend(t *testing.T, line func(k int64) string, distinct int6
 			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
 		case "/select/logsql/query":
 			switch {
+			case strings.Contains(query, "count_uniq(") && strings.Contains(query, `_msg:~"="`):
+				// the key witness's count (lower.LogfmtKeyWitness): the distinct lines holding "="
+				note("witness")
+				n := 0
+				for k := int64(0); k < distinct; k++ {
+					if strings.Contains(line(k), "=") {
+						n++
+					}
+				}
+				fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
 			case strings.Contains(query, "count_uniq("):
 				note("bound " + r.Form.Get("start") + " " + r.Form.Get("end"))
 				wait(r)
@@ -517,15 +527,17 @@ func flaggedWindowBackend(t *testing.T, line func(k int64) string, distinct int6
 				}
 			case strings.Contains(query, "| sort by (_time) limit "):
 				// the flag screen's candidate rows in time order, at most the limit (every line is a candidate): one row
-				// for each distinct line here, at its first time
-				note("candidates")
+				// for each distinct line here, at its first time. The key witness (lower.LogfmtKeyWitness) keeps the lines
+				// holding "=".
+				witness := strings.Contains(query, `_msg:~"="`)
+				note(map[bool]string{false: "candidates", true: "witness"}[witness])
 				wait(r)
 				limit, _ := strconv.Atoi(strings.Fields(query[strings.LastIndex(query, " limit ")+7:])[0])
 				from, _ := parseVLStatsTime(r.Form.Get("start"))
 				to, _ := parseVLStatsTime(r.Form.Get("end"))
 				seen := map[string]bool{}
 				for k := statsExtentFloorDiv(from+int64(bucket)-1, int64(bucket)); k*int64(bucket) < to && limit > 0; k++ {
-					if l := line(k); !seen[l] {
+					if l := line(k); !seen[l] && (!witness || strings.Contains(l, "=")) {
 						seen[l] = true
 						limit--
 						ts := time.Unix(0, k*int64(bucket)).UTC().Format(time.RFC3339Nano)
@@ -533,14 +545,16 @@ func flaggedWindowBackend(t *testing.T, line func(k int64) string, distinct int6
 					}
 				}
 			case strings.Contains(query, "min(_time)"):
-				// the flag screen's candidate lines, each with its first row's time (every line is a candidate)
-				note("candidates")
+				// the flag screen's candidate lines, each with its first row's time (every line is a candidate; the key
+				// witness keeps the lines holding "=")
+				witness := strings.Contains(query, `_msg:~"="`)
+				note(map[bool]string{false: "candidates", true: "witness"}[witness])
 				wait(r)
 				from, _ := parseVLStatsTime(r.Form.Get("start"))
 				to, _ := parseVLStatsTime(r.Form.Get("end"))
 				seen := map[string]bool{}
 				for k := statsExtentFloorDiv(from+int64(bucket)-1, int64(bucket)); k*int64(bucket) < to; k++ {
-					if l := line(k); !seen[l] {
+					if l := line(k); !seen[l] && (!witness || strings.Contains(l, "=")) {
 						seen[l] = true
 						ts := time.Unix(0, k*int64(bucket)).UTC().Format(time.RFC3339Nano)
 						fmt.Fprintf(w, `{"_stream":"{app=\"a\"}","_msg":%q,"n":%q}`+"\n", l, ts)

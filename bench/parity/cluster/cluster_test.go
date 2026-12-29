@@ -262,8 +262,8 @@ func TestPythonJSONText(t *testing.T) {
 	if got, want := pyJSONIndent(map[string]any{"x": []any{1, map[string]any{"y": "z"}}}), "{\n \"x\": [\n  1,\n  {\n   \"y\": \"z\"\n  }\n ]\n}"; got != want {
 		t.Errorf("pyJSONIndent:\n got %s\nwant %s", got, want)
 	}
-	// SHA-1 of json.dumps(signature): the value main's cluster.py gives.
-	if got := SignatureID([]string{"query_range", "sum", "status", "x"}); got != "2532e797" {
+	// The first 8 hex digits of the SHA-256 of Python's json.dumps(signature).
+	if got := SignatureID([]string{"query_range", "sum", "status", "x"}); got != "72eb90d6" {
 		t.Errorf("SignatureID = %s", got)
 	}
 }

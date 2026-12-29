@@ -66,10 +66,16 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 		}
 
 		// 2. b and c answer a moved window that holds the row with no screen read, as Loki does.
+		// The windows and steps are whole minutes and their divisors, so no step grid cuts a window: each is of a length
+		// no replica asked, whose route verdict (logfmt_identity_without.go, kept by window length) nobody holds, so it is
+		// answered by counting its lines, from a's hours.
+		var counted float64
 		for _, idx := range []int{1, 2} {
-			f, e := s0.Add(time.Duration(31+idx)*time.Minute), s0.Add(91*time.Minute) // holds the newest dirty row the index keeps (a step grid cuts a window short of its end)
+			f, e := s0.Add(time.Duration(28+4*idx)*time.Minute), s0.Add(91*time.Minute) // 59 and 55 minutes: hold the newest dirty row the index keeps
+			step := strconv.Itoa(40 - 10*idx)
+			callsBefore := foregroundVLCalls(t, idx)
 			hitsBefore, coldBefore, narrowedBefore, boundHitsBefore := screen(idx, "dirty_hit"), screen(idx, "cold"), screen(idx, "narrowed"), bound(idx, "hours_hit")
-			got := ask(idx, f, e, strconv.Itoa(60-5*idx))
+			got := ask(idx, f, e, step)
 			if bound(idx, "hours_hit") <= boundHitsBefore {
 				t.Fatalf("replica %d: line bound hour hits +%v, want the settled hours' counts read from a's (peers)", idx, bound(idx, "hours_hit")-boundHitsBefore)
 			}
@@ -78,9 +84,13 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 				t.Fatalf("replica %d: dirty hits +%v, cold +%v, narrowed +%v: want a hit and no screen read", idx,
 					screen(idx, "dirty_hit")-hitsBefore, screen(idx, "cold")-coldBefore, screen(idx, "narrowed")-narrowedBefore)
 			}
-			requireSameMatrix(t, fmt.Sprintf("replica %d against a", idx), got, ask(0, f, e, strconv.Itoa(60-5*idx)))
+			if idx == 1 {
+				settleFleet(t, fleetReplicas())
+				counted = foregroundVLCalls(t, idx) - callsBefore
+			}
+			requireSameMatrix(t, fmt.Sprintf("replica %d against a", idx), got, ask(0, f, e, step))
 			params := url.Values{"query": {query}, "start": {strconv.FormatInt(f.UnixNano(), 10)},
-				"end": {strconv.FormatInt(e.UnixNano(), 10)}, "step": {strconv.Itoa(60 - 5*idx)}}
+				"end": {strconv.FormatInt(e.UnixNano(), 10)}, "step": {step}}
 			deadline := time.Now().Add(4 * time.Minute)
 			for {
 				loki := fleetGet(t, fleetLokiURL, "/loki/api/v1/query_range?"+params.Encode())
@@ -92,6 +102,11 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 				time.Sleep(2 * time.Second)
 			}
 		}
+
+		// c asks b's window length a minute earlier: b's verdict reaches it, so it counts no line and asks VictoriaLogs less.
+		settleFleet(t, fleetReplicas())
+		f, e := s0.Add(31*time.Minute), s0.Add(90*time.Minute)
+		requireVerdictFromPeer(t, 2, counted, func() []byte { return ask(2, f, e, "15") }, func() []byte { return ask(0, f, e, "15") })
 
 		// 3. b loses its memory and its disk: the index comes back from its peers.
 		if rf >= 2 {
@@ -110,7 +125,7 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 
 		// 4. a and c down: b answers a window it has the index of, from its own copy (two copies a key) or by counting.
 		fleetCompose(t, "stop", fleetServices[0], fleetServices[2])
-		f, e := s0.Add(36*time.Minute), s0.Add(91*time.Minute)
+		f, e = s0.Add(36*time.Minute), s0.Add(91*time.Minute)
 		coldBefore := screen(1, "cold") + screen(1, "narrowed")
 		alone := ask(1, f, e, "40")
 		aloneReads := screen(1, "cold") + screen(1, "narrowed") - coldBefore
@@ -144,6 +159,39 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 			time.Sleep(2 * time.Second)
 		}
 	})
+}
+
+// foregroundVLCalls is the VictoriaLogs reads replica idx made for its requests (its background reads are left out).
+func foregroundVLCalls(t *testing.T, idx int) float64 {
+	t.Helper()
+	c := readCounters(t, proxyAddrs[idx])
+	return c.vlSelect - c.vlBackground
+}
+
+// requireVerdictFromPeer asks replica idx a window of a length another replica counted: the route verdict is that
+// replica's (logfmt_identity_without.go), so idx looks up no hour count, counts no line, and makes fewer VictoriaLogs
+// calls than the counted answer (counted) did. The answer is a's.
+func requireVerdictFromPeer(t *testing.T, idx int, counted float64, ask, askA func() []byte) {
+	t.Helper()
+	lookups := func() (n float64) {
+		m := scrapeMetrics(t, proxyAddrs[idx])
+		for _, outcome := range []string{"hours_hit", "hours_miss", "partial_hit", "partial_miss"} {
+			n += m.sum("loki_vl_proxy_internal_operation_total", map[string]string{"operation": "logfmt_line_bound_hours", "outcome": outcome})
+		}
+		return n
+	}
+	lookupsBefore, callsBefore := lookups(), foregroundVLCalls(t, idx)
+	got := ask()
+	settleFleet(t, fleetReplicas())
+	calls := foregroundVLCalls(t, idx) - callsBefore
+	t.Logf("replica %d on a peer's verdict: %v VictoriaLogs calls, the counted answer %v", idx, calls, counted)
+	if n := lookups() - lookupsBefore; n != 0 {
+		t.Fatalf("replica %d: %v lookups of hour counts, want none: a peer counted a window of this length", idx, n)
+	}
+	if calls >= counted {
+		t.Fatalf("replica %d: %v VictoriaLogs calls on a peer's verdict, want fewer than the counted answer's %v", idx, calls, counted)
+	}
+	requireSameMatrix(t, fmt.Sprintf("replica %d on a peer's verdict against a", idx), got, askA())
 }
 
 // ingestDirtyIndexFixture writes one stream of logfmt lines, one a second from s0 over two hours, a line in 600 writing

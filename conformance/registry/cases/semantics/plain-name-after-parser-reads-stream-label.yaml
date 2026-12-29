@@ -26,8 +26,8 @@ why: |
   stored value, or the parsed one when the entry has none, and leaves the
   stored field the parsed value the response exposes as name_extracted.
 
-  Corpus evidence: differential run clusters 08fb5da3, 19e8f424, 35e2a101 and
-  d650bcfb, 6 queries, all `sum by (level) (... | logfmt ...)` where Loki
+  Corpus evidence: differential run clusters addcb1fa, b8f27f22, 7bb483ee and
+  2397e58e, 6 queries, all `sum by (level) (... | logfmt ...)` where Loki
   groups by the stream's level (info) and the proxy by the parsed one (warn);
   they were counted under semantics/extracted-suffix-collision before.
 request:

@@ -37,4 +37,4 @@ gap:
   proxy: 'level listed from a stored field'
   planned_test: 'TestCompat_DetectedLabelsStreamOnly (test/e2e-compat, group drilldown)'
   clusters:
-    - 18d7282c
+    - 821d009d

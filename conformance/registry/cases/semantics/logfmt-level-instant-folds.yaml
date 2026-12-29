@@ -31,5 +31,5 @@ gap:
   proxy: The minimum is higher for error and the sum is lower for info.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - 'eb62a7ba'
-    - '08fb5da3'
+    - '293bc77e'
+    - 'addcb1fa'

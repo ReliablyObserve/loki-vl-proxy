@@ -60,7 +60,9 @@ func (n *peerRestoreNode) open(t *testing.T, peers []string, token string, cfg C
 		AuthToken: token, WriteThrough: true, ReplicationFactor: 2, Timeout: time.Second,
 	})
 	n.c.SetL3(n.pc)
-	cfg.BackendURL = healthyBackend(t).URL
+	if cfg.BackendURL == "" {
+		cfg.BackendURL = healthyBackend(t).URL
+	}
 	cfg.Cache = n.c
 	cfg.LogLevel = "error"
 	cfg.DisableLabelsCacheWarm = true

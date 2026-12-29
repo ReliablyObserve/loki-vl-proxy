@@ -107,6 +107,7 @@ func TestQueryTreeValidationIsCached(t *testing.T) {
 //
 // conformance: semantics/metadata-routes-validate-before-selector-rule
 func FuzzMetadataValidationKeepsTheRouteRules(f *testing.F) {
+	f.Add(`{A="0"}|A`)
 	for _, q := range []string{
 		`{app="a"}`, `{app=""}`, `{app=~"("}`, `{}`, `*`, ``, `{`, `foo`, `1 + 1`, `vector(1)`, `{app="a"} |= "x"`,
 		`{app="a"} | regexp "("`, `{app="a"} |~ "("`, `{app="a"} | line_format "{{"`, `{app="a"} | unwrap c`,

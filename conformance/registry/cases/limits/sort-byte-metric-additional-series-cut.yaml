@@ -25,7 +25,7 @@ why: |
 
   The same original run contains bare bytes_over_time({namespace="prod"}[5m]) and
   bytes_rate({namespace="prod"}[5m]) controls at start 1795265520, end 1795269120 and
-  step 60, in both encodings. Their clusters acdff84d and a6b8ae84 record 11002 proxy
+  step 60, in both encodings. Their clusters 25082dab and 24d2dd96 record 11002 proxy
   series versus 53544 Loki series. The sort wrappers record 10000 proxy series versus
   the same 53544 Loki series. The difference already present in the operands is not
   attributed to sorting; this case owns only the additional wrapper loss.
@@ -86,5 +86,5 @@ gap:
   planned_test: Extend existing series-limit and metric differential fixtures with identical byte operands and sort
     wrappers below and above 10000 source series
   clusters:
-    - 33bdea6a
-    - b1aa534b
+    - 89a8febe
+    - f56938f3

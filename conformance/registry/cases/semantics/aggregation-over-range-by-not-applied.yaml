@@ -58,5 +58,5 @@ gap:
   proxy: 'the range aggregation''s series, the outer aggregation dropped (or applied to step buckets on a sliding window)'
   planned_test: 'TestStddevStdvarMatchLoki (internal/querycorpus) lists the shapes as known differences'
   clusters:
-    - "6fb2ff5f"
-    - "e31c006f"
+    - "d52b0239"
+    - "c19e62d1"

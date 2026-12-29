@@ -74,8 +74,9 @@ HARNESS = (
     "test/e2e-compat/docker-compose.yml", "test/e2e-compat/loki-local-config.yaml",
     "test/e2e-compat/log-generator.py", ".github/workflows/perf-ab.yaml",
 )
-# The gate's Go decision core and its process: a change to either is a harness change (their tests included).
-HARNESS_PREFIXES = ("bench/ab/gate/", "bench/cmd/gate2x/")
+# The gate's Go decision core and its process, and the summary's Go port (perfreport): a change to any is a harness
+# change (their tests included).
+HARNESS_PREFIXES = ("bench/ab/gate/", "bench/cmd/gate2x/", "test/perf/report/", "test/perf/cmd/perfreport/")
 
 RUNTIME_PROOF_PREFIXES = ("internal/logql/", "internal/logsql/", "internal/queryplan/", "internal/translate/")
 RUNTIME_PROOF_FILES = {"internal/proxy/query_translation.go", "internal/proxy/query_lowering.go",

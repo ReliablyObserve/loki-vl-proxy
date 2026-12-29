@@ -17,8 +17,8 @@ type WeeklyInputs struct {
 	CasesDir   string // test/caseverify files of the weekly run, one per VictoriaLogs version
 	ParityDir  string // parity result.json files of the weekly run, named result-<version>.json
 	SweepDump  string // LVP_GRAMMAR_SWEEP_DUMP of the full-size sweep (one JSON object per query of a class)
-	FloorPerf  string // smoke.py judge of the full A/B on the oldest supported VictoriaLogs
-	PinPerf    string // smoke.py judge of the weekly A/B on the pin (its results), for the reuse
+	FloorPerf  string // perfhistory smoke-judge of the full A/B on the oldest supported VictoriaLogs
+	PinPerf    string // perfhistory smoke-judge of the weekly A/B on the pin (its results), for the reuse
 	FleetDir   string // the fleet cache proof: rf<N>.json reports and rf<N>.exit test statuses
 	SiteData   string // the weekly run's figures (website/src/data/quality-vs-loki.json)
 	Over2x     string // the weekly above-2x list
@@ -124,7 +124,7 @@ func BuildWeekly(in WeeklyInputs) (WeeklyLine, error) {
 	return l, nil
 }
 
-// weeklyPerf puts a smoke.py judge's numbers: rows, above 2x, the distribution and the cache reuse.
+// weeklyPerf puts a perfhistory smoke-judge's numbers: rows, above 2x, the distribution and the cache reuse.
 func weeklyPerf(l *WeeklyLine, key string, v map[string]any) {
 	prefix := "perf." + key + "."
 	if key == "floor" {

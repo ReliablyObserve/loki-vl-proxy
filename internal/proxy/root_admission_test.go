@@ -27,15 +27,16 @@ func TestRootFieldListingTakesNoScanSlot(t *testing.T) {
 	if _, err := p.admitBackendRequest(context.Background(), "/select/logsql/field_names", day); err == nil {
 		t.Fatal("a second listing of a day was admitted beside the held slot")
 	}
-	began := time.Now()
+	// A listing that went through the limiter would wait for the held slot and be refused (an error), or take a slot
+	// of its own (an admission other than noAdmission): the shared noAdmission with no error is the listing admitted at
+	// once, with no clock to read on a loaded runner.
 	a, err := p.admitBackendRequest(context.WithValue(context.Background(), rootFieldListingKey{}, true), "/select/logsql/field_names", day)
-	if err != nil || a != noAdmission || time.Since(began) > 20*time.Millisecond {
-		t.Fatalf("the merge's listing: %v, %v after %s, want no admission at once", a, err, time.Since(began))
+	if err != nil || a != noAdmission {
+		t.Fatalf("the merge's listing: %v, %v, want no admission at once", a, err)
 	}
-	began = time.Now()
 	a, err = p.admitBackendRequest(withSplitStreamListing(withBackgroundInventory(context.Background())), "/select/logsql/streams", day)
-	if err != nil || a != noAdmission || time.Since(began) > 20*time.Millisecond {
-		t.Fatalf("the split's stream count: %v, %v after %s, want no admission at once", a, err, time.Since(began))
+	if err != nil || a != noAdmission {
+		t.Fatalf("the split's stream count: %v, %v, want no admission at once", a, err)
 	}
 	if !isRootFieldListing(context.WithValue(context.Background(), rootFieldListingKey{}, true)) || isRootFieldListing(context.Background()) {
 		t.Fatal("isRootFieldListing does not follow its mark")

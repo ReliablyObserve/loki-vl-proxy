@@ -39,5 +39,5 @@ gap:
   proxy: 'a sample value'
   planned_test: 'TestQuantileOverTimeOutOfRange (internal/proxy) and TestCompat_QuantileOutOfRange (test/e2e-compat, group semantics)'
   clusters:
-    - 3b121b44
-    - a2c6431b
+    - 9d03e8db
+    - 1c86c094

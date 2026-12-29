@@ -75,6 +75,6 @@ gap:
     run44910591975 artifact14714026577; full response bodies were not retained.'
   planned_test: 'TestPlanMatchesLokiOnLogQueries and TestKeepMatchersMetricMatchLoki (internal/querycorpus), TestCompat_KeepNamesAndMatchersLikeLoki (test/e2e-compat, group core)'
   clusters:
-    - e9e98d66
-    - 38bb3a8b
-    - 9fa75acc
+    - 60151f20
+    - 20cb21db
+    - 0929bf43

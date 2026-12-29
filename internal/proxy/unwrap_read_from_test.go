@@ -50,7 +50,7 @@ func TestUnwrapReadFromMissesFirstWindow(t *testing.T) {
 // return a row of a later step first. The hit's own bucket read alone, a numeric check and an instant request keep
 // their rows as read.
 //
-// conformance: semantics/unwrap-conversion-error-postfilter-forms
+// conformance: semantics/unwrap-conversion-error-postfilter-forms, semantics/unwrap-conversion-error-first-failing-window
 func TestUnwrapHitStepRows(t *testing.T) {
 	start := time.Date(2025, 12, 31, 23, 0, 0, 0, time.UTC)
 	probe := unwrapErrorProbe{label: "msg", window: 5 * time.Minute}

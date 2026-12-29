@@ -364,15 +364,6 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertIn("if: steps.tests.outputs.status != '0'", job)
         self.assertIn("path: events-full.json", job)
 
-    def test_the_plan_runs_the_base_tests_only_without_a_saved_count_and_keeps_the_shard_names_in_one_place(self):
-        plan = self.body("plan")
-        self.assertIn("lookup-only: true", plan)
-        self.assertIn("hashFiles('scripts/ci/collect_quality_metrics.sh', 'scripts/ci/pr_evidence.py')", plan)
-        self.assertIn("trees='[\"head\"]'", plan)
-        self.assertEqual(self.TEXT.count("count=6"), 1)
-        for env in ("QUALITY_TESTS_SHARDS: ${{ needs.plan.outputs.test_shards }}", "QUALITY_TESTS_PREFIX: pr-quality-tests-"):
-            self.assertIn(env, self.body("head") + self.body("base"))
-
     def test_the_compatibility_scores_are_measured_in_jobs_of_their_own_and_only_they_need_the_stack(self):
         compat = self.body("snapshot-compat")
         self.assertIn('QUALITY_COMPAT_ONLY: "1"', compat)

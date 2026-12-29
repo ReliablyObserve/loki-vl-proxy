@@ -11,7 +11,7 @@ why: |
   owner's stamped decision (profiles/detected-fields-no-extracted-suffix)
   keeps `service` / `service.name` without the suffix and covers nothing else,
   so these two fields are an ordinary difference. Evidence: differential run
-  clusters 37eca1b4 (13 queries) and f8fa9aa2 (2 queries), e.g.
+  clusters debd64fd (13 queries) and d16f5224 (2 queries), e.g.
   `{service_name="api-gateway"}` loki-only ['level_extracted', 'version_extracted'].
 
   Fixed: the detected_fields scan (detectFieldSummariesStream) lists a
@@ -54,10 +54,10 @@ gap:
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/drilldown.go detectFieldSummariesStream (addExtractedCollision)'
-  loki: 'a parsed key named like a stream label is listed as name_extracted (differential run clusters 37eca1b4 and f8fa9aa2, in this case; https://grafana.com/docs/loki/latest/query/log_queries/)'
+  loki: 'a parsed key named like a stream label is listed as name_extracted (differential run clusters debd64fd and d16f5224, in this case; https://grafana.com/docs/loki/latest/query/log_queries/)'
   proxy: 'name_extracted for a parsed key colliding with a label of the row''s own stream, service names included (line keys; stored metadata keeps its name)'
   planned_test: 'TestDrilldown_DetectedFields_LevelStreamConflictDroppedNotRenamedExtracted, TestDrilldown_DetectedFields_NoExtractedSuffixForJSONFields, TestDetectedFields_NoLogfmtTokenFields_EdgeTable, TestDetectedFields_DifferentialAgainstLokiReference, TestFieldMappingLabelMode_ParsedAliasCollisionDetectedFields (internal/proxy)'
   note: 'The query-result side is fixed (semantics/extracted-suffix-collision); the detected_fields list reads its fields through a different path.'
   clusters:
-    - 37eca1b4
-    - f8fa9aa2
+    - debd64fd
+    - d16f5224

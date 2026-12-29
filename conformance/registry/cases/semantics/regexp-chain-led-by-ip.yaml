@@ -44,4 +44,4 @@ gap:
   proxy: '400 ip: invalid operation'
   planned_test: 'TestLineFilterRunValidationMatchesLoki registered difference (internal/logql); a translator case for the head kept as a regexp'
   clusters:
-    - 9be7d291
+    - 2e1d75c3

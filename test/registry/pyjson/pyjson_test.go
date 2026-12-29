@@ -117,6 +117,24 @@ func TestMarshalLayout(t *testing.T) {
 	}
 }
 
+// FileASCII and LineSortedASCII are json.dumps(v, indent=1, sort_keys=True) and json.dumps(v, sort_keys=True,
+// separators=(",", ":")): Python's default ensure_ascii escapes every character outside printable ASCII, keys too.
+// The wanted texts are what Python 3.14 writes for the same document.
+func TestASCIILayoutsMatchPython(t *testing.T) {
+	v, err := Decode([]byte(`{"z": [], "s": "\u00e9\u2192\ud83d\ude00\u007f", "k\u00e9": {"b": 2.0, "a": [1, null]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := "{\n \"k\\u00e9\": {\n  \"a\": [\n   1,\n   null\n  ],\n  \"b\": 2.0\n },\n \"s\": \"\\u00e9\\u2192\\ud83d\\ude00\\u007f\",\n \"z\": []\n}\n"
+	if got := FileASCII(v); string(got) != file {
+		t.Errorf("FileASCII:\n%q\nwant\n%q", got, file)
+	}
+	line := `{"k\u00e9":{"a":[1,null],"b":2.0},"s":"\u00e9\u2192\ud83d\ude00\u007f","z":[]}`
+	if got := LineSortedASCII(v); string(got) != line {
+		t.Errorf("LineSortedASCII:\n%s\nwant\n%s", got, line)
+	}
+}
+
 // conformance: quality/census-sync-errors-go, census-sync-errors-report
 func TestDecodeOrderedKeepsTheDocumentOrder(t *testing.T) {
 	v, err := DecodeOrdered([]byte(`{"b": 1, "a": [ {"y": 1, "x": 2, "y": 3} ], "c": null}`))

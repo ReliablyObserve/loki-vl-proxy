@@ -314,20 +314,22 @@ func TestMetadataFreshness_RowsBackfilledIntoJustCachedEmptyBucketsAppearOnTheNe
 // asking VictoriaLogs once each.
 func TestMetadataFreshness_ConcurrentListingsShareTheirRowCounts(t *testing.T) {
 	vl := &backfillVL{ts: time.Now().Add(-10 * time.Hour).UnixNano(), countDelay: 100 * time.Millisecond}
-	_, mux := newFreshnessProxy(t, vl.server(t).URL, 24*time.Hour)
+	// The cache clock ages the listings, and counts stay fresh for 10 s: a
+	// request the scheduler delays still finds the counts of the burst.
+	_, mux := newFreshnessProxyStaleness(t, vl.server(t).URL, 24*time.Hour, 10*time.Second)
 	window := func() string {
 		now := time.Now().UnixNano()
 		return fmt.Sprintf("start=%d&end=%d", now-int64(6*time.Hour), now)
 	}
 	_ = getMetadataList(t, mux, "/loki/api/v1/label/l0/values?"+window()) // caches the empty buckets
-	time.Sleep(300 * time.Millisecond)                                    // past the recent-tail staleness
+	defer cache.AdvanceClockForTesting(30 * time.Second)()                // past the recent-tail staleness
 	before := vl.counts.Load()
 	_ = getMetadataList(t, mux, "/loki/api/v1/label/l1/values?"+window())
 	perListing := vl.counts.Load() - before
 	if perListing == 0 {
 		t.Fatal("a refresh made no row counts: the test does not exercise the empty runs")
 	}
-	time.Sleep(300 * time.Millisecond)
+	defer cache.AdvanceClockForTesting(30 * time.Second)()
 	before = vl.counts.Load()
 	var wg sync.WaitGroup
 	for i := 2; i < 18; i++ {

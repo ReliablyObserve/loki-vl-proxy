@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -131,6 +132,8 @@ type querySemanticsDepthPath struct {
 }
 
 type querySemanticsCase struct {
+	EntryLimit          int    `json:"entry_limit,omitempty"`
+	Direction           string `json:"direction,omitempty"`
 	ID                  string `json:"id"`
 	Family              string `json:"family"`
 	Endpoint            string `json:"endpoint"`
@@ -395,6 +398,11 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		if tc.ID == "" || tc.Endpoint == "" || tc.Query == "" || tc.Expectation == "" {
 			return fmt.Errorf("query semantics case must define id, endpoint, query, and expectation: %+v", tc)
 		}
+		if tc.EntryLimit != 0 || tc.Direction != "" {
+			if tc.Endpoint != "query_range" || tc.Compare != "log_entries" || tc.EntryLimit <= 0 || (tc.Direction != "forward" && tc.Direction != "backward") {
+				return fmt.Errorf("invalid log limit or direction for %q", tc.ID)
+			}
+		}
 		labelList := matrixLabelEndpoint.MatchString(tc.Endpoint)
 		switch tc.Endpoint {
 		case "query", "query_range", "detected_fields", "patterns":
@@ -544,6 +552,10 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 			params.Set("line_limit", strconv.Itoa(tc.LineLimit))
 		} else if tc.Endpoint == "query_range" {
 			params.Set("limit", "1000")
+			if tc.EntryLimit > 0 {
+				params.Set("limit", strconv.Itoa(tc.EntryLimit))
+				params.Set("direction", tc.Direction)
+			}
 			if tc.Step != "" {
 				params.Set("step", tc.Step)
 			}
@@ -1520,6 +1532,9 @@ func querySemanticsStrictAnswers(t *testing.T, tc querySemanticsCase, proxyStatu
 			t.Fatalf("resultType proxy=%v Loki=%v expected=%s", proxyType, lokiType, tc.ExpectResultType)
 		}
 		querySemanticsCompareLogEntries(t, tc, proxyBody, lokiBody)
+		if tc.EntryLimit > 0 && !reflect.DeepEqual(extractMap(proxyResp, "data")["result"], extractMap(lokiResp, "data")["result"]) {
+			t.Fatalf("ordered streams differ for %s at limit %d: proxy=%s Loki=%s", tc.ID, tc.EntryLimit, proxyBody, lokiBody)
+		}
 	default:
 		t.Fatalf("unsupported strict comparison for %s: %s/%s", tc.ID, tc.Expectation, tc.Compare)
 	}
@@ -1599,6 +1614,41 @@ func waitQuerySemanticsAlikeKeys(t *testing.T, evaluation time.Time, tenant stri
 	for _, job := range []string{"ka", "kf", "kn"} {
 		waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`job:=%q query_semantics_run_id:=%q`, job, tenant+"-alike"),
 			fmt.Sprintf(`{job=%q,query_semantics_run_id=%q}`, job, tenant+"-alike"), evaluation.Add(-5*time.Minute), evaluation, 4, tenant)
+	}
+}
+
+// conformance: semantics/log-cutoff-stream-order, loki_api_v1_query_range
+func TestQuerySemanticsMatrixLogCutoff(t *testing.T) {
+	tenant := isolatedNumericTenantID(t)
+	// The cutoff reader operates on the translated Loki profile used by Compose.
+	_, target := newQuerySemanticsProxy(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated)
+	evaluation := time.Now().Add(-time.Minute).Truncate(time.Minute)
+	stamp := evaluation.Add(-time.Second + 123456789*time.Nanosecond)
+	const streams = 36
+	for i := range streams {
+		pushStreamForTenant(t, stamp, streamDef{
+			Labels: map[string]string{"app": "api-gateway", "service_name": "api-gateway", "pod": fmt.Sprintf("p%02d", i), "query_semantics_run_id": tenant},
+			Lines:  []string{fmt.Sprintf("msg=event id=%d", i)},
+		}, tenant)
+	}
+	forceVLFlush(t)
+	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`app:="api-gateway" query_semantics_run_id:=%q`, tenant),
+		fmt.Sprintf(`{app="api-gateway",query_semantics_run_id=%q}`, tenant), evaluation.Add(-time.Minute), evaluation, streams, tenant)
+	count := 0
+	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
+		if tc.ID != "log_cutoff_forward" && tc.ID != "log_cutoff_backward" {
+			continue
+		}
+		count++
+		for _, limit := range []int{1, tc.EntryLimit, 3, 10, streams - 1, streams, streams + 1} {
+			tc.EntryLimit = limit
+			t.Run(fmt.Sprintf("%s/%d", tc.ID, limit), func(t *testing.T) {
+				runQuerySemanticsStrictCase(t, target, tc, evaluation, tenant)
+			})
+		}
+	}
+	if count != 2 {
+		t.Fatalf("found %d log cutoff controls, want both directions", count)
 	}
 }
 

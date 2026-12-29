@@ -43,4 +43,4 @@ gap:
   proxy: 'the stored value ("Warning") as a separate level'
   planned_test: 'TestCompat_VolumeDetectedLevelNormalised (test/e2e-compat, group drilldown)'
   clusters:
-    - da56b69d
+    - 3df87f8f

@@ -26,6 +26,7 @@ var regexpExactKeyExempt = map[string]string{
 	"patternWindowCacheKey":           "keyed by the LogsQL text sent, or the typed filter of it",
 	"responseNamesCacheKey":           "a part of queryRangeCacheKey and buildResponseKey, which read the fence chain",
 	"queryStepsBaseKey":               "builds its key with queryRangeCacheKey, which reads the fence chain",
+	"queryRangeCacheKey":              "builds its key with queryRangeCacheKeyNamed, which reads the fence chain",
 	"queryRangeWindowHasHitsCacheKey": "keyed by the LogsQL text sent",
 	"queryRangeWindowCacheKey":        "keyed by the LogsQL text sent",
 	"meanLineKey":                     "the mean line size of the query stats estimate, no answer rows",
