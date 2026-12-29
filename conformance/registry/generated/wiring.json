@@ -1885,6 +1885,7 @@
       "internal/querycorpus/loki_tie_check_test.go",
       "internal/querycorpus/pipeline_error_proof_test.go",
       "internal/querycorpus/pipeline_error_series_random_test.go",
+      "internal/querycorpus/unwrap_first_window_loki_diff_test.go",
       "test/e2e-compat/parser_error_matrix_test.go"
     ],
     "quality/presence-guard-regexp-parse-cost": [
@@ -4147,6 +4148,11 @@
     "semantics/unwrap-conversion-error-binary-operand": [
       "internal/proxy/unwrap_binary_operand_loki_test.go"
     ],
+    "semantics/unwrap-conversion-error-first-failing-window": [
+      "internal/proxy/unwrap_read_from_test.go",
+      "internal/querycorpus/extraction_list_identity_loki_diff_test.go",
+      "internal/querycorpus/unwrap_first_window_loki_diff_test.go"
+    ],
     "semantics/unwrap-conversion-error-keep-and-pattern": [
       "internal/logsql/fields_keep_stream_id_test.go",
       "internal/proxy/unwrap_conversion_error_test.go"
@@ -4857,7 +4863,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1043,
+  "registry_items": 1044,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -8512,6 +8518,7 @@
       "semantics/unwrap-conversion-error"
     ],
     "internal/proxy/unwrap_read_from_test.go": [
+      "semantics/unwrap-conversion-error-first-failing-window",
       "semantics/unwrap-conversion-error-postfilter-forms"
     ],
     "internal/proxy/unwrap_recent_errors_test.go": [
@@ -8747,6 +8754,7 @@
       "quality/unwrap-named-line-replay",
       "semantics/count-over-stdvar-answers-variance",
       "semantics/unwrap-bare-range-exposes-parsed-labels",
+      "semantics/unwrap-conversion-error-first-failing-window",
       "semantics/unwrap-conversion-error-names-another-line",
       "semantics/unwrap-extraction-list-conversion-error",
       "semantics/unwrap-extraction-list-series-identity",
@@ -9197,6 +9205,10 @@
     "internal/querycorpus/unwrap_extraction_list_wide_loki_diff_test.go": [
       "semantics/unwrap-extraction-list-grouped-and-wide",
       "semantics/unwrap-extraction-list-range-grouping-hints"
+    ],
+    "internal/querycorpus/unwrap_first_window_loki_diff_test.go": [
+      "quality/pipeline-error-series-chosen-at-random",
+      "semantics/unwrap-conversion-error-first-failing-window"
     ],
     "internal/querycorpus/unwrap_grid_test.go": [
       "architecture-syntax-package-layering"
@@ -10970,7 +10982,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1347,
+  "tests_with_markers": 1348,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11182,5 +11194,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 720
+  "wired_items": 721
 }

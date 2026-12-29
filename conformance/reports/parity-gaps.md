@@ -481,6 +481,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `semantics/unwrap-bare-root-series-bucket-merge` — first, last, avg, stddev, stdvar, max, min and sum over time of an unwrapped label after json or logfmt are answered from per-series buck... | #2006 | 0 | 0 |
 | `semantics/unwrap-bare-root-sum-series` — sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label, or the labels an extracti... | #2085 | 0 | 0 |
 | `semantics/unwrap-conversion-error` — An unwrap over a value its conversion rejects fails like Loki, with a 400 SampleExtractionErr (fixed) | #704 | 0 | 0 |
+| `semantics/unwrap-conversion-error-first-failing-window` — The SampleExtractionErr of a range unwrap names a line of Loki's first failing evaluation window | #2345 | 0 | 0 |
 | `semantics/unwrap-conversion-error-keep-and-pattern` — An unwrap after a keep stage or a pattern parser fails like Loki when a value does not convert (fixed) | this branch (test/pipeline-error-same-series-proof); the PR number once it is opened | 0 | 0 |
 | `semantics/unwrap-conversion-error-rejected-only-filters` — An unwrap whose post filter keeps only the rejected samples fails like Loki when a value does not convert (fixed) | this branch (test/f2-stored-level); the PR number once it is opened | 0 | 0 |
 | `semantics/unwrap-duration-seconds` — `unwrap duration_seconds(label)` is converted like duration(), as Loki does (fixed) | #729 | 0 | 0 |
