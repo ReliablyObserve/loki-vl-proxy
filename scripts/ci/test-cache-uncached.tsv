@@ -13,6 +13,7 @@ test/ciworkflows/stepscript	runs a workflow step's shell script as a child proce
 test/e2e-fleet	its e2e-tagged tests start docker compose and the fleet's containers (child processes); its untagged gate test is cheap, so the package always runs
 test/oraclerun	builds the oracle modules with the go tool and runs the oracle binaries (child processes) with the host environment
 test/perf/history	its recording mode runs the Python script it is held to as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
+test/perf/cmd/perfreport	TestPythonSummarizeGivesTheSameBytes runs bench/ab/report.py as a child process, a file the test cache does not see; the run takes a few seconds, so the package always runs
 test/registry/census	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/registry/errorregistry	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/registry/matrixlink	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
