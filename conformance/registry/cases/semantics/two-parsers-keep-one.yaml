@@ -208,9 +208,9 @@ gap:
   proxy: 'log requests and unsupported metrics can still lose one of the parser stages'
   planned_test: 'TestCompat_TwoParsersOnMixedFormats (categorized log replies and strict logfmt)'
   clusters:
-    - 3de57bdc
-    - '07a12fe3'
-    - 'fa173f27'
+    - f378ab9e
+    - '644c4146'
+    - 'e3bad2d9'
 
 perf:
   max_ratio: 2.0

@@ -33,4 +33,4 @@ gap:
   proxy: The range response contains 3 series where Loki returns 23464.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - 'd45a655e'
+    - '5969f1c1'

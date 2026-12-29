@@ -75,9 +75,9 @@ gap:
   planned_test: Expand the existing registry-driven Loki/VictoriaLogs replay using identical source-row projections
     before functions/windows/aggregations; retain full raw and projected comparisons.
   clusters:
-    - 158d3469
-    - a62ee8c3
-    - bb050a39
-    - d438a74a
-    - f322d259
-    - f8450458
+    - c7af5a0d
+    - f21282ce
+    - 625f7fe3
+    - 3e46450e
+    - 6eb801b7
+    - 1e1d7552

@@ -85,7 +85,7 @@ gap:
   planned_test: 'TestCompat_StddevStdvarGrouped, TestCompat_StddevStdvarGroupedInstantResultType and TestCompat_StddevStdvarGroupedRegistryQueries (test/e2e-compat, group core; written, not yet run); TestStddevStdvarGroupedDifferential, TestStddevStdvarGroupedByParsedLabelDifferential, TestStddevStdvarFoldEdgeCases, TestParseStddevStdvarPostAgg, TestStdvarWithoutInstantAlwaysAnswersAVector, TestStddevStdvarCountsSeriesLimitOnTheGroups and TestPostAggregationMergesWithoutByTheOperandsOperator (internal/proxy)'
   note: 'Measured on origin/main 1cf58b45. The differential test runs the real handler against an emulated VictoriaLogs (v1.52, v1.40 and no version) with a reference evaluator for Loki''s grouped fold; the live e2e vs Loki is written and still to be run.'
   clusters:
-    - 44bf1425
-    - 4b67fb14
-    - 65210f05
-    - 6864165c
+    - 370b6d6a
+    - afd19193
+    - ad1cf8a0
+    - 80b1cb87

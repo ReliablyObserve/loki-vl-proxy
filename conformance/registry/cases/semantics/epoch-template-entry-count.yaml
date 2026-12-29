@@ -34,4 +34,4 @@ gap:
   proxy: The recorded range has 99 entries instead of 98. Replay with a controlled clock to separate timing from filtering.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - 'b33e9b5f'
+    - 'c247dc20'

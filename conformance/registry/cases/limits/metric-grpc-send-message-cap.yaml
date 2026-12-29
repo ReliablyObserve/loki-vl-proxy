@@ -64,14 +64,14 @@ gap:
   planned_test: Extend the existing registry-driven Loki/VictoriaLogs replay and API comparison with the recorded
     request facets; preserve original data and full error/result evidence.
   clusters:
-    - 0fa8b6ae
-    - b116cb87
-    - 2414e31b
-    - 595c93e8
-    - 8c0d3840
-    - 45e1994b
-    - 0d101aa6
-    - 4e85d5a9
-    - 18c865c5
-    - 14bc3949
-    - 60fdab25
+    - d8705c8c
+    - 9d744489
+    - 59a178ee
+    - cfbd9391
+    - '85627295'
+    - af53e052
+    - 557d7096
+    - d3dba5d8
+    - ed9ef342
+    - f04b8b35
+    - 895024c2

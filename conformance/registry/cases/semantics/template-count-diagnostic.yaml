@@ -34,5 +34,5 @@ gap:
   proxy: Both sides return HTTP 400 with different TemplateFormatErr details.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
   clusters:
-    - 'ca6651a9'
-    - '4faf37b9'
+    - '8e6b7be1'
+    - '1bc3e17d'

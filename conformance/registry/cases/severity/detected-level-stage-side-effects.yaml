@@ -70,8 +70,8 @@ gap:
   planned_test: 'TestCompat_DetectedLevelKeepDrop and TestCompat_DetectedLevelPresenceFilters (test/e2e-compat core); extend the live Loki comparison for exact-value filters and label_format ordering when fixed'
   note: 'The remaining value-filter and label_format differences reproduce with the existing dual-ingest fixture; they are not asserted as passing.'
   clusters:
-    - 3bf7d7dd
-    - 877ff75b
+    - f0d7d53f
+    - d96f3dba
 perf:
   max_ratio: 2.0
   target_ratio: 1.0
