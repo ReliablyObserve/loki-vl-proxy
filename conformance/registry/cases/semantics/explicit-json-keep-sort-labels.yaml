@@ -38,5 +38,5 @@ gap:
   proxy: The series carries additional labels after keep and label_format.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - '22db3006'
-    - 'd4586b29'
+    - 'dc5bbcf8'
+    - '7ad69b93'

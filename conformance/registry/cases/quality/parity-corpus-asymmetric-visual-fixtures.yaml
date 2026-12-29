@@ -68,14 +68,14 @@ gap:
   proxy: 'answers from the data VictoriaLogs holds'
   planned_test: 'a bench/parity corpus test that every seeded service holds equal data on both sides'
   clusters:
-    - 0b3c6a0b
-    - 0f86621f
-    - 56ea1b44
-    - 7d70217b
-    - be73ff43
-    - e53ed882
-    - 'a1d27505'
-    - '0e92b185'
-    - '20f090fb'
-    - 'bafa4753'
-    - 'a6378ad5'
+    - 4b7be1cf
+    - 4b422b7d
+    - a301abd6
+    - 221a13fa
+    - 2f3859f1
+    - cc70de21
+    - '3d209a43'
+    - '383d2ba5'
+    - '9cd4fbe9'
+    - '813c3180'
+    - '6137e9ce'

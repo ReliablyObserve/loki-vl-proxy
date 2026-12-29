@@ -34,5 +34,5 @@ gap:
   proxy: The level_extracted label is missing or has a different value.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - '58f21a34'
-    - 'b4bdc647'
+    - '9363af16'
+    - '624ad2f8'

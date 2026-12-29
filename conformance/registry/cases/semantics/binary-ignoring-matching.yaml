@@ -56,5 +56,5 @@ gap:
   visual: none
   visual_reason: 'fixed by #741 before this record; the proof is the live API comparison of the case (series and values equal to Loki on 2026-11-14), and no Grafana capture was taken for this record'
   clusters:
-    - 354c7d83
-    - 8fef8a78
+    - c3df4bff
+    - eeca9b97

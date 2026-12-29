@@ -34,5 +34,5 @@ gap:
   proxy: A regexp pipeline returns entries for an empty Loki result. A pattern pipeline differs even at equal counts.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
-    - '39a6904f'
-    - '6f9be777'
+    - '67b8b45b'
+    - 'a2e45377'

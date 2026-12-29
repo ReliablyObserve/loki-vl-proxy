@@ -390,18 +390,18 @@ gap:
   proxy: 'single-parser plain-key numeric comparisons (equalities and orderings, numbers, durations, sizes; inner-underscore names and a trailing drop of the error labels included) keep conversion-error rows marked, with labels and metric error bodies, in the guarded exact form; stored fields, stream labels, names with . or -, leading underscores, _extracted names, a drop of __error__ alone outside a sum that adds the series up, compound filters, several parsers, label_format and the unreadable duration/size spellings under an ordering remain open'
   planned_test: 'TestNumericGuardSweepMatchesLoki; TestNumericDropOfErrorAloneUnderSum; TestNumericVolumeOverDropOfErrorAlone; TestNumericFirstSliceOnVictoriaLogs; TestNumericSliceMemo; TestNumericStoredRowsOnVictoriaLogs; TestNumericProbeSkipsDroppedError; TestNumericEqualityAfterParserMatchesLoki; TestNumericFilterErrorMetricMatchLoki; TestNumericFilterAcceptedValueLeavesTheAnswer; TestNumericFilterCheckOutcomesAreCounted; TestNumericGuardTemplatesPrintTheTreesText; TestNumericLabelFilterErrorStageOrder (23 recorded pipeline cases, two explicit gaps); TestNumericEqualityAfterParserMatchesLoki (full row decisions); TestNumericFilterRawHitsIgnoreWindowGaps; TestNumericParserHintsStayRequestLocal; TestNumericOperandBindingSurvivesWindowPhase; TestCompat_NumericEqualityLikeLoki (298 live comparisons including six accepted identity projections, core CI); matrix json_numeric_equality_range, json_numeric_equality_outer_sum, logfmt_numeric_equality_range'
   clusters:
-    - "005c9db4"
-    - "09c0093e"
-    - "42f795f6"
-    - "4ec9ecbf"
-    - "5daa1859"
-    - "67bcbdad"
-    - "687cfc78"
-    - "6def276a"
-    - "c48f928d"
-    - "ef9bfaad"
-    - 'bc2d63b9'
-    - '9c8d0b47'
+    - "a01fb2ed"
+    - "69600f2d"
+    - "dcd806f8"
+    - "43c2cfe0"
+    - "be9654ee"
+    - "f00d1682"
+    - "0d5d33f0"
+    - "f002a6ea"
+    - "134949f5"
+    - "7dcbc31a"
+    - '85e0a19f'
+    - '78489175'
 perf:
   max_ratio: 2.0
   target_ratio: 1.0

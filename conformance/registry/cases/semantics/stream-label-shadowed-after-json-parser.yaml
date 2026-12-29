@@ -58,5 +58,5 @@ gap:
   proxy: 'the stored field, the line value'
   planned_test: 'TestStreamLabelShadowedAfterJSONParser (internal/proxy) and TestCompat_StreamLabelShadowedAfterJSONParser (test/e2e-compat, group core)'
   clusters:
-    - '6b0124a8'
-    - '91deb392'
+    - '99c4c229'
+    - 'ed6abb7f'
