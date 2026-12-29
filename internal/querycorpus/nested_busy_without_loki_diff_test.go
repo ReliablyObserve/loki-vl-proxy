@@ -58,7 +58,7 @@ var nestedBusyWithoutQueries = []struct {
 	{`max by (path) (sum without (pod, tx) (rate({app="gs"} | logfmt [1m])))`, nestedBusyWithoutSeriesLimit},
 	{`count by (path) (sum without (pod, tx) (bytes_rate({app="gs"} | logfmt [1m])))`, nestedBusyWithoutSeriesLimit},
 	// The inner level has more series than the limit, the outer level fewer.
-	{`max by (path) (sum without (pod) (count_over_time({app="gs"} | logfmt [1m])))`, 500},
+	{`max by (path) (sum without (pod) (bytes_over_time({app="gs"} | logfmt [1m])))`, 500},
 	{`sum by (path) (sum without (pod, tx) (rate({app="gs"} | logfmt [1m])))`, 500},
 }
 
