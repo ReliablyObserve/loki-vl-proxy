@@ -14,7 +14,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "conformance", "scripts"))
 import comment  # noqa: E402
-import history  # noqa: E402
 import over2x  # noqa: E402
 import perf_evidence  # noqa: E402
 import pr_smoke  # noqa: E402
@@ -22,6 +21,8 @@ import pr_smoke  # noqa: E402
 _DEFAULT_VARIANT = over2x.OVER_BASE_VARIANT
 
 RESULTS = os.path.join(HERE, "..", "results")
+HISTORY = os.path.join(HERE, "..", "history")
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 NO_BOUNDS = {"blocks": {}, "covers": {}}
 NOISE, MIN_DELTA = 0.30, 0.10  # pr_smoke's defaults
 
@@ -98,13 +99,20 @@ class DefinitionTest(unittest.TestCase):
         self.assertEqual(got, {"cold": ("within", 2.0), "warm": ("within", 2.0), "refresh": ("above", 6.0)})
 
     def test_history_rows_judge_like_summaries(self):
-        # The daily list is kept from history lines; they must give what the summary gives, on real data.
+        # The daily list is kept from history lines (test/perf/cmd/perfhistory append writes them); they must give
+        # what the summary gives, on real data.
         n = 0
-        for path in sorted(glob.glob(os.path.join(RESULTS, "daily-*.json"))):
+        paths = sorted(glob.glob(os.path.join(RESULTS, "daily-*.json")))
+        with tempfile.TemporaryDirectory() as lines:
+            subprocess.run(["go", "run", "./test/perf/cmd/perfhistory", "append", "-dir", lines, *paths], cwd=REPO,
+                           check=True, capture_output=True)
+            rows = {os.path.basename(p): history_rows(os.path.join(lines, os.path.basename(p)[len("daily-"):] + "l"))
+                    for p in paths}
+        for path in paths:
             with open(path) as f:
                 s = json.load(f)
             from_summary = {(m["shape"], m["range"], m["mode"]): m["state"] for m in over2x.measure(s)}
-            for hrow in history.rows_of(history.entry(s)).values():
+            for hrow in rows[os.path.basename(path)]:
                 for mode, pair in over2x.history_pairs(hrow).items():
                     self.assertEqual(over2x.judge(*pair), from_summary[(hrow["shape"], hrow["range"], mode)])
                     n += 1
@@ -353,85 +361,6 @@ class BaselineFileTest(unittest.TestCase):
         self.assertEqual(over2x.baseline_at("HEAD~5", repo), {})  # no such ref or file: empty
 
 
-SPEC = {"ranges": {"1h": [3600, 5], "24h": [86400, 60]}, "sets": {"control": {"ranges": ["1h"]}}}
-
-
-def daily_row(p50=0.5, loki=0.1, cold=0.5, loki_cold=0.1, loki_status="200", shape="s"):
-    return {"shape": shape, "range": "1h", "verdict": "same", "parity_vs_reference": "same",
-            "p50": {"release": p50, "main": p50, "loki": loki}, "cold": {"release": cold, "main": cold, "loki": loki_cold},
-            "status": {"release": "200", "main": "200", "loki": loki_status},
-            "cache": {"loki": {"cold": {"result": {"entriesFound": 0}}}}}
-
-
-class DailyListTest(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.mkdtemp()
-        self.n = 0
-        self.path = os.path.join(self.dir, over2x.BASELINE_NAME)
-        over2x.write_baseline([{"profile": "aligned", "set": "control", "shape": "s", "range": "1h", "mode": "warm", "ratio": 5.0,
-                                "proxy_s": 0.5, "loki_s": 0.1, "since": "2026-10-01", "commit": "c"}], self.path)
-
-    def day(self, *rows, runs=7):
-        self.n += 1
-        s = {"set": "control", "label": "daily", "date": f"2026-10-{self.n:02d}", "baseline": "release",
-             "candidate": "main", "reference": "loki", "runs": runs, "valid": True, "rows": list(rows)}
-        history.append(s, self.dir, f"c{self.n}" * 12, SPEC)
-        return history.write_alerts(self.dir, spec=SPEC)
-
-    def held(self):
-        return [over2x.key(r) for r in over2x.read_baseline(self.path)[0].values()]
-
-    def test_removal_needs_two_consecutive_runs_within_2x(self):
-        a = self.day(daily_row(p50=0.15, cold=0.15))
-        self.assertEqual([r["shape"] for r in a["over_2x_pending"]], ["s"])
-        self.assertEqual(self.held(), [("aligned", "control", "s", "1h", "warm")])
-        a = self.day(daily_row(p50=0.5, cold=0.15))   # above again: starts over
-        self.assertEqual((a["over_2x_pending"], a["over_2x_removed"]), ([], []))
-        self.day(daily_row(p50=0.15, cold=0.15))
-        a = self.day(daily_row(p50=0.15, cold=0.15))
-        self.assertEqual([r["mode"] for r in a["over_2x_removed"]], ["warm"])
-        self.assertIn("150 ms against Loki's 100 ms, 1.50×, and within 2× on the previous run too",
-                      history.render_alerts(a))
-        self.assertEqual(self.held(), [])
-
-    def test_no_automatic_additions(self):
-        a = self.day(daily_row(), daily_row(shape="t"))
-        self.assertEqual([(r["shape"], r["mode"]) for r in a["over_2x_new"]],
-                         [("s", "cold"), ("t", "cold"), ("t", "warm")])
-        self.assertEqual(self.held(), [("aligned", "control", "s", "1h", "warm")])
-        body = history.render_alerts(a, limit=history.PR_LIMIT)
-        self.assertTrue(body.startswith("## ⚠️ Above 2× Loki\n\n**above-2× baseline: 1 rows (cold 0, warm 1, refresh 0; "
-                                        "aligned 1, loki-defaults 0); a new or worsened row fails a pull request.**"))
-        self.assertIn("- `control` (aligned) t · 1h · warm: 500 ms against Loki's 100 ms, 5.00×", body)
-        self.assertEqual((a["regressions"], a["ratchet_lost"]), ([], []))  # warnings, never a red run
-
-    def test_lower_ratio_tightens_and_higher_does_not(self):
-        self.day(daily_row(p50=0.3))
-        self.assertEqual(over2x.read_baseline(self.path)[0][("aligned", "control", "s", "1h", "warm")]["ratio"], 3.0)
-        self.day(daily_row(p50=0.9))
-        self.assertEqual(over2x.read_baseline(self.path)[0][("aligned", "control", "s", "1h", "warm")]["ratio"], 3.0)
-
-    def test_loki_failure_and_cut_down_runs_do_not_count_as_within(self):
-        self.day(daily_row(p50=0.15, loki_status="504"))
-        a = self.day(daily_row(p50=0.15))
-        self.assertEqual((len(a["over_2x_pending"]), a["over_2x_removed"]), (1, []))  # the 504 run did not count
-        self.day(daily_row(p50=0.15), runs=3)  # a cut-down manual run is not compared
-        self.assertEqual(self.held(), [("aligned", "control", "s", "1h", "warm")])
-
-    def test_inside_the_floor_counts_as_within(self):
-        self.day(daily_row(p50=0.04, loki=0.006))
-        a = self.day(daily_row(p50=0.04, loki=0.006))
-        self.assertEqual(a["over_2x_removed"][0]["detail"],
-                         "40 ms against Loki's 6 ms, 6.67× (inside the 50 ms floor), and within 2× on the previous run too")
-
-    def test_no_list_no_section(self):
-        os.remove(self.path)
-        a = self.day(daily_row())
-        self.assertEqual(a["over_2x_new"], [])
-        self.assertNotIn("Above 2×", history.render_alerts(a))
-        self.assertFalse(os.path.exists(self.path))
-
-
 class PerfEvidenceTest(unittest.TestCase):
     def test_section(self):
         over = {"rule": over2x.RULE, "rows": [{"set": "control", "shape": "a | b", "range": "1h", "mode": "cold",
@@ -503,14 +432,21 @@ def seed_bounds():
     return b
 
 
+def history_lines(path):
+    """The lines of a history file (bench/ab/history/*.jsonl, written by test/perf/cmd/perfhistory)."""
+    with open(path) as f:
+        return [json.loads(text) for text in f if text.strip()]
+
+
+def history_rows(path):
+    """The rows of every line of a history file, as dicts."""
+    return [dict(zip(e["cols"], r)) for e in history_lines(path) for r in e["rows"]]
+
+
 def seed_lines():
     """(set, row) of every history line of the seed day: append-only, so fixed."""
-    out = []
-    for path in sorted(glob.glob(os.path.join(history.HISTORY, "*.jsonl"))):
-        for e in history.read(path):
-            if e["date"] == SEED:
-                out += [(e["set"], r) for r in history.rows_of(e).values()]
-    return out
+    return [(e["set"], dict(zip(e["cols"], r))) for path in sorted(glob.glob(os.path.join(HISTORY, "*.jsonl")))
+            for e in history_lines(path) if e["date"] == SEED for r in e["rows"]]
 OPEN = dict(over2x.registry_io.PERF_DEFAULTS)
 EXCEPTION = {"reason": "a VictoriaLogs scan Loki does not need", "follow_up": "a native pipe"}
 
@@ -909,37 +845,12 @@ class ProfileGateTest(unittest.TestCase):
         spec = {"sets": {"s": {"shapes": [{"name": "a", "first_ask_max_s": {"1h": 0.5}}, {"name": "b"}]}}}
         self.assertEqual(over2x.first_ask_bounds(spec), {"a": {"1h": 0.5}})
 
-    def test_the_weekly_run_takes_a_listed_first_ask_off_the_list(self):
-        dp2 = "DP2 patterns of an environment"
-        k = ("loki-defaults", "drilldown-patterns", dp2, "1h", "cold")
-        listed = {k: {"profile": k[0], "set": k[1], "shape": dp2, "range": "1h", "mode": "cold", "ratio": 7.2,
-                      "proxy_s": 1.9, "loki_s": 0.26}}
-        out = {key: [] for key in ("over_2x_new", "over_2x_added", "over_2x_removed", "over_2x_pending")}
-        row = {"shape": dp2, "range": "1h", "cold": 1.9, "loki_cold": 0.26, "status": "200", "loki_status": "200",
-               "p50": 0.09, "loki_p50": 0.2, "loki_cold_computed": True}
-        history.over_2x(out, listed, k[0], k[1], (dp2, "1h"), row, None, {"date": "2026-11-16"}, {"date": "2026-11-09"})
-        self.assertEqual([r["shape"] for r in out["over_2x_removed"]], [dp2])
-        self.assertIn("absolute bound", out["over_2x_removed"][0]["detail"])
-        self.assertEqual(out["over_2x_new"] + out["over_2x_added"] + out["over_2x_pending"], [])
-
     def test_a_baseline_row_without_a_profile_reads_as_aligned_and_a_bad_profile_is_refused(self):
         legacy = {"rows": [{"set": "control", "shape": "s", "range": "1h", "mode": "warm", "ratio": 3.0}]}
         self.assertEqual(list(over2x.parse_baseline(json.dumps(legacy))), [("aligned", "control", "s", "1h", "warm")])
         legacy["rows"][0]["profile"] = "nope"
         with self.assertRaises(ValueError):
             over2x.parse_baseline(json.dumps(legacy))
-
-    def test_the_committed_list_holds_only_rows_of_a_profile_that_ran(self):
-        # Every listed row is judged by the history of its own profile. The rows listed before the profiles
-        # existed (proxy_side unaligned) moved to loki-defaults, the profile the weekly run measures with that
-        # proxy side; the aligned profile (no build supports its flag) holds none and judges none.
-        rows, _ = over2x.read_baseline(over2x.BASELINE)
-        self.assertEqual({r.get("proxy_side") for r in rows.values()}, {None})
-        spec = history.load_spec()
-        state = history.profile_state(history.HISTORY, spec)
-        stale = {k: v for k, v in state.items() if v["stale"] and any(r[0] == k[1] and r[1] == k[0] for r in rows)}
-        self.assertEqual(stale, {})
-        self.assertIn("loki-defaults", over2x.count_line(list(rows.values())))
 
     def test_the_comment_shows_both_profiles_and_marks_the_unaligned_build(self):
         r = row(pr=0.5, base=0.15, loki=0.1)
