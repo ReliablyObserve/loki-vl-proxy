@@ -1,0 +1,98 @@
+id: semantics/unwrap-conversion-error-first-failing-window
+title: The SampleExtractionErr of a range unwrap names a line of Loki's first failing evaluation window
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - status-400
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  `max(max_over_time({app="ub"} | logfmt | unwrap amount [5m]))` over the
+  extraction-list fixture (input digest 9dc6f709df9bc1ee, an invalid amount on
+  every seventh line), over the hour from 2025-12-31T23:00:00Z, fails on Loki
+  and on the proxy with 400 `pipeline error: 'SampleExtractionErr' for series:
+  '{...}'`. Loki fails at its first evaluation time whose window holds a value
+  that does not convert, and names one of that window's failing lines. At the
+  first evaluation (23:00) the window (22:55, 23:00] holds only the invalid
+  lines r6-73, r6-80 and r6-87. Loki picks one of them at random
+  (quality/pipeline-error-series-chosen-at-random).
+
+  On the second recording (extraction-list-named-line-loki-diff, VictoriaLogs
+  v1.49.0 and v1.56.0) the proxy named r6-101 (23:02:05.805500) at a 300s step
+  and r6-150 (23:12:42.036500) at 900s. Both are outside that window: the
+  lookup of a flagged bucket, widened by a bucket on each side, kept the rows
+  in VictoriaLogs' order. Since #2345 the lookup keeps the rows whose first
+  evaluation time is at most the flagged bucket's, earliest first. The proxy
+  now names r6-73 at 300s on both versions (Loki's recorded answer, byte for
+  byte), r6-73 at 900s on v1.56.0 and r6-87 at 900s on v1.49.0. All of these
+  lines are in Loki's first failing window.
+
+  checkExtractionNamedLines (run by TestExtractionListIdentityMatchLoki on
+  every pull request) replays both recordings through the handlers and holds
+  each version and grid row to its recorded pair (status and complete body).
+  The first-window set it checks the second recording's range pins against
+  is {r6-73, r6-80, r6-87}. With the #2345 narrowing disabled, the replay
+  names r6-101 at 300s and r6-150 at 900s again, on v1.49.0 and v1.56.0, and
+  fails. TestUnwrapHitStepRows holds the narrowing itself: step boundaries,
+  the open left edge of the window, an offset, an instant request and a
+  numeric check.
+
+  TestUnwrapFirstFailingWindowMatchesLoki adds a recorded differential of its
+  own (unwrap-first-window-loki-diff: the Loki 3.7.10 engine, asked every
+  request again for its first failing step and each series it names, and
+  VictoriaLogs v1.49.0 and v1.56.0). It runs an instant query and the hour at
+  steps of 60, 300 and 900 seconds, with the plan's lowering on and off, on
+  these controls:
+  - one rejected line in the first window, one exactly on its open left edge,
+    and later lines no two in one window;
+  - the same with `offset 10m`;
+  - the issue's pair (22:58 and 23:02:05);
+  - a clean first window, then a rejected line the 900-second grid never
+    reads;
+  - five rejected lines in the first window, more than the lookup's `limit 3`
+    (Loki names any of them);
+  - a clean stream;
+  - `| __error__=""` and `| __error__!="SampleExtractionErr"` after the unwrap.
+
+  Every one of the 128 runs (76 errors, 52 answers with values) gives one of
+  Loki's recorded answers. An error must name a series of Loki's first failing
+  step, with Loki's status, Content-Type and every byte of its body for that
+  series. Where the first failing window holds one rejected line, Loki names
+  it on every repeat, and the run must too. Which line each side names in
+  a window of several stays Loki's random choice
+  (semantics/unwrap-conversion-error-names-another-line).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max(max_over_time({app="ub"} | logfmt | unwrap amount [5m]))'
+    start: "2025-12-31T23:00:00Z"
+    end: "2026-01-01T00:00:00Z"
+    step: "300"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: 'Replay the extraction-list fixture with an invalid amount every seventh line (input digest 9dc6f709df9bc1ee).'
+  verify:
+    blocked_by: fixture
+    reason: 'The exact timestamp jitter, line IDs and paired engine recordings are local to the differential.'
+compare:
+  mode: exact
+  fields: [status, error_text]
+  values:
+    status: 400
+  expect: |
+    HTTP 400 SampleExtractionErr naming a line of Loki's first failing window
+    (22:55, 23:00]; at a 300s step Loki's complete recorded answer.
+gap:
+  status: fixed
+  fixed_by: "#2345"
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/unwrap_conversion_error.go lookupHit and hitStepRows'
+  loki: 'the error names a failing line of the first evaluation window that holds one'
+  proxy: 'the error names a failing line of that window (r6-73 or r6-87), not one of a later step'
+  visual: none
+  visual_reason: 'The panel shows an error whose line Loki itself picks at random within the window, so two captures need not agree.'
+  planned_test: 'TestUnwrapFirstFailingWindowMatchesLoki, TestExtractionListIdentityMatchLoki (checkExtractionNamedLines) and TestExtractionListNamedLineGuards (internal/querycorpus), TestUnwrapHitStepRows (internal/proxy)'
+  note: 'Reported in issue #2215. The issue''s other steps (60s, 900s) and its instant request are in the same replay and differential. The live e2e matrix (TestQuerySemanticsMatrix) holds only the single-invalid-line controls of semantics/unwrap-conversion-error-names-another-line.'
+  clusters: []
