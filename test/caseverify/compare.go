@@ -473,6 +473,11 @@ func equalFacet(f string, l, p any, tolerance float64, subset bool) (bool, float
 	if subset && (f == facetLabels || f == facetValues) {
 		return isSubset(p, l), 0
 	}
+	// A case that names data in subset mode (label values) compares the proxy's list as a subset of Loki's; data that
+	// is not a list on both sides (a matrix, an object) is compared in full, with the sample tolerance.
+	if subset && f == facetData && bothLists(l, p) {
+		return isSubset(p, l), 0
+	}
 	switch f {
 	// entries: a metric answer's [timestamp, value] samples when a case names timestamps or values of a matrix.
 	case facetValues, facetData, facetBody, facetEntries, facetResult:
@@ -480,6 +485,12 @@ func equalFacet(f string, l, p any, tolerance float64, subset bool) (bool, float
 		return c.eq(l, p, false), c.maxRel
 	}
 	return canonical(l) == canonical(p), 0
+}
+
+func bothLists(l, p any) bool {
+	_, lok := l.([]any)
+	_, pok := p.([]any)
+	return lok && pok
 }
 
 // isSubset reports whether every element of the proxy's set is in Loki's.

@@ -7,7 +7,8 @@
 //
 // A case is executable when its request is an HTTP request (method and path). The runner resolves the
 // relative times of its parameters once (now, now-1h; "now" is the start of the run less -settle, at least
-// five minutes, aligned down to the case's step, so no window reads data younger than the lag), sends the
+// five minutes, aligned down to the case's step, so no window reads data younger than the lag; -window-end-after
+// waits until that end reaches a given time, so the window holds the data written by then), sends the
 // same bytes to both sides, and compares the answers on the facets its compare block names (compare.fields,
 // or the mode's default), the HTTP status always included.
 //
@@ -67,10 +68,14 @@ type config struct {
 	settle, timeout                                        time.Duration
 	check                                                  bool
 	now                                                    func() time.Time
+	// windowEndAfter (unix seconds, 0: none) is data the run's window must hold: the run waits until its settled
+	// window end is at or after it. sleep is time.Sleep, a variable for a test.
+	windowEndAfter int64
+	sleep          func(time.Duration)
 }
 
 func main() {
-	cfg := config{now: time.Now}
+	cfg := config{now: time.Now, sleep: time.Sleep}
 	flag.StringVar(&cfg.registry, "registry", "conformance/registry", "the registry root")
 	flag.StringVar(&cfg.loki, "loki", "", "Loki base URL (live run)")
 	flag.StringVar(&cfg.proxy, "proxy", "", "proxy base URL (live run)")
@@ -93,6 +98,8 @@ func main() {
 	flag.StringVar(&cfg.tenant, "tenant", "0", "X-Scope-OrgID for a case that sets none")
 	flag.StringVar(&cfg.cases, "case", "", "comma-separated case ids (default: every case)")
 	flag.DurationVar(&cfg.settle, "settle", 5*time.Minute, "the window ends this long before the run starts (at least 5m)")
+	flag.Int64Var(&cfg.windowEndAfter, "window-end-after", 0, "unix seconds: the run waits until its window (now less -settle) ends at or after this time, "+
+		"so the data written by then is inside every window (live runs; at most -settle)")
 	flag.DurationVar(&cfg.timeout, "timeout", 60*time.Second, "per-request timeout")
 	flag.BoolVar(&cfg.check, "check", false, "exit 1 when a fixed case differs from Loki")
 	flag.Parse()
@@ -113,12 +120,15 @@ func run(cfg config, stdout, stderr io.Writer) int {
 	}
 	// A redirect is an answer to compare (a path Loki and the proxy redirect), not a hop to follow.
 	client := &http.Client{Timeout: cfg.timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	start := cfg.now().UTC()
-	f := File{GeneratedBy: "go run ./test/caseverify", Date: start.Format(time.RFC3339), Commit: cfg.commit,
-		ProxyFlags: cfg.proxyFlags, Loki: cfg.lokiVersion, VictoriaLogs: cfg.vlVersion, Cases: map[string]Result{}}
 	if cfg.settle < minSettle {
 		return fail(fmt.Errorf("-settle %s is under %s: the window would read data still arriving", cfg.settle, minSettle))
 	}
+	start, err := waitForWindow(cfg, stderr)
+	if err != nil {
+		return fail(err)
+	}
+	f := File{GeneratedBy: "go run ./test/caseverify", Date: start.Format(time.RFC3339), Commit: cfg.commit,
+		ProxyFlags: cfg.proxyFlags, Loki: cfg.lokiVersion, VictoriaLogs: cfg.vlVersion, Cases: map[string]Result{}}
 	variants, err := loadVariants(cfg.variants)
 	if err != nil {
 		return fail(err)
@@ -315,6 +325,29 @@ func proxyBuild(revision, image, commit string) ProxyBuild {
 		b.Verified, b.Stale = same, !same
 	}
 	return b
+}
+
+// waitForWindow is the run's start: now, or for a live run with -window-end-after, once the settled window end (start
+// less settle) has reached that time. Data written by then is inside every window the run reads (a stack's setup
+// writes lines minutes behind its clock, after the backfill a window would otherwise end before). A time after the
+// run's start names data not written yet and is refused; a replay reads its recorded window and does not wait.
+func waitForWindow(cfg config, stderr io.Writer) (time.Time, error) {
+	start := cfg.now().UTC()
+	if cfg.windowEndAfter == 0 || cfg.replay != "" {
+		return start, nil
+	}
+	after := time.Unix(cfg.windowEndAfter, 0).UTC()
+	if after.After(start) {
+		return start, fmt.Errorf("-window-end-after %s is after the run's start %s: no data is written in the future",
+			after.Format(time.RFC3339), start.Format(time.RFC3339))
+	}
+	wait := after.Add(cfg.settle).Sub(start)
+	if wait <= 0 {
+		return start, nil
+	}
+	fmt.Fprintf(stderr, "caseverify: waiting %s so the window ends at or after %s\n", wait.Round(time.Second), after.Format(time.RFC3339))
+	cfg.sleep(wait)
+	return cfg.now().UTC(), nil
 }
 
 // minSettle is the shortest settle lag: data younger than it may still be arriving on one side.

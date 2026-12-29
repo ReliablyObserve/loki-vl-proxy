@@ -115,7 +115,12 @@ go run ./test/caseverify -replay /tmp/answers.jsonl   # the same verdicts, no re
 Relative times (`now`, `now-1h`) are resolved once per run against a settled
 end (the run's start less `-settle`, at least 5 minutes, aligned down to the
 case's step), so both sides get the same bytes and no window reads data still
-arriving. A case compares the facets its `compare.fields` name (or its mode's
+arriving. `-window-end-after <unix seconds>` makes a live run wait (at most
+`-settle`) until that end reaches the given time: the daily report passes the
+time its e2e setup finished writing, whose lines lie minutes behind the clock,
+so every window holds them. A `subset` case compares the proxy's list as a
+subset of Loki's on the `labels` and `values` facets, and on `data` when both
+sides answer a list. A case compares the facets its `compare.fields` name (or its mode's
 default), and always the HTTP status; a difference is asked again before it is
 reported.
 Each field name reads only its own part of an answer: `timestamps` the sample or entry
@@ -182,8 +187,11 @@ and lists every one it accepted (`accepted` in `cases.json`, and a section of th
 - A pipeline error that names one of many failing lines: status and text are equal around the line, and Loki, asked for
   the lines with the labels the proxy names (`<case>#named-line`), fails with the proxy's text.
 - `/patterns`: each side must list its patterns by their total; patterns of one total then compare as a set. Loki's
-  patterns start when its ingester began to mine, so the comparison starts there and the report states the time. A proxy
-  that starts more than a bucket after Loki, or a side that ends early, is a difference.
+  patterns start when its ingester began to mine, so the comparison starts there and the report states the time. A
+  pattern only the proxy answers, with at least 30 lines of which fewer lie from Loki's first bucket on, is left out
+  and named in the report: Loki answers a pattern from 30 lines in the range, and it mined none before that bucket. A
+  proxy-only pattern under 30 lines in all stays a difference. A proxy that starts more than a bucket after Loki, or a
+  side that ends early, is a difference.
 - Services the stack's seed writes to VictoriaLogs only (`casefixtures.VictoriaLogsOnlyServices`, held to the seed by a
   test) are left out of the endpoints that list services, unless Loki answers them too.
 
