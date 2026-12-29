@@ -512,6 +512,57 @@ class RuntimeProofTest(unittest.TestCase):
         summaries = [dict(summary, profile=p) for p in pr_smoke.EXECUTION]
         return summaries, sel, meta, revisions
 
+    def test_only_a_proven_repeatable_base_500_can_be_a_fix(self):
+        from copy import deepcopy
+        summaries, sel, meta, _ = self.fixture()
+        row = summaries[0]["rows"][0]
+        wrapper = row["original_window_correctness"]["matrix"]
+        body = b"Internal Server Error"
+        fingerprint = perf_matrix.answer_proof(500, body, {})
+        receipt = dict(status=500, body_sha256=hashlib.sha256(body).hexdigest(),
+                       response_bytes=len(body), answer_proof=fingerprint)
+        wrapper["measured"]["base"].update(receipt)
+        wrapper["proof"]["targets"]["base"].update(receipt, parity_vs_reference="differs",
+                                                   facets=[{"kind": "status", "detail": "loki 200 proxy 500"}])
+        row["status"]["base"] = "500"
+        runs = row["runtime_samples"]["matrix"]["base"]
+        runs["corrected_rejections"] = [dict(run=i, status=500, proof=fingerprint,
+                                              signature="ERR Internal Server Error") for i in range(meta["runs"])]
+        self.assertEqual(pr_smoke.runtime_api_problems(summaries, sel, meta), [])
+        for mutation in ("single-build", "missing", "duplicate", "changed", "transient", "other-body",
+                         "pr-failed", "pr-differs", "loki-failed", "other-status", "missing-samples"):
+            changed = deepcopy(summaries)
+            item = changed[0]["rows"][0]
+            current = item["original_window_correctness"]["matrix"]
+            samples = item["runtime_samples"]["matrix"]["base"]
+            errors = samples["corrected_rejections"]
+            options = dict(meta)
+            if mutation == "single-build":
+                options["same_build"] = True
+            elif mutation == "missing":
+                errors.pop()
+            elif mutation == "duplicate":
+                errors[-1]["run"] = 0
+            elif mutation == "changed":
+                errors[-1]["proof"] = "failure:" + "0" * 64
+            elif mutation == "transient":
+                errors[1]["status"] = 200
+            elif mutation == "other-body":
+                for src in (current["measured"]["base"], current["proof"]["targets"]["base"]):
+                    src["body_sha256"] = "0" * 64
+            elif mutation == "pr-differs":
+                current["proof"]["targets"]["pr"].update(parity_vs_reference="differs", facets=[{"kind": "series"}])
+            elif mutation == "other-status":
+                item["status"]["base"] = "200"
+            elif mutation == "missing-samples":
+                samples.pop("corrected_rejections")
+            else:
+                target = "pr" if mutation == "pr-failed" else "loki"
+                current["measured"][target].update(receipt)
+                proof = current["proof"]
+                (proof["targets"]["pr"] if target == "pr" else proof["measured_reference"]).update(receipt)
+            self.assertTrue(pr_smoke.runtime_api_problems(changed, sel, options), mutation)
+
     def test_required_api_cells_and_measurements_cannot_be_omitted(self):
         from copy import deepcopy
         summaries, sel, meta, revisions = self.fixture()
