@@ -465,3 +465,44 @@ func TestSeriesLevelAggregationRepeatedAndMovedWindows(t *testing.T) {
 		})
 	}
 }
+
+// TestMatrixFoldSinkReadsLabelOrderKeys: a busy sum's prefolded groups are kept under their label-order key with no
+// label map (manualSeriesSamples.OrderKey). A level folded over them groups by the labels the key holds; folding them
+// under no label merged every group into one series with no label, the sum of every line.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestMatrixFoldSinkReadsLabelOrderKeys(t *testing.T) {
+	start := time.Unix(1767222000, 0)
+	end := start.Add(2 * time.Minute)
+	series := map[string]manualSeriesSamples{}
+	var names []string
+	for i, labels := range []map[string]string{
+		{"path": "/p0", "user": "u0"}, {"path": "/p0", "user": "u1"}, {"path": "/p1", "user": "u0"},
+	} {
+		var key []byte
+		key, names = appendLabelOrderKey(nil, names, labels)
+		var samples []rangeMetricSample
+		for s := start.Add(-time.Minute); !s.After(end); s = s.Add(10 * time.Second) {
+			samples = append(samples, rangeMetricSample{ts: s.UnixNano(), value: float64(i + 1)})
+		}
+		series[string(key)] = manualSeriesSamples{OrderKey: true, Samples: samples}
+	}
+	fold := &matrixFold{levels: []foldLevel{byFoldLevel([]string{"path", "user"}, "sum"), byFoldLevel([]string{"path"}, "max")}}
+	body, err := buildHitsRangeMetricMatrixStreamed("count_over_time", series, start, end, time.Minute, time.Minute, 1<<20, fold, nil, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := decodeTypedBody(body)
+	if !ok || len(got.series) != 2 {
+		t.Fatalf("want one series per path, got %s", body)
+	}
+	for i, want := range []struct {
+		path string
+		v    float64
+	}{{"/p0", 12}, {"/p1", 18}} {
+		s := got.series[i]
+		if len(s.metric) != 1 || s.metric["path"] != want.path || len(s.points) == 0 || s.points[0].v != want.v {
+			t.Fatalf("series %d: want {path=%q} at %v, got %v %v (%s)", i, want.path, want.v, s.metric, s.points, body)
+		}
+	}
+}

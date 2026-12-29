@@ -73,6 +73,25 @@ why: |
   (no steps; the answer cache keeps an exact repeat) and Logs Drilldown
   requests (drilldown_profile, as for every route but the ordered JSON
   evaluator; Drilldown sends no ungrouped bare `| logfmt` count).
+  Levels over a busy logfmt identity `without` (`max by (path) (sum without
+  (pod) (bytes_rate({app="api"} | logfmt [5m])))`, lower.NestedWithoutOverLogfmtIdentity)
+  keep their folded steps under a route of their own
+  (logfmt-identity-without-nested) when every step is the same number
+  whichever of the identity route's evaluators folds it
+  (lower.NestedWithoutStepsExact: counts, sums of counts, max and min). A
+  moved window's missing range, a few minutes that fall within the line
+  ceiling, is evaluated apart through the identity route with its own
+  screens and merged; a missing range the handlers answer keeps their route,
+  so the whole window is evaluated. Their answers and steps are keyed apart
+  (nestedIdentityWithoutResponseKeyVersion), so no step an earlier build kept
+  from the handlers' answer is read. TestNestedBusyWithoutMatchesLoki holds
+  moved windows on and off the step's grid, with a hazard line only in the
+  missing range, to Loki, and an exact repeat to no VictoriaLogs read.
+  Excluded: the lone `without` past the line ceiling keeps its pin
+  (route_pinned, logfmt-identity-without-lines: its steps of a short missing
+  range take another evaluator), and a sum or avg over a rate's fractions or
+  over an avg keeps its steps per evaluator.
+
   Candidates not yet admitted, each its own change with its own differential:
   the bare parser bucket route (tryBareParserLogRangeBuckets) and the root
   bucket merge beyond the bare JSON min/max above, which mark a route but run
@@ -113,10 +132,10 @@ gap:
   visual: none
   visual_reason: 'a latency change: every answer, header and error is the uncached one, proven by the cache-on/off differential over the window evaluator''s shapes; the refresh time is measured by the A/B refresh pass'
   effort: M
-  area: 'internal/proxy/query_range_steps.go serveQueryRangeSteps (from handleQueryRange in internal/proxy/proxy.go); markQueryStepsEvaluated and markQueryStepsRoute in proxyManualRangeMetricRange (internal/proxy/range_metric_compat.go); serveLogfmtIdentity (internal/proxy/logfmt_identity_route.go)'
+  area: 'internal/proxy/query_range_steps.go serveQueryRangeSteps (from handleQueryRange in internal/proxy/proxy.go); markQueryStepsEvaluated and markQueryStepsRoute in proxyManualRangeMetricRange (internal/proxy/range_metric_compat.go); serveLogfmtIdentity (internal/proxy/logfmt_identity_route.go); serveLogfmtIdentityWithout and nestedIdentityWithoutResponseKeyVersion (internal/proxy/logfmt_identity_without.go)'
   loki: 'a moved window is answered from cached extents merged by series labels, nothing newer than max_cache_freshness_per_query; a step''s sample depends on its window (t-range, t] alone (TestCompat_QueryRangeSettledSteps)'
   proxy: 'the window evaluator''s answers kept per evaluation time; a moved window evaluates its missing ranges and merges'
-  planned_test: 'TestVLCallsHeaderSettledSteps, TestVLCallsHeaderStepIsolation, TestUnpackSplitDisjointError, TestCompleteQueryStepsAdmission, TestOrderedJSONSettledStepsReuse, TestUnpackSplitKeepsSettledSteps, TestQueryRangeStepsRootExtrema, TestQueryRangeStepsRootSampleBound, TestQueryRangeStepsMatchUncached, TestQueryRangeStepsGapsReadTogether, TestQueryRangeStepsLokiWindows, TestQueryRangeStepsRouteBoundary, TestQueryRangeStepsOnlyPerStepAnswers, TestQueryRangeStepsScopeAndAccounting, TestQueryRangeStepsSeriesLimit, TestQueryStepsAnswerRoundTrip, TestLogfmtIdentitySettledSteps (internal/proxy); TestCompat_QueryRangeSettledSteps (test/e2e-compat, group core); TestFleet_QueryRangeSettledStepsReachPeers (test/e2e-fleet)'
+  planned_test: 'TestVLCallsHeaderSettledSteps, TestVLCallsHeaderStepIsolation, TestUnpackSplitDisjointError, TestCompleteQueryStepsAdmission, TestOrderedJSONSettledStepsReuse, TestUnpackSplitKeepsSettledSteps, TestQueryRangeStepsRootExtrema, TestQueryRangeStepsRootSampleBound, TestQueryRangeStepsMatchUncached, TestQueryRangeStepsGapsReadTogether, TestQueryRangeStepsLokiWindows, TestQueryRangeStepsRouteBoundary, TestQueryRangeStepsOnlyPerStepAnswers, TestQueryRangeStepsScopeAndAccounting, TestQueryRangeStepsSeriesLimit, TestQueryStepsAnswerRoundTrip, TestLogfmtIdentitySettledSteps (internal/proxy); TestNestedBusyWithoutMatchesLoki (internal/querycorpus); TestNestedWithoutStepsExact (internal/queryplan/lower); TestCompat_QueryRangeSettledSteps (test/e2e-compat, group core); TestFleet_QueryRangeSettledStepsReachPeers (test/e2e-fleet)'
   clusters: []
 perf:
   max_ratio: 2.0

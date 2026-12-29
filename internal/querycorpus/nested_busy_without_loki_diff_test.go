@@ -1,6 +1,7 @@
 package querycorpus_test
 
 import (
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // The Loki differential of a vector aggregation over a `without` aggregation of a bare `| logfmt` range function on
@@ -60,6 +62,8 @@ var nestedBusyWithoutQueries = []struct {
 	// The inner level has more series than the limit, the outer level fewer.
 	{`max by (path) (sum without (pod) (bytes_over_time({app="gs"} | logfmt [1m])))`, 500},
 	{`sum by (path) (sum without (pod, tx) (rate({app="gs"} | logfmt [1m])))`, 500},
+	// The answer's own series pass the limit: Loki's series limit error.
+	{`sum by (path, user) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, 10},
 }
 
 // nestedBusyWithoutOddLines are the odd spellings every 61st line of the fixture takes in turn.
@@ -96,7 +100,26 @@ func nestedBusyWithoutFixture() metricFixture {
 				Metadata: map[string]string{"detected_level": "info"}})
 		}
 	}
+	// A line twenty seconds before the end writes a key in two spellings Loki names alike (the dirty-row screen's
+	// hazard): it lies only in the steps a moved window misses, so the missing range evaluated apart meets it alone. Its
+	// path is its own, so the other paths' averages keep the operands they had.
+	fix.Entries = append(fix.Entries, metricEntry{Stream: 1, TS: metricEnd.Add(-20*time.Second + 11*time.Microsecond).UnixNano(),
+		Line: `level=info msg=ok path=/hz path.x=1 path_x=2 user=u1 tx=tx_gap`, Metadata: map[string]string{"detected_level": "info"}})
 	return fix
+}
+
+// offGrid is form with its bounds moved by d, off the step's grid (Loki's defaults do not align them).
+func offGrid(form url.Values, d time.Duration) url.Values {
+	out := url.Values{}
+	for k, v := range form {
+		out[k] = append([]string(nil), v...)
+	}
+	for _, k := range []string{"start", "end"} {
+		if at, err := time.Parse(time.RFC3339Nano, form.Get(k)); err == nil {
+			out.Set(k, at.Add(d).Format(time.RFC3339Nano))
+		}
+	}
+	return out
 }
 
 // nestedBusyWithoutRows are the differential's rows: each query over the fixture, its four requests with the lowering
@@ -125,9 +148,22 @@ func nestedBusyWithoutRows(t *testing.T) []metricQuery {
 			if r.instant {
 				continue
 			}
-			r.kind += " moved"
-			r.prior = movedFrom(t, r.form, 5)
-			reqs = append(reqs, r)
+			moved := r
+			moved.kind += " moved"
+			moved.prior = movedFrom(t, r.form, 5)
+			// The same moved window with the bounds off the step's grid, as a client sends them.
+			off := r
+			off.kind += " moved off grid"
+			off.form = offGrid(r.form, -7*time.Second)
+			// Bounds off the grid are moved to it by the proxy (-align-queries-with-step, the deployed default and on in
+			// both Loki profiles of the A/B stack), as Loki evaluates them.
+			off.align = true
+			off.prior = movedFrom(t, off.form, 5)
+			// The same window asked again: the settled steps and the answer cache answer it, no read of VictoriaLogs.
+			again := r
+			again.kind += " repeat"
+			again.prior = r.form
+			reqs = append(reqs, moved, off, again)
 		}
 		for _, r := range base {
 			if r.instant {
@@ -159,11 +195,11 @@ func TestNestedBusyWithoutMatchesLoki(t *testing.T) {
 	}
 	errors, values := checkErrorDifferential(t, nestedBusyWithoutAnswersPath, queries, nil)
 	t.Logf("%d error answers (to the byte) and %d answers with values compared", errors, values)
-	if values == 0 {
-		t.Fatal("no answer with values compared")
+	if values == 0 || errors == 0 {
+		t.Fatal("no answer with values compared, or no error answer (the row past the series limit)")
 	}
 	answers := readMetricAnswersFrom(t, nestedBusyWithoutAnswersPath)
-	inOrder, sameTimeOrder, byPath, small := 0, 0, 0, 0
+	inOrder, sameTimeOrder, byPath, small, reused, repeats := 0, 0, 0, 0, 0, 0
 	for _, mq := range queries {
 		for _, prof := range diffProfiles() {
 			for _, mr := range mq.reqs {
@@ -172,8 +208,26 @@ func TestNestedBusyWithoutMatchesLoki(t *testing.T) {
 					t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again", prof.name, mr.kind, mq.q, missing[0])
 				}
 				loki := answers[mq.q].Loki[mr.kind]
+				if run.status != 200 && mr.prior != nil && run.stepsReused > 0 {
+					// A window past the series limit answers the limit's error, which keeps no steps: none is reused.
+					t.Errorf("%s %s %s: a %d answer reused kept steps", prof.name, mr.kind, mq.q, run.status)
+				}
 				if loki.Status != 200 || run.status != 200 {
 					continue
+				}
+				// A nested fold whose steps merge across the route's evaluators (lower.NestedWithoutStepsExact) answers a
+				// moved window from its kept steps and the missing range evaluated apart, and a repeat without a read.
+				if lower.NestedWithoutStepsExact(mq.plan) && !mr.loweringOff && mr.bufLimit == 0 {
+					switch {
+					case strings.HasSuffix(mr.kind, " repeat") && len(run.sent) > 0:
+						t.Errorf("%s %s %s: the repeated window read VictoriaLogs again (%d requests)", prof.name, mr.kind, mq.q, len(run.sent))
+					case strings.HasSuffix(mr.kind, " repeat"):
+						repeats++
+					case strings.Contains(mr.kind, " moved") && run.stepsReused == 0:
+						t.Errorf("%s %s %s: the moved window did not reuse the kept steps", prof.name, mr.kind, mq.q)
+					case strings.Contains(mr.kind, " moved"):
+						reused++
+					}
 				}
 				switch exact, same, diff := compareResultOrder(loki.Body, []byte(run.body), false); {
 				case exact:
@@ -195,5 +249,9 @@ func TestNestedBusyWithoutMatchesLoki(t *testing.T) {
 	t.Logf("%d answers with values in Loki's order, %d of them in another order of the points of one time only; %d name a path; %d under the small buffer", inOrder+sameTimeOrder, sameTimeOrder, byPath, small)
 	if byPath == 0 || small == 0 {
 		t.Fatal("no answer names the path the outer level groups by, or none was compared under the small buffer")
+	}
+	t.Logf("%d moved windows answered from their kept steps, %d repeats with no read", reused, repeats)
+	if reused == 0 || repeats == 0 {
+		t.Fatal("no moved window reused its kept steps, or no repeat was answered without a read")
 	}
 }

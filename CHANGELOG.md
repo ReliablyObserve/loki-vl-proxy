@@ -13,7 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
   range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the
   total of every line. The inner `without` is read as for a lone `without` aggregation, and each `sum`, `count`, `min`,
-  `max` or `avg` above it folds that answer again as it is built, as Loki does.
+  `max` or `avg` above it folds that answer again as it is built, as Loki does. The series limit counts the answer's
+  own series, as Loki counts them, not the inner aggregation's. A moved window of such a query whose levels add no
+  fractions (counts, sums of counts, `max`, `min`) reuses the steps it already folded and evaluates only the steps it misses; its
+  answers and steps are kept under a key of their own, so no step kept before this change is read.
 
 ## [2.502.0] - 2026-12-29
 

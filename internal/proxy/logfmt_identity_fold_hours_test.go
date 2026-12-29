@@ -303,6 +303,79 @@ func TestLogfmtIdentityWithoutRunsAnswerAsHeldGroups(t *testing.T) {
 	})
 }
 
+// An aggregation over a busy sum (identityLeafFold.outer) folds the sum's groups again as the answer is built: from
+// runs as from the groups held whole, to the byte, each answer series named by the labels its groups hold, and the
+// series limit held on the answer's own series, not on the sum's groups.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestLogfmtIdentityNestedFoldRunsAnswerAsHeldGroups(t *testing.T) {
+	distinct := int64(identityWithoutLineCeiling + 5)
+	line := func(k int64) string {
+		if k%7 == 0 {
+			return ""
+		}
+		return fmt.Sprintf("id=%d path=/p%d", k%distinct, k%3)
+	}
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
+	held := identityFoldRunBytes
+	t.Cleanup(func() { identityFoldRunBytes = held })
+	limited := func(f *foldHoursFixture, limit int) *Proxy {
+		p, err := New(Config{BackendURL: f.front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+			LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: limit,
+			QueryRangeFreshness: 10 * time.Minute, QueryRangeHistoryCacheTTL: 24 * time.Hour,
+			QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeTestProxy(p) })
+		return p
+	}
+	for _, q := range []string{
+		`count by (path) (sum without (app) (count_over_time({app="a"} | logfmt [5m])))`,
+		`max by (path) (sum without (app) (bytes_rate({app="a"} | logfmt [5m])))`,
+	} {
+		t.Run(q, func(t *testing.T) {
+			windows := []time.Time{end, end, end.Add(3 * time.Minute)}
+			// A limit of 20 is below the sum's groups (about 65 an hour) and above the answer's 4 series.
+			answers := func(runBytes int) ([]string, float64) {
+				identityFoldRunBytes = runBytes
+				f := newFoldHoursFixture(t, line, distinct)
+				p := limited(f, 20)
+				var out []string
+				for _, at := range windows {
+					code, body, _ := f.ask(p, q, "", at)
+					if code != http.StatusOK || !strings.Contains(body, `"path":"/p2"`) || strings.Contains(body, `"id":"`) {
+						t.Fatalf("runs of %d bytes at %v: %d %.300s", runBytes, at, code, body)
+					}
+					out = append(out, body)
+				}
+				return out, internalOperationCount(p, "identity_fold_runs", "written")
+			}
+			whole, wroteWhole := answers(held)
+			inRuns, wrote := answers(4 << 10)
+			if wroteWhole != 0 || wrote == 0 {
+				t.Fatalf("runs written: %v with the default bound (want none), %v with 4 KiB (want some)", wroteWhole, wrote)
+			}
+			for i := range windows {
+				if inRuns[i] != whole[i] {
+					t.Fatalf("window %d: answered from runs\n%.400s\nheld whole:\n%.400s", i, inRuns[i], whole[i])
+				}
+			}
+		})
+	}
+	t.Run("series limit on the answer's series", func(t *testing.T) {
+		const q = `count by (path, id) (sum without (app) (count_over_time({app="a"} | logfmt [5m])))`
+		f := newFoldHoursFixture(t, line, distinct)
+		identityFoldRunBytes = 4 << 10
+		code, body, _ := f.ask(limited(f, 20), q, "", end)
+		identityFoldRunBytes = held
+		code2, whole, _ := f.ask(limited(f, 20), q, "", end)
+		if code != http.StatusBadRequest || code2 != code || body != whole || !strings.Contains(body, "maximum") {
+			t.Fatalf("over the series limit from runs: %d %.300s\nheld whole: %d %.300s", code, body, code2, whole)
+		}
+	})
+}
+
 // The runs merge a group named in several runs into one, its buckets added in time order.
 func TestIdentityFoldRunsMergeGroups(t *testing.T) {
 	r := &identityFoldRuns{bytesFunc: true}

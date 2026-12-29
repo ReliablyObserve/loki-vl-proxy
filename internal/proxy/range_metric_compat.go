@@ -3482,7 +3482,7 @@ func (w *hitsSeriesWriter) write(key string, seriesEntry manualSeriesSamples) er
 		}
 	}
 	if w.sink != nil {
-		w.sink.add(seriesEntry.Metric, w.folded)
+		w.sink.add(hitsSeriesLabels(key, seriesEntry), w.folded)
 		w.folded = w.folded[:0]
 		return nil
 	}
@@ -3573,6 +3573,19 @@ func hitsSeriesMetric(key string, entry manualSeriesSamples) (any, int) {
 		return metric, len(metric)
 	}
 	return entry.Metric, hitsSeriesLabelBytes(entry.Metric)
+}
+
+// hitsSeriesLabels is the label map of the series kept under key, for a matrix fold's sink: a series kept under its
+// label-order key (a busy sum's prefolded groups, folded again by the levels above the sum) holds no label map of its
+// own, and folding it under none would merge every group into the series with no label.
+func hitsSeriesLabels(key string, entry manualSeriesSamples) map[string]string {
+	if !entry.OrderKey {
+		return entry.Metric
+	}
+	if metric := labelOrderKeyLabels(key); metric != nil {
+		return metric
+	}
+	return entry.Metric
 }
 
 func hitsSeriesLabelBytes(metric map[string]string) int {

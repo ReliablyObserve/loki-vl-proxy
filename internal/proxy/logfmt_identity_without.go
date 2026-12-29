@@ -118,7 +118,12 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		// Each step of the folded answer is a function of its own window's lines, so the steps are kept for a moved
 		// or refreshed window (query_range_steps.go).
 		route := logfmtIdentityWithoutStepsRoute
-		if res.foldLines {
+		switch {
+		case lower.NestedWithoutStepsExact(resolvedPlan(query)): // the whole query's levels (q.plan is the leaf's)
+			// Levels over the without whose steps every evaluator of this route answers alike: the steps of a busy
+			// window's line read and of a short missing range within the ceiling merge (identityWithoutNestedSteps).
+			route = logfmtIdentityWithoutNestedStepsRoute
+		case res.foldLines:
 			route = logfmtIdentityWithoutLinesStepsRoute
 		}
 		armCompleteQuerySteps(r, route, started.UnixNano())
@@ -468,6 +473,15 @@ const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
 // apart to merge with these (serveQueryRangeSteps); the window's kept buckets serve it (identity_fold_hours).
 const logfmtIdentityWithoutLinesStepsRoute = "logfmt-identity-without-lines"
 
+// logfmtIdentityWithoutNestedStepsRoute names the steps of a nested without's folded answer whose every step is the same
+// number whichever of this route's evaluators folds it (lower.NestedWithoutStepsExact): the line read past the ceiling
+// (the prefolded groups, folded again by the levels above) and the read within it. A moved window's missing range,
+// a few minutes that fall within the ceiling, is then evaluated apart and merged with the kept steps, as Loki's results
+// cache merges its splits; a missing range the handlers answer (no key witnessed) keeps their route, so it is never
+// merged and the whole window is evaluated. Its answers are keyed apart (nestedIdentityWithoutResponseKeyVersion), so
+// no step an earlier build kept from the handlers' answer is read.
+const logfmtIdentityWithoutNestedStepsRoute = "logfmt-identity-without-nested"
+
 // screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
 // whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates) and the lines that write a grouping
 // label's key twice in any spelling (lower.LogfmtAlikeKeyCandidates, groups), the lines Loki's reader and
@@ -680,4 +694,32 @@ func alikeKeyCandidates(base logsql.FilterExpr, groups []string, firstWins bool)
 		return alike, true
 	}
 	return logsql.AnyOf{base, alike}, true
+}
+
+// nestedIdentityWithoutResponseVersion fences the range answers and settled steps kept before the levels over a busy
+// logfmt identity without were folded as Loki folds them: past the line ceiling an earlier build answered such a query
+// with the handlers' stats read, whose series drop the keys the lines name, and kept its steps under the same key
+// (semantics/logfmt-identity-without-busy-nested-range). A build that reads none of them never merges or serves them.
+const nestedIdentityWithoutResponseVersion = "@nested-identity-without-v1:"
+
+// nestedIdentityWithoutResponseKeyVersion is the fence of a range query of lower.NestedWithoutOverLogfmtIdentity's
+// shape, read from the query's shared plan after a text screen (the logfmt word and a without clause), so no other
+// query's key changes. A query its validation rejects is answered with its error, so the fence stays off for it.
+func nestedIdentityWithoutResponseKeyVersion(query string, logfmtWord bool) string {
+	if !logfmtWord || indexFoldFrom(query, 0, "without") < 0 {
+		return ""
+	}
+	if v := cachedQueryValidation(query); v.msg != "" && !v.tree {
+		return ""
+	}
+	resolved := fenceVariablesResolved(query)
+	if resolved != query {
+		if v := cachedQueryValidation(resolved); v.msg != "" && !v.tree {
+			return ""
+		}
+	}
+	if lower.NestedWithoutOverLogfmtIdentity(resolvedPlan(dynamicQuery(resolved))) {
+		return nestedIdentityWithoutResponseVersion
+	}
+	return ""
 }

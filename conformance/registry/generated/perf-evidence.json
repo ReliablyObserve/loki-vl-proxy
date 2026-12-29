@@ -145543,6 +145543,7 @@
       "warm_p50": 0.003
     }
   ],
+  "semantics/logfmt-identity-without-busy-nested-range": [],
   "semantics/logfmt-identity-without-busy-service": [],
   "semantics/logfmt-strict-parser-error-not-raised": [
     {

@@ -887,6 +887,14 @@
         "test": "TestMatrixFoldSinkMatchesFoldedMatrix"
       },
       {
+        "family": "a busy sum's prefolded groups written as runs, folded again by the levels above it",
+        "callers": [
+          "logfmt_identity_fold_runs.go#writeIdentityFoldRunsFolded"
+        ],
+        "case": "semantics/logfmt-identity-without-busy-nested-range",
+        "test": "TestLogfmtIdentityNestedFoldRunsAnswerAsHeldGroups"
+      },
+      {
         "family": "listed window chunks",
         "callers": [
           "listed_window_chunks.go#listedChunkSinks"
