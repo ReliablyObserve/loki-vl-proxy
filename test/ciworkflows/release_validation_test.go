@@ -189,40 +189,46 @@ func TestReleaseTreeIsMainsCommit(t *testing.T) {
 	for _, name := range []string{"release-tests", "validate-release"} {
 		_, script := jobs[name].step(t, "Add the release commit's tree")
 		repo := t.TempDir()
-		git := func(args ...string) string {
-			t.Helper()
-			cmd := exec.Command("git", args...)
-			cmd.Dir = repo
-			cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.invalid", "GIT_COMMITTER_NAME=a",
-				"GIT_COMMITTER_EMAIL=a@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-			out, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("git %v: %v\n%s", args, err, out)
-			}
-			return strings.TrimSpace(string(out))
+		gitEnv := []string{"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.invalid", "GIT_COMMITTER_NAME=a",
+			"GIT_COMMITTER_EMAIL=a@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
+		// main: one, two; the release commit is one; a commit off main follows one on its own.
+		setup := `git init -q -b main
+git commit -q --allow-empty --no-gpg-sign -m one
+git rev-parse HEAD > released.txt
+git commit -q --allow-empty --no-gpg-sign -m two
+git update-ref refs/remotes/origin/main HEAD
+git checkout -q --detach "$(cat released.txt)"
+git commit -q --allow-empty --no-gpg-sign -m "off main"
+git rev-parse HEAD > off.txt
+git checkout -q main
+`
+		if out, err := stepscript.Run(repo, setup, gitEnv...); err != nil {
+			t.Fatalf("%v\n%s", err, out)
 		}
-		git("init", "-q", "-b", "main")
-		git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "one")
-		released := git("rev-parse", "HEAD")
-		git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "two")
-		git("update-ref", "refs/remotes/origin/main", "HEAD")
-		git("checkout", "-q", "--detach", released)
-		git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "off main")
-		off := git("rev-parse", "HEAD")
-		git("checkout", "-q", "main")
+		read := func(name string) string {
+			b, err := os.ReadFile(filepath.Join(repo, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.TrimSpace(string(b))
+		}
+		released, off := read("released.txt"), read("off.txt")
 
 		for _, c := range []struct {
 			sha string
 			ok  bool
 		}{{released, true}, {off, false}, {strings.Repeat("0", 40), false}, {"main", false}, {released + "; true", false}} {
 			tree := filepath.Join(t.TempDir(), "release")
-			out, err := stepscript.Run(repo, script, "RELEASE_SHA="+c.sha, "TREE="+tree, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+			out, err := stepscript.Run(repo, script, append([]string{"RELEASE_SHA=" + c.sha, "TREE=" + tree}, gitEnv...)...)
 			if (err == nil) != c.ok {
 				t.Errorf("%s: release commit %q: err %v, want ok=%v\n%s", name, c.sha, err, c.ok, out)
 				continue
 			}
 			if c.ok {
-				head, err := exec.Command("git", "-C", tree, "rev-parse", "HEAD").Output()
+				head, err := stepscript.Run(tree, "git rev-parse HEAD > ../head.txt", gitEnv...)
+				if err == nil {
+					head, err = os.ReadFile(filepath.Join(filepath.Dir(tree), "head.txt"))
+				}
 				if err != nil || strings.TrimSpace(string(head)) != released {
 					t.Errorf("%s: the tree is at %q (%v), want %s", name, head, err, released)
 				}
