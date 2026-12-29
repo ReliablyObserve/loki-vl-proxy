@@ -490,7 +490,7 @@ func (p *Proxy) compatCacheKey(endpoint string, r *http.Request) (string, bool) 
 	// Only metadata has a deliberately approximate time policy. Final query
 	// responses must preserve exact bounds and the evaluation grid.
 	rawQuery := r.URL.RawQuery
-	if p.exactFieldSampleWindow(endpoint, r) {
+	if p.exactFieldSampleWindow(endpoint, r) || p.shortLabelRequestScope(endpoint, r.Header.Get("X-Scope-OrgID"), r) != "" {
 		return p.responseKey(endpoint, r, rawQuery), true
 	}
 	switch endpoint {
@@ -542,6 +542,9 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		fences = responseKeyFencesForMode(r, query, site, p.queryPlanLowering)
 	}
 	version := p.requestReadCacheVersion(endpoint)
+	if scope := p.shortLabelRequestScope(endpoint, r.Header.Get("X-Scope-OrgID"), r); scope != "" {
+		version += ":" + scope
+	}
 	if endpoint == "patterns" {
 		version = strings.TrimSuffix(p.patternsKeyPrefix(), ":")
 	}

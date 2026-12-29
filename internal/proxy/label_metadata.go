@@ -398,6 +398,11 @@ func (p *Proxy) fetchStreamFieldNamesCached(ctx context.Context, params url.Valu
 		// The names of a names-only listing are not in VictoriaLogs' order,
 		// which other readers of this cache keep.
 		prefix = "sfn:names:"
+		if p.metadataInventoryEnabled() {
+			if scope := p.shortLabelCacheScope(getOrgID(ctx), params.Get("start"), params.Get("end")); scope != "" {
+				prefix += scope + ":"
+			}
+		}
 	}
 	cacheKey := p.metadataFieldNamesCacheKey(ctx, prefix, params)
 	if ctx.Value(labelCacheBypassKey{}) == nil {
@@ -573,6 +578,11 @@ func (p *Proxy) fetchPreferredLabelNamesCached(ctx context.Context, params url.V
 	if isNamesOnlyListing(ctx) {
 		// Not in VictoriaLogs' order, which targetLabels resolution reads.
 		cacheKey += ":names"
+		if p.metadataInventoryEnabled() {
+			if scope := p.shortLabelCacheScope(getOrgID(ctx), params.Get("start"), params.Get("end")); scope != "" {
+				cacheKey += ":" + scope
+			}
+		}
 	}
 	if origReq, ok := ctx.Value(origRequestKey).(*http.Request); ok && origReq != nil {
 		if fp := p.fingerprintFromCtx(ctx, origReq); fp != "" {

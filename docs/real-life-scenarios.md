@@ -24,6 +24,23 @@ harness: API timings are the request, the label browser is timed from the click 
 Logs Drilldown page from navigation to the end of its last backend response (the quiet period that detects the end is
 not counted).
 
+## Explore label names over fifteen minutes
+
+When you open the label browser after a longer query, the order in which you
+opened the windows used to decide whether you saw labels from sparse streams.
+The unfiltered inventory now checks for data in the requested part of each
+UTC day before including stream names from the hour ending at the chosen time.
+The first request may therefore read more VictoriaLogs data. Moving the window
+reuses sealed inventory buckets.
+
+This applies to inventory windows of at least ten minutes and less than an
+hour ending within the recent three-hour horizon. A tenant lookback or a
+shorter maximum query length keeps the exact interval. The browser may still
+show fewer names than Loki when the ingester retains a stream outside that
+hour. A request with no stream labels in its own interval stays empty even
+if Loki lists active streams. Selectors and label values keep their own
+range rules.
+
 ## Label browser: pod values over 24 hours
 
 A user opens the label browser in Grafana Explore, or an API client asks `/loki/api/v1/label/pod/values`, over the last

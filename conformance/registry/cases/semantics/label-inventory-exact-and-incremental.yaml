@@ -89,7 +89,36 @@ why: |
   the hour two before it, at most three and the window's width per listing,
   are read in the background inventory lane (fillTouchedDays).
 
-  Implemented in internal/proxy/metadata_inventory.go (bucket plan, merge,
+  Unfiltered Explore label names (2026-12-29): in the 15-minute visual
+  window ending at 14:52 UTC, Loki 3.7.10 listed 25 names. A cold inventory
+  returned 17 and a previous hour listing could change the same request to
+  25. The missing streams had labels outside those 15 minutes. A subhour
+  inventory request within the ingester horizon now requires exact activity
+  in each touched UTC day. For active days it includes names over the trailing
+  stream discovery hour through the inclusive end. Exact and supplementary
+  pieces are disjoint and share the existing inventory. A selector, search,
+  field listing or value lookup does not use this expansion. A recent stream
+  outside that hour can still be present in Loki. This is not a reconstruction
+  of all ingester state. TestLabelsInventoryShortWindowHistory checks cold,
+  repeat, prior hour and moved requests. TestLabelsInventoryShortWindowMidnight
+  checks inactive days. TestLabelsInventoryShortWindowKeys checks answer
+  scope. TestLabelsInventoryShortWindowExpiry checks both response keys and
+  the HTTP answer after crossing the three-hour boundary. A configured
+  lookback or a maximum length shorter than an hour keeps the exact range.
+  When both intervals have room, the first check starts on a five-minute
+  boundary. If the check finds no names, the remaining part of the request
+  is checked separately before including earlier streams. This keeps a
+  whole bucket across the start instead of reading its minutes separately.
+  TestLabelsInventoryShortWindowSparseStart covers both edges of the
+  request and the split. TestLabelsInventoryShortWindowAuth checks two
+  credentials of one tenant. TestLabelsInventoryShortWindowWalk bounds
+  the listing work of ten consecutive one-minute moves.
+  The ordered 25-name HTTP recording is in
+  internal/proxy/testdata/labels_explore_15m_loki.json (Explore unpack sum
+  count, 15m ending 2026-12-29 14:52 UTC, first visual capture).
+
+  Implemented in internal/proxy/label_inventory_short.go (shortLabelNames),
+  internal/proxy/metadata_inventory.go (bucket plan, merge,
   revalidation, counted buckets, coverFinePieces, coverPays, resolveCovers,
   answerNamesFromMemory, fillTouchedDays, confirmInBackground)
   and internal/proxy/label_metadata.go (fetchScopedLabelNames,

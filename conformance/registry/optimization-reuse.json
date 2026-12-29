@@ -457,6 +457,33 @@
     ]
   },
   {
+    "mechanism": "metadata-listing-window",
+    "package": "internal/proxy",
+    "helper": "fetchListingWindow",
+    "uses": [
+      {
+        "family": "metadata inventory",
+        "callers": ["metadata_inventory.go#fetchVLListing"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestMetadataInventory_EqualsFullRangeScan"
+      },
+      {
+        "family": "short unfiltered label name requests",
+        "callers": ["label_inventory_short.go#shortLabelNames"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventoryShortWindowHistory"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "field discovery and selector expansion",
+        "status": "excluded",
+        "reason": "A broader label name inventory cannot prove a field exists on a requested stream or inside its selected window.",
+        "case": "semantics/label-inventory-exact-and-incremental"
+      }
+    ]
+  },
+  {
     "mechanism": "metadata-segments",
     "package": "internal/proxy",
     "helper": "planInventorySegments",

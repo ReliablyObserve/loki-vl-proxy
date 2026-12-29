@@ -202,6 +202,9 @@ func (p *Proxy) drilldownLastAnswerFor(r *http.Request, endpoint, orgID string, 
 	// The window's length, to the second: Drilldown's relative ranges keep it.
 	span := (endNs - startNs + int64(time.Second)/2) / int64(time.Second)
 	parts := append([]string(nil), extraParts...)
+	if scope := p.shortLabelRequestScope(endpoint, orgID, r); scope != "" {
+		parts = append(parts, scope)
+	}
 	if version := p.sampledFieldCacheVersion(r, endpoint); version != "" {
 		parts = append(parts, version)
 	}

@@ -76,6 +76,8 @@ const (
 	metadataInventoryMaxSegments = 1000
 	// metadataInventoryMinWindow is the smallest window worth splitting.
 	metadataInventoryMinWindow = 10 * time.Minute
+	// metadataInventoryFineBucket is the largest bucket below one hour.
+	metadataInventoryFineBucket = 5 * time.Minute
 	// metadataInventoryMinStartNs keeps bucket bounds in the range
 	// VictoriaLogs reads as nanoseconds (it reads shorter integers as
 	// seconds, milliseconds or microseconds, and negative ones as relative).
@@ -89,7 +91,7 @@ const (
 
 // metadataInventoryLevels are the bucket sizes, largest first; each divides
 // the previous one, and all are aligned to the Unix epoch (UTC).
-var metadataInventoryLevels = []time.Duration{24 * time.Hour, time.Hour, 5 * time.Minute, time.Minute}
+var metadataInventoryLevels = []time.Duration{24 * time.Hour, time.Hour, metadataInventoryFineBucket, time.Minute}
 
 // metadataInventoryPaths are the VictoriaLogs listings whose answers can be
 // merged across time buckets.
@@ -554,6 +556,18 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	if isInventoryWarm(ctx) {
 		return p.warmInventoryListing(p.withReadOperation(ctx, opWarm), path, params, now)
 	}
+	names := path == "/select/logsql/stream_field_names" && isNamesOnlyListing(ctx)
+	if names && p.metadataInventoryEnabled() && len(params) == 3 && params.Get("query") == "*" {
+		if start, end, ok := shortLabelWindow(params.Get("start"), params.Get("end")); ok {
+			return p.shortLabelNames(ctx, path, params, now, start, end)
+		}
+	}
+	return p.fetchListingWindow(ctx, path, params, now, names)
+}
+
+// fetchListingWindow reads one interval. Only a caller that accepts names of
+// an enclosing bucket may use a memory answer from a wider interval.
+func (p *Proxy) fetchListingWindow(ctx context.Context, path string, params url.Values, now time.Time, allowHolders bool) ([]vlValueHits, error) {
 	plan, ok := p.inventoryPlan(path, params, now)
 	if !ok {
 		return p.fetchVLListingOnce(p.withReadOperation(ctx, opDirect), path, params)
@@ -578,7 +592,7 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	// continues where this request stopped instead of starting over. Only
 	// the request's own context cancels them.
 	var covers map[int][]inventorySegment
-	if path == "/select/logsql/stream_field_names" && isNamesOnlyListing(ctx) {
+	if allowHolders {
 		// The background fills start once this listing has its answer, so they
 		// never compete with its own VictoriaLogs calls.
 		// behind: a background read this answer needs was still running.

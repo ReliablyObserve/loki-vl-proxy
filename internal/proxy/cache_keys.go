@@ -154,6 +154,10 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 
 	var authScope string
 	var exactWindow bool
+	if scope := p.shortLabelRequestScope(endpoint, orgID, r); scope != "" {
+		exactWindow = true
+		extraParts = append(extraParts, scope)
+	}
 	if r != nil {
 		authScope = p.fingerprintFromCtx(r.Context(), r)
 		if version := p.sampledFieldCacheVersion(r, endpoint); version != "" {

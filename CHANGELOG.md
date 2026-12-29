@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- When Explore asks for label names over a recent 15-minute window, opening the
+  enclosing hour first no longer changes the list. The unfiltered inventory
+  includes sparse stream labels from the preceding hour on UTC days with data
+  in the request. This can read more data on the first request.
+
 ## [2.502.0] - 2026-12-29
 
 ### Fixed
