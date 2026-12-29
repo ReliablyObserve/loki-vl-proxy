@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Set `-label-names-active-index=true` to share the last three hours of stream names
+  across recent unfiltered Explore lookups up to one hour, including empty windows.
+
 ### Fixed
 
+- Short unfiltered `/labels` requests can now show sparse stream names even before
+  a wider request fills the cache. By default short windows and shifted hours must
+  intersect observed stream activity in the last three hours. The live one-hour
+  preset keeps its existing warmup.
+- Preserve the UTF-8 content type of label listings during refresh and shared reads.
 - An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
   `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
   range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the

@@ -254,6 +254,7 @@ type proxyRuntimeConfig struct {
 	fieldMappingLabelMode               string
 	streamFieldsCSV                     string
 	extraLabelFieldsCSV                 string
+	labelNamesActiveIndex               bool
 	labelValuesIndexedCache             bool
 	labelValuesHotLimit                 int
 	labelValuesIndexMaxEntries          int
@@ -998,6 +999,7 @@ func run(
 	fieldMappingLabelMode := fs.String("field-mapping-label-mode", "", "Names of -field-mapping fields in label listings, stream and series labels, structured metadata and detected fields. Empty (default): one name per field, the loki_label of its last mapping. original: the field's own name, formatted by -label-style and -metadata-field-mode, no alias. alias: the aliases only (the loki_labels that differ from the -label-style name; a field without one under its own name). both: the own names and the aliases. Queries and /label/{name}/values accept every name in every mode")
 	streamFieldsCSV := fs.String("stream-fields", "", `Comma-separated VL _stream_fields labels for stream selector optimization (e.g., "app,env,namespace")`)
 	extraLabelFieldsCSV := fs.String("extra-label-fields", "", `Comma-separated additional VL field names exposed on /labels and eligible for alias resolution (for example "host.id,custom.stage.name")`)
+	labelNamesActiveIndex := fs.Bool("label-names-active-index", false, "For unfiltered GET /labels with an explicit range up to 1h within the last 3h, list stream label names from the last 3h of VictoriaLogs event time even when the range predates all rows. By default, ranges shorter than 1h require activity in the range or on both sides, and 1h uses the ordinary label inventory. Requires stream metadata and tenant limits that permit the read. Does not change label values.")
 	labelValuesIndexedCache := fs.Bool("label-values-indexed-cache", false, "Enable indexed browse cache for /loki/api/v1/label/{name}/values (hot subset first for empty-query requests)")
 	labelValuesHotLimit := fs.Int("label-values-hot-limit", 200, "Default number of label values returned for empty-query browse requests when indexed cache is enabled")
 	labelValuesIndexMaxEntries := fs.Int("label-values-index-max-entries", 200000, "Maximum indexed values retained per tenant+label when indexed label-values cache is enabled")
@@ -1394,6 +1396,7 @@ func run(
 			fieldMappingLabelMode:               envCfg.labelMappingMode,
 			streamFieldsCSV:                     *streamFieldsCSV,
 			extraLabelFieldsCSV:                 envCfg.extraLabelFields,
+			labelNamesActiveIndex:               *labelNamesActiveIndex,
 			labelValuesIndexedCache:             *labelValuesIndexedCache,
 			labelValuesHotLimit:                 *labelValuesHotLimit,
 			labelValuesIndexMaxEntries:          *labelValuesIndexMaxEntries,
@@ -3047,6 +3050,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		FieldMappingLabelMode:              labelMappingMode,
 		StreamFields:                       parseCSV(cfg.streamFieldsCSV),
 		ExtraLabelFields:                   parseCSV(cfg.extraLabelFieldsCSV),
+		LabelNamesActiveIndex:              cfg.labelNamesActiveIndex,
 		LabelValuesIndexedCache:            cfg.labelValuesIndexedCache,
 		LabelValuesHotLimit:                cfg.labelValuesHotLimit,
 		LabelValuesIndexMaxEntries:         cfg.labelValuesIndexMaxEntries,

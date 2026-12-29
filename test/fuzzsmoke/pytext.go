@@ -22,61 +22,7 @@ func readTextIn(base, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return universalNewlines(replaceInvalid(b)), nil
-}
-
-// replaceInvalid is bytes.decode("utf-8", "replace"): each maximal invalid subpart becomes one U+FFFD.
-func replaceInvalid(b []byte) string {
-	if utf8.Valid(b) {
-		return string(b)
-	}
-	var out strings.Builder
-	for i := 0; i < len(b); {
-		r, w := utf8.DecodeRune(b[i:])
-		if r != utf8.RuneError || w != 1 {
-			out.Write(b[i : i+w])
-			i += w
-			continue
-		}
-		out.WriteRune(utf8.RuneError)
-		i += invalidPrefix(b[i:])
-	}
-	return out.String()
-}
-
-// invalidPrefix is the length of the longest start of a multi-byte sequence at b[0], at least one byte.
-func invalidPrefix(b []byte) int {
-	lo, hi := byte(0x80), byte(0xbf)
-	n := 0
-	switch c := b[0]; {
-	case c >= 0xc2 && c <= 0xdf:
-		n = 1
-	case c == 0xe0:
-		lo, n = 0xa0, 2
-	case c >= 0xe1 && c <= 0xec, c == 0xee, c == 0xef:
-		n = 2
-	case c == 0xed:
-		hi, n = 0x9f, 2
-	case c == 0xf0:
-		lo, n = 0x90, 3
-	case c >= 0xf1 && c <= 0xf3:
-		n = 3
-	case c == 0xf4:
-		hi, n = 0x8f, 3
-	default:
-		return 1
-	}
-	i := 1
-	for ; i <= n && i < len(b); i++ {
-		l, h := byte(0x80), byte(0xbf)
-		if i == 1 {
-			l, h = lo, hi
-		}
-		if b[i] < l || b[i] > h {
-			break
-		}
-	}
-	return i
+	return pyre.Text(b), nil
 }
 
 // readStrict is Path.read_text() with the default strict decoding: invalid UTF-8 is an error.
@@ -88,14 +34,7 @@ func readStrict(path string) (string, error) {
 	if !utf8.Valid(b) {
 		return "", errors.New("invalid UTF-8")
 	}
-	return universalNewlines(string(b)), nil
-}
-
-func universalNewlines(s string) string {
-	if !strings.Contains(s, "\r") {
-		return s
-	}
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	return pyre.UniversalNewlines(string(b)), nil
 }
 
 // splitLines is str.splitlines(): LF, CR, CRLF, VT, FF, FS, GS, RS, NEL, LS and PS end a line.

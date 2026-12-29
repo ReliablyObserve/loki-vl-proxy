@@ -84,7 +84,10 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(row["body"].encode()).hexdigest(), row["sha256"])
         bodies = {r["path"]: r["body"].encode() for r in fixture["responses"]}
         shapes = [s for group in load_shapes()["sets"].values() for s in group["shapes"] if s.get("path")]
-        self.assertEqual(len(shapes), 30)
+        self.assertEqual(len(shapes), 32)
+        self.assertEqual({s["name"] for s in shapes if s["path"] == "/loki/api/v1/labels"
+                          and s.get("ranges") == ["15m"] and "semantics/short-label-inventory-history" in s["covers"]},
+                         {"explore labels short window", "refresh labels short window"})
         self.assertTrue(any(s["path"] == "/loki/api/v1/label/env/values" and s["query"] == '{env="production"}'
                             and s["ranges"] == ["1h", "6h", "24h"]
                             and "semantics/label-browser-cold-first-listing" in s["covers"] for s in shapes))

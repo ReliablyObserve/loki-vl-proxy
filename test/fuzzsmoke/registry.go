@@ -120,7 +120,7 @@ var (
 
 // shardCount is the number of shards the CI matrix runs, read from the workflow text.
 func shardCount(workflow, name string) (int, error) {
-	text := universalNewlines(workflow)
+	text := pyre.UniversalNewlines(workflow)
 	var matrix []string
 	if h := shardJobBody.FindStringIndex(text); h != nil {
 		body := text[h[1]:]

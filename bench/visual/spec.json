@@ -2127,7 +2127,12 @@
     "15m",
     "1h"
    ],
+   "fixes": [
+    "semantics/short-label-inventory-history"
+   ],
    "covers": [
+    "semantics/short-label-inventory-history",
+    "loki_api_v1_labels",
     "semantics/translator-writes-unpack-as-unpack-json",
     "semantics/ungrouped-sum-skips-unpack",
     "parser-unpack",

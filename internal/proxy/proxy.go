@@ -590,6 +590,9 @@ type Config struct {
 	// ExtraLabelFields extends the auto-discovered label surface with explicit VL field names.
 	// Values may be dotted or underscore aliases; they are normalized to VL-native names.
 	ExtraLabelFields []string
+	// LabelNamesActiveIndex exposes names from the live horizon for recent
+	// unfiltered windows even outside the observed stream time bounds.
+	LabelNamesActiveIndex bool
 	// LabelValuesIndexedCache enables indexed browsing for /label/{name}/values.
 	// When enabled, empty-query browsing can return a hot subset first, with optional offset/limit/search.
 	LabelValuesIndexedCache bool
@@ -1269,6 +1272,7 @@ type Proxy struct {
 	translationGroup                   singleflight.Group
 	streamFieldNamesCache              *cache.Cache  // short-lived internal cache for stream_field_names routing decisions
 	mixedCertificates                  mixedCertMemo // derived mixed-parser certificates, re-checked by a fresh field-name listing after every scan
+	labelNamesActiveIndex              bool
 	labelValuesIndexedCache            bool
 	labelValuesHotLimit                int
 	// streamGroupedClean holds the settled windows the stream grouped sum checks found clean (stream_grouped_parsers.go).
@@ -2113,6 +2117,7 @@ func New(cfg Config) (*Proxy, error) {
 		recentTailRefreshMaxStaleness:         recentTailRefreshMaxStaleness,
 		warmupMaxJitter:                       warmupMaxJitter,
 		labelsCacheWarm:                       !cfg.DisableLabelsCacheWarm,
+		labelNamesActiveIndex:                 cfg.LabelNamesActiveIndex,
 		labelValuesIndexedCache:               cfg.LabelValuesIndexedCache,
 		cacheHandover:                         newCacheHandoverState(cfg),
 		labelValuesHotLimit:                   labelValuesHotLimit,
@@ -2348,6 +2353,7 @@ func New(cfg Config) (*Proxy, error) {
 			recentTailRefreshMaxStaleness:         p.recentTailRefreshMaxStaleness,
 			warmupMaxJitter:                       p.warmupMaxJitter,
 			labelsCacheWarm:                       p.labelsCacheWarm,
+			labelNamesActiveIndex:                 p.labelNamesActiveIndex,
 			labelValuesIndexedCache:               p.labelValuesIndexedCache,
 			labelValuesHotLimit:                   p.labelValuesHotLimit,
 			labelValuesIndexMaxEntries:            p.labelValuesIndexMaxEntries,

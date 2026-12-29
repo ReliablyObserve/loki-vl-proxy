@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The patterns are Python's, with \w, \s and \d spelled as Python reads them (Unicode letters and digits,
@@ -193,4 +194,69 @@ func Repr(v any) string {
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
 	return fmt.Sprint(v)
+}
+
+// Text is a file read as Python's open(errors="replace") reads it.
+func Text(b []byte) string { return UniversalNewlines(ReplaceInvalid(b)) }
+
+// ReplaceInvalid is bytes.decode("utf-8", "replace"): each maximal invalid subpart becomes one U+FFFD.
+func ReplaceInvalid(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var out strings.Builder
+	for i := 0; i < len(b); {
+		r, w := utf8.DecodeRune(b[i:])
+		if r != utf8.RuneError || w != 1 {
+			out.Write(b[i : i+w])
+			i += w
+			continue
+		}
+		out.WriteRune(utf8.RuneError)
+		i += invalidPrefix(b[i:])
+	}
+	return out.String()
+}
+
+// invalidPrefix is the length of the longest start of a multi-byte sequence at b[0], at least one byte.
+func invalidPrefix(b []byte) int {
+	lo, hi := byte(0x80), byte(0xbf)
+	n := 0
+	switch c := b[0]; {
+	case c >= 0xc2 && c <= 0xdf:
+		n = 1
+	case c == 0xe0:
+		lo, n = 0xa0, 2
+	case c >= 0xe1 && c <= 0xec, c == 0xee, c == 0xef:
+		n = 2
+	case c == 0xed:
+		hi, n = 0x9f, 2
+	case c == 0xf0:
+		lo, n = 0x90, 3
+	case c >= 0xf1 && c <= 0xf3:
+		n = 3
+	case c == 0xf4:
+		hi, n = 0x8f, 3
+	default:
+		return 1
+	}
+	i := 1
+	for ; i <= n && i < len(b); i++ {
+		l, h := byte(0x80), byte(0xbf)
+		if i == 1 {
+			l, h = lo, hi
+		}
+		if b[i] < l || b[i] > h {
+			break
+		}
+	}
+	return i
+}
+
+// UniversalNewlines reads a lone CR and CRLF as LF, as Python's text mode does.
+func UniversalNewlines(s string) string {
+	if !strings.Contains(s, "\r") {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }

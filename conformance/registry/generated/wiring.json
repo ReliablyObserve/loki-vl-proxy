@@ -758,12 +758,14 @@
       "test/e2e-compat/stream_label_names_test.go"
     ],
     "loki_api_v1_labels": [
+      "cmd/proxy/label_names_active_index_test.go",
       "internal/proxy/backend_heavy_test.go",
       "internal/proxy/drilldown_answer_budget_test.go",
       "internal/proxy/drilldown_answer_contained_test.go",
       "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/field_mapping_labels_test.go",
       "internal/proxy/field_mapping_name_matrix_test.go",
+      "internal/proxy/label_active_window_test.go",
       "internal/proxy/label_alias_scopes_test.go",
       "internal/proxy/label_browse_cache_key_test.go",
       "internal/proxy/label_browser_gates_test.go",
@@ -792,7 +794,9 @@
       "test/e2e-compat/metadata_scan_admission_test.go",
       "test/e2e-compat/query_semantics_matrix_test.go",
       "test/e2e-compat/stream_label_names_test.go",
-      "test/e2e-fleet/stream_label_names_test.go"
+      "test/e2e-fleet/label_recent_window_test.go",
+      "test/e2e-fleet/stream_label_names_test.go",
+      "test/helm/label_names_active_index_test.go"
     ],
     "loki_api_v1_patterns": [
       "internal/proxy/drilldown_budget_gates_test.go",
@@ -1859,6 +1863,7 @@
       "test/registry/pyjson/pyjson_test.go"
     ],
     "quality/metadata-bounded-staleness": [
+      "internal/proxy/label_active_window_test.go",
       "internal/proxy/metadata_edge_refresh_test.go",
       "test/e2e-compat/label_freshness_e2e_test.go"
     ],
@@ -3645,6 +3650,12 @@
       "internal/middleware/shared_context_test.go",
       "internal/proxy/stream_label_refresh_test.go"
     ],
+    "semantics/short-label-inventory-history": [
+      "cmd/proxy/label_names_active_index_test.go",
+      "internal/proxy/label_active_window_test.go",
+      "test/e2e-fleet/label_recent_window_test.go",
+      "test/helm/label_names_active_index_test.go"
+    ],
     "semantics/sliding-window-recurrence-exact": [
       "internal/proxy/sliding_window_stats_test.go",
       "test/e2e-compat/heavy_query_protection_test.go"
@@ -4891,7 +4902,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1048,
+  "registry_items": 1049,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4917,6 +4928,10 @@
     ],
     "cmd/proxy/helm_parity_test.go": [
       "limits/helm-chart-args-are-binary-flags"
+    ],
+    "cmd/proxy/label_names_active_index_test.go": [
+      "loki_api_v1_labels",
+      "semantics/short-label-inventory-history"
     ],
     "cmd/proxy/main_test.go": [
       "cache-reuse-retention",
@@ -6401,6 +6416,11 @@
       "semantics/translator-reads-blank-before-range-call-as-text",
       "semantics/translator-reads-only-space-between-tokens",
       "semantics/vector-call-blank-before-parenthesis-as-query"
+    ],
+    "internal/proxy/label_active_window_test.go": [
+      "loki_api_v1_labels",
+      "quality/metadata-bounded-staleness",
+      "semantics/short-label-inventory-history"
     ],
     "internal/proxy/label_alias_guards_test.go": [
       "label-aliases-per-tenant"
@@ -10851,6 +10871,10 @@
       "semantics/label-values-index-store",
       "semantics/label-values-warm-high-cardinality"
     ],
+    "test/e2e-fleet/label_recent_window_test.go": [
+      "loki_api_v1_labels",
+      "semantics/short-label-inventory-history"
+    ],
     "test/e2e-fleet/logfmt_flag_screen_test.go": [
       "peer-cache-fleet-recovery",
       "quality/logfmt-flag-screen-clean-verdicts",
@@ -10961,6 +10985,10 @@
       "quality/chart-image-digest",
       "release-image-pinned-by-digest"
     ],
+    "test/helm/label_names_active_index_test.go": [
+      "loki_api_v1_labels",
+      "semantics/short-label-inventory-history"
+    ],
     "test/helm/query_analytics_test.go": [
       "observability-slow-query-log"
     ],
@@ -11038,7 +11066,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1352,
+  "tests_with_markers": 1356,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11249,5 +11277,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 725
+  "wired_items": 726
 }

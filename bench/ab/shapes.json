@@ -1,5 +1,9 @@
 {
  "ranges": {
+  "15m": [
+   900,
+   5
+  ],
   "1h": [
    3600,
    5
@@ -1044,6 +1048,27 @@
       "loki_api_v1_query_range",
       "parser-json"
      ]
+    }
+   ]
+  },
+  "short-label-inventory": {
+   "description": "Unfiltered Explore browser requests on a short window, repeated and shifted by one minute.",
+   "ranges": ["15m"],
+   "shapes": [
+    {
+     "name": "explore labels short window",
+     "path": "/loki/api/v1/labels",
+     "ranges": ["15m"],
+     "cold_vs_base": true,
+     "covers": ["semantics/short-label-inventory-history"]
+    },
+    {
+     "name": "refresh labels short window",
+     "path": "/loki/api/v1/labels",
+     "ranges": ["15m"],
+     "cold_vs_base": true,
+     "shift": {"15m": 60},
+     "covers": ["semantics/short-label-inventory-history"]
     }
    ]
   },

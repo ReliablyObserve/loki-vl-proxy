@@ -40,7 +40,9 @@ LogQL queries arrive → parsed into a typed AST (`internal/logql`) → translat
 
 Both parsers are hand-written recursive descent. The LogQL side handles the full Loki grammar. The LogsQL side uses a builder API that produces typed, syntactically valid LogsQL at construction time. A query is translated by one of two paths that write the same LogsQL: the typed query plan (the Loki-semantics logical plan lowered to LogsQL AST nodes), which serves a growing set of log and metric shapes, and the older string translator for the rest. `-query-plan-lowering` switches the plan path; [LogQL parser](docs/logql-parser.md#query-plan-lowering-which-translator-answers) lists which shapes each path serves.
 
-**Label metadata and cache reuse:** `/labels` and `/label/{name}/values` cover the requested range, using metadata inventories and cached time buckets rather than only a recent slice. Settled buckets can be reused from memory, disk and peers; recent edges and buckets due for revalidation still read VictoriaLogs. Near-now freshness, empty answers, stale-on-error responses and optional indexed browse limits follow the configured rules in [Metadata caching](docs/configuration.md#metadata-vs-live-query-freshness). A cache hit is not a guarantee of immediate visibility after retention or deletion; distributed deletion-generation metadata is not implemented.
+**Label metadata and cache reuse.** In Explore, [short, recent label lookups](docs/configuration.md#recent-label-names) can include names from streams outside the selected range. Enable `-label-names-active-index` to include them even when the range predates all recent rows. This setting leaves `/label/{name}/values` unchanged.
+
+The metadata inventory reuses settled buckets from memory, disk and peers. Recent edges and buckets due for revalidation still read VictoriaLogs. Near-now freshness, empty answers, stale-on-error responses and optional indexed browse limits follow the configured rules in [Metadata caching](docs/configuration.md#metadata-vs-live-query-freshness). A cache hit does not guarantee immediate visibility after retention or deletion. The proxy does not distribute deletion-generation metadata.
 
 **Moving JSON metric windows:** complete raw JSON `count_over_time` and `rate` answers can reuse settled evaluation points from the Loki-facing RAM/SSD/peer cache, preserving their original age and step phase. Missing edges are evaluated again; native field histograms and truncated answers retain their existing rules. See the [production troubleshooting signals](docs/cache-troubleshooting.md) and [48h three-node comparison](bench/cache-placement/results/2026-11-01-ordered-json-window-reuse/README.md) for the measured benefit and costs.
 
@@ -127,7 +129,7 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 
 - First request: **55 of 786** pairs are slower (7%): log queries **1 of 119**, Drilldown and Explore pages **7 of 132**, metric queries **44 of 525**.
 - Between 1× and 2× Loki: **40** rows on the first request, **4** on a repeat; above 2× Loki: **12** on the first request and **5** on a repeat (the 2026-12-28 distribution).
-- **6 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **3** on the first request, **3** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 36 of 190 covered registry items are locked at their bound (35 at 2×, 1 at 1×).
+- **6 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **3** on the first request, **3** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 36 of 191 covered registry items are locked at their bound (35 at 2×, 1 at 1×).
 - Largest gaps on that list in the run shown, first request: `LS8 json count by level_extracted, collision` over 6h, **0.49 s** against **0.17 s**; `FA2 breakdown of a renamed key, json rate` over 6h, **0.52 s** against **0.24 s**; `LF10 drilldown logs, level pill multi-select, json service` over 1h, **0.11 s** against **0.03 s**.
 - Largest gaps on that list in the run shown, repeat: `K level count, logfmt exact filter, no drop` over 24h, **0.19 s** against **0.01 s**; `O2 sort_desc over a per-service difference, offset on one side` over 6h, **0.15 s** against **0.05 s**.
 - Answers: **21 of 1178** pairs return a different result from Loki, and **16** could not be compared.
@@ -222,8 +224,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
-| Known differences from Loki (ranked) | **309**: 270 open, 22 documented, 9 owner-kept, 8 upstream |
-| Open differences visible in Grafana (registry impact) | **170 of 270**: 149 Explore, 18 Logs Drilldown, 3 Grafana datasource; 37 API only, 63 edge cases |
+| Known differences from Loki (ranked) | **310**: 271 open, 22 documented, 9 owner-kept, 8 upstream |
+| Open differences visible in Grafana (registry impact) | **171 of 271**: 150 Explore, 18 Logs Drilldown, 3 Grafana datasource; 37 API only, 63 edge cases |
 
 **Readiness by client**
 
@@ -231,7 +233,7 @@ The Loki endpoints each client calls (registry `consumers`), with the same evide
 
 | Client | Loki endpoints it calls | Routed | Compared with Loki in tests | Proven | Open differences it shows |
 |---|---:|---:|---:|---:|---:|
-| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 149 |
+| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 150 |
 | Logs Drilldown | 11 | 11 (100%) | 11 (100%) | 9 (82%) | 18 |
 | Grafana Loki datasource | 6 | 6 (100%) | 6 (100%) | 4 (67%) | 3 |
 | Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 37 |

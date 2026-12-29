@@ -6,6 +6,10 @@ proves:
   - loki_api_v1_label_name_values
 consumer: explore
 why: |
+  For label names and values, the last answer and the completed refresh
+  both keep Loki's application/json; charset=UTF-8 response type. Check
+  the header separately from the list and the stale marker.
+
   Loki lists labels and label values from its index and ingesters and never
   caches a metadata answer whose end is within max_metadata_cache_freshness of
   now (https://grafana.com/docs/loki/latest/configure/), so a stream written a

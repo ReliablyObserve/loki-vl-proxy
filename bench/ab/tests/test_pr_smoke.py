@@ -1959,10 +1959,15 @@ class OwnRangesTest(unittest.TestCase):
     def test_the_shard_holding_the_shapes_keeps_their_cells_and_the_others_none(self):
         sel = self.sel()
         shards = pr_smoke.split_selection(sel, 4)
-        holding = [sh for sh in shards if "metadata-inventory" in sh["sets"]]
-        self.assertEqual(len(holding), 1)
-        self.assertEqual(holding[0]["cells"], sel["cells"])
-        self.assertTrue(all("cells" not in sh for sh in shards if sh is not holding[0]))
+        self.assertEqual({key.split("/", 1)[0] for key in sel["cells"]},
+                         {"metadata-inventory", "short-label-inventory"})
+        for shard in shards:
+            expected = {key: value for key, value in sel["cells"].items()
+                        if key.split("/", 1)[0] in shard["sets"]}
+            if expected:
+                self.assertEqual(shard["cells"], expected)
+            else:
+                self.assertNotIn("cells", shard)
         self.assertEqual(sorted(n for sh in shards for n in sh["sets"]), sorted(sel["sets"]))
 
     def test_a_day_long_cell_counts_its_seed_and_is_not_a_long_history_set(self):

@@ -62,7 +62,7 @@ jobs:
           scripts/ci/go_test_unit.sh > events-full.json || status=$?
           if [ "$status" -ne 0 ]; then
             echo "::error::the tests of shard ${UNIT_SHARD} failed (exit ${status})"
-            python3 scripts/ci/failing_test_output.py events-full.json
+            go run ./test/failingoutput events-full.json
             exit "$status"
           fi
           # The outcome of every test, for the check that the shards ran each one exactly once.
