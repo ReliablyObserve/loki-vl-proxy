@@ -210,7 +210,7 @@ jobs:
             jq -rR 'fromjson? | select(.Action == "fail") | "\(.Package)\t\(.Test // "")"' events-full.json | sort -u
             echo "::endgroup::"
             # Keep the assertion and the exit code even when a test logs thousands of requests.
-            python3 scripts/ci/failing_test_output.py events-full.json --total 400
+            go run ./test/failingoutput events-full.json --total 400
           fi
           echo "status=${status}" >> "$GITHUB_OUTPUT"
 

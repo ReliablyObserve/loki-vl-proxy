@@ -358,7 +358,7 @@ class WorkflowWiringTest(unittest.TestCase):
 
     def test_verbose_snapshot_failures_reach_the_report_with_their_exit_code(self):
         job = self.body("snapshot-tests")
-        self.assertIn("python3 scripts/ci/failing_test_output.py events-full.json", job)
+        self.assertIn("go run ./test/failingoutput events-full.json", job)
         self.assertNotIn("head -400", job)
         self.assertIn('echo "status=${status}" >> "$GITHUB_OUTPUT"', job)
         self.assertIn("if: steps.tests.outputs.status != '0'", job)

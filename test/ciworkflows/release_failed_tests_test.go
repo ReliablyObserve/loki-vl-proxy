@@ -35,8 +35,8 @@ echo '{"Action":"skip","Package":"p","Test":"TestB"}'
 echo '{"Action":"pass","Package":"p","Elapsed":1}'
 `
 
-// runValidationShard runs the release-tests step with runner standing for scripts/ci/go_test_unit.sh and python3 for
-// the printer of failing tests (which has its own tests, scripts/ci/tests/test_failing_test_output.py).
+// runValidationShard runs the release-tests step with runner standing for scripts/ci/go_test_unit.sh and go for
+// `go run` of the printer of failing tests (which has its own tests, test/failingoutput).
 func runValidationShard(t *testing.T, runner string) (string, string, error) {
 	t.Helper()
 	for _, tool := range []string{"bash", "jq"} {
@@ -50,7 +50,7 @@ func runValidationShard(t *testing.T, runner string) (string, string, error) {
 	bin := filepath.Join(dir, "bin")
 	for path, body := range map[string]string{
 		filepath.Join(dir, "scripts", "ci", "go_test_unit.sh"): runner,
-		filepath.Join(bin, "python3"):                          "#!/usr/bin/env bash\necho \"called: $*\"\ngrep -c TestBroken \"$2\"\n",
+		filepath.Join(bin, "go"):                               "#!/usr/bin/env bash\necho \"called: go $*\"\ngrep -c TestBroken \"$3\"\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -72,7 +72,7 @@ func TestReleaseValidationShowsTheFailedTests(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "shard-out", "unit-results.json")); !os.IsNotExist(err) {
 		t.Errorf("a failed shard wrote its results for the release metrics (%v)", err)
 	}
-	for _, want := range []string{"unit tests of shard 3 failed", "called: scripts/ci/failing_test_output.py test-results.json\n3\n", "exit status 1"} {
+	for _, want := range []string{"unit tests of shard 3 failed", "called: go run ./test/failingoutput test-results.json\n3\n", "exit status 1"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %q", want)
 		}

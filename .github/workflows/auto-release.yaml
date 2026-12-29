@@ -153,7 +153,7 @@ jobs:
           scripts/ci/go_test_unit.sh > test-results.json 2> test-stderr.log || status=$?
           if [ "$status" -ne 0 ]; then
             echo "::error::unit tests of shard ${UNIT_SHARD} failed while validating the release"
-            python3 scripts/ci/failing_test_output.py test-results.json || true
+            go run ./test/failingoutput test-results.json || true
             tail -20 test-stderr.log || true
             exit "$status"
           fi

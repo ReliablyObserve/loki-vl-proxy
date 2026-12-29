@@ -91,3 +91,28 @@ func TestRepr(t *testing.T) {
 		t.Errorf("fallback: %s", got)
 	}
 }
+
+// The expected texts are what the Python printer of failing tests read for these bytes
+// (test/failingoutput/testdata/hostile.default.out.gz records them).
+//
+// conformance: quality/census-sync-errors-go, census-sync-errors-report
+func TestTextReadsBytesAsPythonDoes(t *testing.T) {
+	const bad = "\uFFFD"
+	for in, want := range map[string]string{
+		"plain \u017c":       "plain \u017c",
+		"\xff\xfe":           bad + bad,
+		"\xe2\x82 .":         bad + " .",
+		"\xf0\x9f\x98":       bad,
+		"\xed\xa0\x80":       bad + bad + bad,
+		"\xc0\xaf":           bad + bad,
+		"\xe0\x80":           bad + bad,
+		"\xf4\x90":           bad + bad,
+		"\xf1\x80\x80!":      bad + "!",
+		"\xc3\xa9\xc3":       "\u00e9" + bad,
+		"a\r\nb\rc\nd\r\n\r": "a\nb\nc\nd\n\n",
+	} {
+		if got := Text([]byte(in)); got != want {
+			t.Errorf("Text(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
