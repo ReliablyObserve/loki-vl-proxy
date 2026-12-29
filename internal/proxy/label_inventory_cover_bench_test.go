@@ -164,3 +164,51 @@ func BenchmarkLabelsShiftedWindow(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkLabelsRecentWindow uses the same sparse stream on both builds.
+// The base can be faster on an incorrect hit. Check the names separately
+// in TestLabelsActiveStreamsOnShortWindows.
+func BenchmarkLabelsRecentWindow(b *testing.B) {
+	end := time.Now().Truncate(time.Minute)
+	for _, mode := range []string{"cold", "repeat", "shift"} {
+		b.Run(mode, func(b *testing.B) {
+			vl := &fakeVictoriaLogs{}
+			vl.add(fakeVLRow{ts: end.Add(-20 * time.Minute).UnixNano(), stream: map[string]string{"job": "nightly"}})
+			for i := range 15 {
+				vl.add(fakeVLRow{ts: end.Add(-time.Duration(i+1)*time.Minute + time.Second).UnixNano(), stream: map[string]string{"app": "api"}})
+			}
+			srv := httptest.NewServer(vl)
+			defer srv.Close()
+			start := end.Add(-15 * time.Minute)
+			b.ReportAllocs()
+			b.ResetTimer()
+			calls := 0
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				c := cache.New(time.Minute, 1000)
+
+				p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", MetadataMaxStaleness: 10 * time.Second, MetadataInventoryParallelism: 4})
+				if err != nil {
+					b.Fatal(err)
+				}
+
+				if mode != "cold" {
+					_ = labelsAnswer(b, p, start, end)
+				}
+				vl.reset()
+				shift := time.Duration(0)
+				if mode == "shift" {
+					shift = time.Minute
+				}
+				b.StartTimer()
+				_ = labelsAnswer(b, p, start.Add(-shift), end.Add(-shift))
+				b.StopTimer()
+				_, spans := vl.reset()
+				calls += len(spans)
+				_ = p.Shutdown(context.Background())
+				c.Close()
+			}
+			b.ReportMetric(float64(calls)/float64(b.N), "listings/op")
+		})
+	}
+}

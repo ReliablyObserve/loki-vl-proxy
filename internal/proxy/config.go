@@ -86,6 +86,7 @@ type HandlerConfig struct {
 	recentTailRefreshMaxStaleness         time.Duration
 	warmupMaxJitter                       time.Duration
 	labelsCacheWarm                       bool
+	labelNamesActiveIndex                 bool
 	labelValuesIndexedCache               bool
 	labelValuesHotLimit                   int
 	labelValuesIndexMaxEntries            int

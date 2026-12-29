@@ -37,6 +37,13 @@ print(json.dumps(selection.select(["internal/proxy/ordered_json_metric.go"])))
 	} {
 		want["metadata-inventory/"+name] = true
 	}
+	for _, name := range []string{"explore labels short window", "refresh labels short window"} {
+		cell := "short-label-inventory/" + name
+		want[cell] = true
+		if got := result.Cells[cell]; !reflect.DeepEqual(got, []string{"15m"}) {
+			t.Errorf("%s ranges %v, want [15m]", cell, got)
+		}
+	}
 	var extra, missing []string
 	for cell := range result.Cells {
 		if !want[cell] {

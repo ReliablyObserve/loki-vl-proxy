@@ -22,8 +22,8 @@ const labelIngesterWindow = 3 * time.Hour
 //
 // Only a zero-width window (start equal to end) is a point: that is what Grafana sends for a clicked log row when
 // it builds the row's "Show context" query, and it adds the row's structured metadata labels (detected_level, for
-// one) to that query only when they are in this answer. Loki answers a window of a millisecond, a second or five
-// minutes the same way; no client is known to ask that, so those keep their own window and cost nothing here.
+// one) to that query only when they are in this answer. Short unfiltered ranges use a separate overlap check
+// (readRecentLabelNames), so a positive width must never be treated as a point here.
 //
 // A point within the last three hours lists the last three hours, which is where the streams the ingesters hold
 // were written. An older point lists the UTC day of its end, so every point of one past day shares one window and
@@ -70,6 +70,10 @@ func withWidenedLabelPoint(r *http.Request, now time.Time) *http.Request {
 	if !ok {
 		return r
 	}
+	return labelWindowRequest(r, start, end)
+}
+
+func labelWindowRequest(r *http.Request, start, end string) *http.Request {
 	widened := new(http.Request)
 	*widened = *r
 	u := *r.URL

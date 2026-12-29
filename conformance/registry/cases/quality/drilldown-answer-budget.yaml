@@ -12,6 +12,10 @@ proves:
   - loki_api_v1_query_range
 consumer: drilldown
 why: |
+  For label names and values, the last answer and the completed refresh
+  both keep Loki's application/json; charset=UTF-8 response type. Check
+  the header separately from the list and the stale marker.
+
   Logs Drilldown asks for windows relative to now (last 3h), so every visit
   and every refresh moves start and end and misses the response cache of
   the metadata endpoints. With VictoriaLogs answering in 4 s per call the

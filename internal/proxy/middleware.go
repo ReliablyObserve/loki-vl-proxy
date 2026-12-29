@@ -471,6 +471,11 @@ func (p *Proxy) shouldUseCompatCache(endpoint string, r *http.Request) bool {
 	if p.compatCache == nil || r.Method != http.MethodGet || !compatCacheableEndpoint(endpoint) {
 		return false
 	}
+	// A short request for active names uses the live horizon for freshness
+	// and coalescing in handleLabels, even if the requested end is older.
+	if endpoint == "labels" && p.activeLabelWindow(r, time.Now()) {
+		return false
+	}
 	if (endpoint == "query" || endpoint == "query_range") && p.streamResponse {
 		return false
 	}
