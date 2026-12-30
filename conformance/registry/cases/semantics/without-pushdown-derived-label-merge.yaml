@@ -40,10 +40,11 @@ why: |
 
   Still open: avg and a `without` under further levels
   (semantics/without-pushdown-derived-label-nested); the last digits of a
-  sum, max or min of rates whose groups hold several streams
-  (semantics/sum-of-rate-divides-the-summed-count-once, the same with no
-  derived label); the series limit counts VictoriaLogs' groups before the
-  merge, so an answer at the limit can be refused with fewer series.
+  sum of rates for a series VictoriaLogs answers as a single group of several
+  streams, with nothing to merge (semantics/sum-of-rate-divides-the-summed-count-once,
+  the same with no derived label); the series limit counts VictoriaLogs'
+  groups before the merge, so an answer at the limit can be refused with
+  fewer series, as main refuses it.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -69,5 +70,5 @@ gap:
   area: 'internal/queryplan/lower/route_without.go PushedFoldMerge; internal/proxy/without_pushed_merge.go mergePushedFoldSeries (from proxyStatsQueryRangeDirectAnchored)'
   loki: 'a series is its label set: the streams that keep the same labels once pod is dropped are one series, their samples summed (max, min) per step'
   proxy: 'two series of one label set when the streams differ only in service_name, derived from app on the read path'
-  planned_test: 'TestWithoutPushedMergeMatchesRecordedLoki, TestWithoutPushedMergeReadsOnlyTheDelta, TestMergePushedFoldSeries, TestWithoutPushdownStreamsWithADerivedLabel, BenchmarkMergePushedFoldSeries, BenchmarkTumblingRelabelWarm (internal/proxy); TestPushedFoldMerge (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads (fence)'
+  planned_test: 'TestWithoutPushedMergeMatchesRecordedLoki, TestWithoutPushedMergeReadsOnlyTheDelta, TestMergePushedFoldSeries, TestWithoutPushdownStreamsWithADerivedLabel, BenchmarkMergePushedFoldSeries, BenchmarkTumblingRelabelWarm (internal/proxy); TestPushedFoldMerge (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads (fence); TestFleetPeerCacheProof base_count_without_env_tumbling (test/e2e-fleet, RF1 and RF2)'
   clusters: []

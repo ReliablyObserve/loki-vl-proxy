@@ -304,4 +304,5 @@ smoke	internal/proxy	FuzzLineReadScanner	12s	-	a busy line read named as it arri
 smoke	internal/proxy	FuzzLabelOrderKey	12s	-	a label-order key reads back to its label set, writes the label map metric and sorts as the label sets compare
 smoke	internal/proxy	FuzzAppendSampleTextsMatchesReference	12s	-	the exact read of sample rows answers as the map decode does
 smoke	internal/proxy	FuzzBinaryPointsReadAsGeneric	12s	-	a sample of a binary operation's side reads as the generic decoder reads it, whatever its form
+smoke	internal/proxy	FuzzMergePushedFoldSeries	12s	-	the merge of the groups of a without folded by VictoriaLogs that write one label set ends on any answer, and keeps every time once
 smoke	internal/translate	FuzzUnwrapStreamLabelDrop	12s	-	unwrap stream label drop pattern

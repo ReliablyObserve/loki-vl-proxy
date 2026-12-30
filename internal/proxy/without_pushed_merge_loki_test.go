@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -69,8 +70,8 @@ func withoutMergeSet(queries []string) (oraclerun.EngineDataSet, []vlemu.Row) {
 // The 2026-12-30 daily report's case (quality/stats-tumbling-relabel-one-parse) over streams whose stored labels
 // differ only in service_name, which Loki derives from app: a single `sum`, `count`, `max` or `min without` level folded
 // in VictoriaLogs answers Loki's series, labels and every value as Loki's engine writes it (recorded with the engine
-// oracle; LVP_RUN_ORACLES=1 records again), on the oldest and the newest supported VictoriaLogs. A sum, max or min of
-// rates holds Loki's series and times; its last digits are the open semantics/sum-of-rate-divides-the-summed-count-once.
+// oracle; LVP_RUN_ORACLES=1 records again), on the oldest and the newest supported VictoriaLogs. A sum of rates adds
+// the groups' counts and divides once, as Loki does.
 //
 // conformance: semantics/without-pushdown-derived-label-merge, quality/stats-tumbling-relabel-one-parse, metric-series-identity
 func TestWithoutPushedMergeMatchesRecordedLoki(t *testing.T) {
@@ -102,12 +103,6 @@ func TestWithoutPushedMergeMatchesRecordedLoki(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s %s: %v\n%s", version, queries[i], err, res.Body)
 			}
-			if strings.Contains(queries[i], "rate(") && !strings.HasPrefix(queries[i], "count") {
-				// A rate's values: the groups VictoriaLogs folds add their quotients, where Loki divides the summed
-				// count once (semantics/sum-of-rate-divides-the-summed-count-once, open on main with no derived
-				// label as well). The series, their labels and times are Loki's.
-				got.Points, want.Points = pointTimes(got.Points), pointTimes(want.Points)
-			}
 			if fmt.Sprint(got.Points) != fmt.Sprint(want.Points) || len(got.Points) != len(want.Points) {
 				t.Errorf("%s %s:\nproxy %v\nLoki  %v", version, queries[i], got.Points, want.Points)
 			}
@@ -119,18 +114,6 @@ func TestWithoutPushedMergeMatchesRecordedLoki(t *testing.T) {
 		}
 		backend.Close()
 	}
-}
-
-// pointTimes is points with every value blanked: the series and their times.
-func pointTimes(points map[string]map[int64]string) map[string]map[int64]string {
-	out := make(map[string]map[int64]string, len(points))
-	for key, series := range points {
-		out[key] = make(map[int64]string, len(series))
-		for ts := range series {
-			out[key][ts] = ""
-		}
-	}
-	return out
 }
 
 // newVersionedEngineProxy is a proxy over backendURL that has read the backend's release (the stats offset argument
@@ -290,4 +273,68 @@ func TestWithoutPushedMergeReadsOnlyTheDelta(t *testing.T) {
 			t.Errorf("%s:\ncached %v\nfresh  %v", step.name, gotSeries.Points, wantSeries.Points)
 		}
 	}
+}
+
+// FuzzMergePushedFoldSeries: on any VictoriaLogs answer the merge ends, returns the answer as it is or one with fewer
+// series, each label set once, whose points are the union of the merged series' times; it never panics.
+//
+// conformance: semantics/without-pushdown-derived-label-merge
+func FuzzMergePushedFoldSeries(f *testing.F) {
+	p := newExtentTestProxy(f, "http://unused", false, 1<<20)
+	const query = `sum without (pod) (count_over_time({env="production"}[1m]))`
+	f.Add([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"_stream":"{app=\"a\"}","level":"info"},"values":[[1800000000,"1"]]},{"metric":{"_stream":"{app=\"a\",service_name=\"a\"}","level":"info"},"values":[[1800000000,"2"],[1800000060,"3"]]}]}}`), uint8(0))
+	f.Add(sumWithoutBody(3, 4, 1_800_000_000, 60, ""), uint8(1))
+	f.Add([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"_stream":"{a=\"\\u0062\"}"},"values":[[1e9,"NaN"]]},{"metric":{"_stream":"{a=\"b\"}"},"values":[[1e9,"+Inf"]]}]}}`), uint8(2))
+	ops := []lower.FoldMerge{{Op: logqlpkg.VectorSum}, {Op: logqlpkg.VectorMax}, {Op: logqlpkg.VectorMin}, {Op: logqlpkg.VectorSum, Per: time.Minute}}
+	f.Fuzz(func(t *testing.T, body []byte, op uint8) {
+		if len(body) > 1<<16 {
+			return
+		}
+		out := p.mergePushedFoldSeries(body, ops[int(op)%len(ops)], query)
+		if string(out) == string(body) {
+			return
+		}
+		var in, got struct {
+			Data struct {
+				Result []struct {
+					Metric map[string]string `json:"metric"`
+					Values [][2]any          `json:"values"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil {
+			t.Fatalf("rewrote an answer it cannot read: %v", err)
+		}
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatalf("wrote an unreadable answer: %v\n%s", err, out)
+		}
+		if len(got.Data.Result) >= len(in.Data.Result) {
+			t.Fatalf("rewrote without merging: %d series from %d", len(got.Data.Result), len(in.Data.Result))
+		}
+		times := func(values [][2]any) map[string]bool {
+			m := map[string]bool{}
+			for _, v := range values {
+				m[fmt.Sprint(v[0])] = true
+			}
+			return m
+		}
+		inTimes, gotTimes := map[string]bool{}, map[string]bool{}
+		for _, s := range in.Data.Result {
+			for ts := range times(s.Values) {
+				inTimes[ts] = true
+			}
+		}
+		for _, s := range got.Data.Result {
+			ts := times(s.Values)
+			if len(ts) != len(s.Values) {
+				t.Fatalf("a time twice in a merged series: %v", s.Values)
+			}
+			for k := range ts {
+				gotTimes[k] = true
+			}
+		}
+		if fmt.Sprint(inTimes) != fmt.Sprint(gotTimes) {
+			t.Fatalf("times changed: %v -> %v", inTimes, gotTimes)
+		}
+	})
 }

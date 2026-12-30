@@ -216,10 +216,22 @@ func selectorSet(fx fleetFixture, tag, by string, names [2]string, selectors [2]
 var stepsMinutes = map[string]int{"base": 5, "paused": 4, "killed": 6, "diskfull": 3, "down": 7}
 
 func baseProofSet(fx fleetFixture) proofSet {
-	return selectorSet(fx, "base", "app", [2]string{"all", "web"}, [2]string{
+	set := selectorSet(fx, "base", "app", [2]string{"all", "web"}, [2]string{
 		fmt.Sprintf(`{fleet_probe=%q}`, fx.probe),
 		fmt.Sprintf(`{fleet_probe=%q, app="web"}`, fx.probe),
 	})
+	set.metric = append(set.metric, pushedWithoutRequest(fx, fx.start, "base_count_without_env_tumbling"))
+	return set
+}
+
+// pushedWithoutRequest is a tumbling count folded without a label (range == step): VictoriaLogs folds the streams,
+// the proxy merges the groups that write one label set (semantics/without-pushdown-derived-label-merge), and the
+// answer is kept under the response key fence of that merge.
+func pushedWithoutRequest(fx fleetFixture, from time.Time, name string) proofRequest {
+	v := fleetRange(from, fx.end)
+	v.Set("query", fmt.Sprintf(`sum without (env) (count_over_time({fleet_probe=%q}[1m]))`, fx.probe))
+	v.Set("step", "60")
+	return proofRequest{layer: "stats_extent", name: name, path: "/loki/api/v1/query_range?" + v.Encode()}
 }
 
 func freshProofSet(fx fleetFixture, tag string) proofSet {
@@ -758,7 +770,7 @@ const (
 	labelValuesSnapshotKey = "__label_values_index_snapshot:v2"
 )
 
-// conformance: quality/fleet-rf2-query-steps-reach-peers, quality/index-volume-settled-segments, quality/query-range-settled-steps, peer-cache-stats-extent, peer-cache-query-replies, peer-cache-metadata, peer-cache-query-range-windows, peer-cache-patterns, peer-cache-label-values-index, peer-cache-fleet-recovery, peer-cache-replication
+// conformance: quality/fleet-rf2-query-steps-reach-peers, semantics/without-pushdown-derived-label-merge, quality/index-volume-settled-segments, quality/query-range-settled-steps, peer-cache-stats-extent, peer-cache-query-replies, peer-cache-metadata, peer-cache-query-range-windows, peer-cache-patterns, peer-cache-label-values-index, peer-cache-fleet-recovery, peer-cache-replication
 func TestFleetPeerCacheProof(t *testing.T) {
 	for _, addr := range proxyAddrs {
 		waitProxyReady(t, addr)
