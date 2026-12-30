@@ -46,6 +46,10 @@ why: |
   - Every other shape past the ceiling (a nested aggregation, an instant query, a Logs Drilldown request) is the
     handlers' answer as before: semantics/logfmt-identity-without-busy-nested.
 
+  TestFleet_IdentityFoldHoursReachPeers waits for both backends to count all 7,200 input lines. The Loki
+  count covers the two hours independently of the parser and the grouping. Each of the five windows must
+  then match the first Loki matrix, including after peer loss and recovery.
+
   Measured on the A/B stack (payment-service `sum without (pod) (bytes_rate(... | logfmt [5m]))`, every answer equal to
   Loki's series, labels, values and order, cold, repeated and moved): 1h cold 0.34-0.36 s against Loki's 1.8-2.5 s, a
   repeat 0.16-0.18 s with no VictoriaLogs call, a window moved 300 s 0.21 s with three; 6h cold 1.30-1.37 s against

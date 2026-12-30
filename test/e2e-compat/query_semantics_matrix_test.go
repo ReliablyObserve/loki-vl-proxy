@@ -1944,6 +1944,12 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	waitQuerySemanticsAlikeKeys(t, evaluation, tenant)
 	waitQuerySemanticsUnwrapSingleInvalidLine(t, unwrapEvaluation, tenant)
 	waitQuerySemanticsRootSumFixture(t, rootSumEvaluation, tenant)
+	// The first timestamp ties all three gateway streams. A nonempty
+	// selector alone cannot show that all candidates for limit 2 exist.
+	// Check the seven production info, three error and two staging lines
+	// before issuing either limited log query.
+	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`app:="api-gateway" query_semantics_run_id:=%q`, tenant),
+		fmt.Sprintf(`{app="api-gateway",query_semantics_run_id=%q}`, tenant), evaluation.Add(-10*time.Minute), evaluation, 12, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, `{app="api-gateway"}`, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction",query_semantics_run_id=%q}`, tenant), tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-json",query_semantics_run_id=%q}`, tenant), tenant)
