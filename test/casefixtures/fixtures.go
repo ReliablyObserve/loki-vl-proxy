@@ -298,7 +298,45 @@ func semanticsStreams() []Stream {
 			Route:   RouteJSONLine,
 		})
 	}
-	return append(labelled, semanticsStreamsRest()...)
+	return append(append(labelled, semanticsStreamsRest()...), routeGapStreams()...)
+}
+
+// routeGapLines are the lines of the json and unpack route gap cases (the rows of their recorded oracle test,
+// internal/proxy json_unpack_route_gaps_loki_test.go): JSON objects whose method differs in case only, one without a
+// method, packed lines (a string `_entry`) with a string, numeric, repeated, stream-named or dotted member and an
+// escaped `_entry`, and lines no JSON parser accepts, plain text and a broken object.
+var routeGapLines = []string{
+	`{"method":"GET","path":"/api/users","status":200}`,
+	`{"method":"get","path":"/health","status":200}`,
+	`{"method":"Delete","path":"/api/y","status":404,"reason":"timeout"}`,
+	`{"method":"PATCH","path":"/x","status":500}`,
+	`{"path":"/nomethod","status":200}`,
+	`{"_entry":"GET /api/packed timeout","method":"POST"}`,
+	`{"_entry":"escaped \"q\" t\u0069meout","method":"PUT"}`,
+	`plain GET line timeout`,
+	`plain PATCH x`,
+	`{"_entry":"numeric timeout","method":7,"env":"packed"}`,
+	`{"_entry":"repeated","method":"FIRST","method":"LAST"}`,
+	`{"_entry":"dotted timeout","http.method":"OPTIONS"}`,
+	`{"method":"GET","path":"/broken"`,
+}
+
+// routeGapStreams hold routeGapLines on {app="routegap"}: every line in the dev stream, the JSON objects alone in the
+// prod stream, so the lines a JSON parser fails on are in one stream (Loki names an instant query's pipeline error
+// from either stream when both hold one). The lines stay verbatim in _msg on VictoriaLogs, as the log generator
+// writes them.
+func routeGapStreams() []Stream {
+	cases := []string{"semantics/json-or-filter-error-drop-metric"}
+	var objects []string
+	for _, l := range routeGapLines {
+		if strings.HasPrefix(l, "{") && strings.HasSuffix(l, "}") {
+			objects = append(objects, l)
+		}
+	}
+	return []Stream{
+		{Name: "routegap-dev", Cases: cases, Labels: m{"app": "routegap", "env": "dev"}, Entries: lines(routeGapLines...), Route: RouteLokiPushRaw},
+		{Name: "routegap-prod", Cases: cases, Labels: m{"app": "routegap", "env": "prod"}, Entries: lines(objects...), Route: RouteLokiPushRaw},
+	}
 }
 
 func semanticsStreamsRest() []Stream {

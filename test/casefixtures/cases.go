@@ -70,6 +70,9 @@ var OwnStreamCases = []string{
 	"semantics/logfmt-filter-native-guards",
 	// The case was blocked (it needs a stream no shared stream holds), not empty; its stream makes it a live case.
 	"semantics/json-empty-value-label-series",
+	// The json route gap case reads lines of its own (routeGapStreams): packed lines and lines no JSON parser accepts,
+	// which no shared stream holds.
+	"semantics/json-or-filter-error-drop-metric",
 }
 
 // Unservable are the empty cases no seeded stream can fix, each with the reason. The window is the case, or the
