@@ -248,17 +248,25 @@ func (w *queryStatsWriter) WriteHeader(code int) {
 		return
 	}
 	if w.decide(code) {
+		w.Header().Set("Content-Type", lokiJSONUTF8)
 		w.setStatsHeaders()
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// setStatsHeaders matches the Loki frontend on successful JSON responses.
+// setStatsHeaders matches the Loki frontend on successful JSON responses; the
+// caller sets their Content-Type (lokiJSONUTF8) where it sends the answer.
 func (w *queryStatsWriter) setStatsHeaders() {
 	h := w.Header()
-	h.Set("Content-Type", lokiJSONUTF8)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Del("Content-Length")
+}
+
+// untypedBody reports whether net/http would pick the type of an implicit 200
+// answer from its first bytes b: no Content-Type, no encoding, a body.
+func untypedBody(h http.Header, b []byte) bool {
+	_, typed := h["Content-Type"]
+	return !typed && len(b) > 0 && h.Get("Content-Encoding") == "" && h.Get("Transfer-Encoding") == ""
 }
 
 // decide accepts only the two JSON media types written by query handlers.
@@ -272,9 +280,22 @@ func (w *queryStatsWriter) decide(code int) bool {
 }
 
 func (w *queryStatsWriter) Write(b []byte) (int, error) {
-	// The implicit 200 stays implicit below.
-	if !w.wroteHeader && w.decide(http.StatusOK) {
-		w.setStatsHeaders()
+	// The implicit 200 stays implicit below. The answer's type is set here,
+	// where its body is written: the stats answer's JSON, or text for a body
+	// started with no type (net/http would sniff one from its first bytes and
+	// gives a text answer this same type). Every writer on these routes sets
+	// the type before its status and first write
+	// (TestQueryRoutes_EveryAnswerIsTyped), so the text type is a guard only:
+	// it covers the first write of an implicit 200, not a body after an
+	// explicit status or an empty first write.
+	if !w.wroteHeader {
+		h := w.Header()
+		if w.decide(http.StatusOK) {
+			h.Set("Content-Type", lokiJSONUTF8)
+			w.setStatsHeaders()
+		} else if untypedBody(h, b) {
+			h.Set("Content-Type", "text/plain; charset=utf-8")
+		}
 	}
 	if !w.patch {
 		return w.ResponseWriter.Write(b)

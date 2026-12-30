@@ -65,8 +65,10 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 		b.add(numericEqualityResponseKeyVersion(query))
 		b.add(levelAfterStageResponseKeyVersion(query))
 		jsonWord := containsWord(query, "json", spelledOtherwise(query))
+		logfmtWord := containsWord(query, "logfmt", spelledOtherwise(query))
 		b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
-		b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, containsWord(query, "logfmt", spelledOtherwise(query))))
+		b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
+		b.add(lineFilterChainResponseKeyVersion(query, spelledOtherwise(query), jsonWord, logfmtWord))
 		b.add(storedSpellingResponseKeyVersion(query))
 		b.add(regexpExactResponseKeyVersion(query))
 		b.add(logCutoffFence(query, site))
@@ -153,6 +155,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	}
 	b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
 	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
+	b.add(lineFilterChainResponseKeyVersion(query, other, jsonWord, logfmtWord))
 	b.add(storedSpellingResponseKeyVersion(query))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
 	b.add(rootSumIdentityAfterParserVersion(query, jsonWord, logfmtWord))
@@ -163,6 +166,24 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
 	b.add(logRangeAnswerFence(r, query, site))
 	return b.String()
+}
+
+// lineFilterChainResponseVersion fences the answers to a query with a parser and an `or` chain of line filters cached
+// before the row evaluators read the chain as Loki does: a chain was read as its first operand
+// (semantics/json-or-filter-error-drop-metric).
+const lineFilterChainResponseVersion = "@line-filter-chain-v1:"
+
+// lineFilterChainResponseKeyVersion is that fence: a text screen, so a query naming json or logfmt (the words the
+// chain already read) or a format stage with the word or is fenced whatever its shape (one more cache miss), and no
+// other query changes its key.
+func lineFilterChainResponseKeyVersion(query string, other, jsonWord, logfmtWord bool) string {
+	if !jsonWord && !logfmtWord && !containsFormatKeyword(query) {
+		return ""
+	}
+	if containsWord(query, "or", other) {
+		return lineFilterChainResponseVersion
+	}
+	return ""
 }
 
 // templateFunctionResponseVersion fences a query whose answer this change moves (registry

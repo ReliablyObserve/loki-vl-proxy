@@ -5456,6 +5456,43 @@
      ]
     }
    ]
+  },
+  "json-or-chain-route-gap": {
+   "description": "Counts and rates over `| json` with an `or` chain of line filters after the parser, range and instant, and a log query with a `label_format` before an `or` chain (semantics/json-or-filter-error-drop-metric). The api-gateway lines are JSON objects: every line keeps its parser and no kept line fails. RG4 and RG5 are the same query as a range and an instant request.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "RG4 count by method, json then an or chain, errors dropped",
+     "query": "sum by (method) (count_over_time({env=\"production\", app=\"api-gateway\"} | json |= \"DELETE\" or \"PATCH\" | __error__=\"\" [5m]))",
+     "covers": [
+      "semantics/json-or-filter-error-drop-metric",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RG5 instant count by method, json then an or chain",
+     "query": "sum by (method) (count_over_time({env=\"production\", app=\"api-gateway\"} | json |= \"DELETE\" or \"PATCH\" | __error__=\"\" [5m]))",
+     "covers": [
+      "semantics/json-or-filter-error-drop-metric",
+      "loki_api_v1_query"
+     ],
+     "instant": true
+    },
+    {
+     "name": "RG6 logs, label_format then an or chain",
+     "query": "{env=\"production\", app=\"api-gateway\"} | json | label_format m=\"{{ .method | lower }}\" |= \"DELETE\" or \"PATCH\"",
+     "logs": true,
+     "limit": 100,
+     "covers": [
+      "semantics/json-or-filter-error-drop-metric",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
   }
  }
 }

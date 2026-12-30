@@ -269,6 +269,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			jsonLines := jsonLineErrorLabelsResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query)))
 			// The OpenTelemetry label fence (semantics/otel-name-label-filter-after-parser) follows it on every chain.
 			jsonLines += otelLabelAfterParserResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query)), containsWord(query, "logfmt", spelledOtherwise(query)))
+			// The line filter chain fence (semantics/json-or-filter-error-drop-metric) follows it.
+			jsonLines += lineFilterChainResponseKeyVersion(query, spelledOtherwise(query), containsWord(query, "json", spelledOtherwise(query)), containsWord(query, "logfmt", spelledOtherwise(query)))
 			// The stored spellings fence (semantics/underscore-label-filter-on-stored-dotted-field) follows it.
 			jsonLines += storedSpellingResponseKeyVersion(query)
 			added += jsonLines
@@ -309,7 +311,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
 				rootSumIdentityResponseVersion,
-				listedLogfmtRowResponseVersion, windowBoundsResponseVersion,
+				listedLogfmtRowResponseVersion, windowBoundsResponseVersion, lineFilterChainResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -346,6 +348,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, levelAfterStageResponseVersion,
 		otelLabelAfterParserResponseVersion,
 		orderedLogfmtEvaluatorResponseVersion, storedSpellingResponseVersion, rootSumIdentityResponseVersion,
+		lineFilterChainResponseVersion,
 	} {
 		if !fired[f] {
 			t.Errorf("no corpus query fires %s: the differential does not cover it", f)
