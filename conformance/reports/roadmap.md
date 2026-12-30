@@ -109,7 +109,7 @@ No file under `conformance/registry/state/` gives these a state yet.
 | `observability-vl-savings` — The proxy reports the VictoriaLogs work its reuse avoided and how each client request was served | — | 0 / 0 | 3 | — |
 | `peer-cache-push-replay` — Pushes a replica cannot take while its breaker is open are buffered and replayed, so the fleet heals to full replication | — | 0 / 0 | 9 | — |
 | `query-complexity-limits` — Operator limits on query size and on the proxy's own planning time | — | 0 / 0 | 11 | — |
-| `query-stats-envelope` — Every query, query_range, volume and volume_range answer carries Loki's whole data.stats object, filled with measurements of that request in Loki's accounting | — | 0 / 0 | 8 | — |
+| `query-stats-envelope` — Every query, query_range, volume and volume_range answer carries Loki's whole data.stats object, filled with measurements of that request in Loki's accounting | — | 0 / 0 | 9 | — |
 | `release-image-pinned-by-digest` — The chart can pin the released image by digest, and each release publishes that digest as a file | — | 0 / 0 | 1 | — |
 | `secrets-outside-process-arguments` — The proxy's secrets need no process argument, and never reach logs or admin answers | — | 0 / 0 | 3 | — |
 | `settle-patterns-history` — The A/B harness waits for a selector's pattern state and history work in a Go command, and skips the history wait where none is counted ahead | — | 0 / 0 | 1 | — |
