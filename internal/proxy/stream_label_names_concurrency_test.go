@@ -116,7 +116,10 @@ func slowNamesBackend(t *testing.T, w costWorkload, calls *atomic.Int64, delay t
 // conformance: semantics/stream-label-names-renamed, quality/query-range-settled-steps
 func TestStreamLabelNamesConcurrentClientsCoalesce(t *testing.T) {
 	w := costWorkloadOf("named", []string{"a__b", "a_", "__x", "_x", "Ab__C"})
-	end := time.Now().Truncate(time.Minute)
+	// Keep the one-hour request and its inclusive end edge. If the last
+	// minute seals between the single client and the burst, the inventory
+	// splits that same request into a different number of reads.
+	end := time.Now().Truncate(time.Minute).Add(-metadataInventorySealLag - time.Minute)
 	build := func(t *testing.T) (http.Handler, *atomic.Int64) {
 		var calls atomic.Int64
 		backend := slowNamesBackend(t, w, &calls, 40*time.Millisecond)
