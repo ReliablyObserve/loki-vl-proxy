@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A count over `| json` with an `or` chain of line filters, such as
+  `sum by (method) (count_over_time({app="api"} | json |= "DELETE" or "PATCH" | __error__="" [5m]))`, counts the lines
+  any operand matches, as Loki does. An instant query counted only the lines the first operand matched. Without the
+  error filter, a kept line that is not JSON now fails with Loki's 400 pipeline error, where the proxy answered no
+  series. A `label_format` before such a chain keeps the lines any operand matches too.
 - Logs Drilldown's level volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
   `K=~"re"`) now matches Loki on lines VictoriaLogs reads differently. A quoted value
   that never closes, such as `caller="a.go:1 level=error`, no longer counts the line
