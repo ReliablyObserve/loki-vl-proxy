@@ -45,6 +45,14 @@ func withPushedFoldMerge(r *http.Request, query string) *http.Request {
 // same labels were combined (two series with one label set).
 const pushedFoldMergeResponseVersion = "@without-pushed-merge-v1:"
 
+// pushedFoldMergeFence is the fence of a query the stream level screen passed (streamLevel), else none.
+func pushedFoldMergeFence(query string, streamLevel bool) string {
+	if !streamLevel {
+		return ""
+	}
+	return pushedFoldMergeResponseKeyVersion(query)
+}
+
 // pushedFoldMergeResponseKeyVersion is the fence of a query whose plan is a single `without` level the merge applies to.
 // It is read from the query's shared plan, after the screen of the stream level fence (streamLevelSeriesScan reads
 // the word without in every spelling the parser reads), so no other query's key changes.
@@ -58,6 +66,9 @@ func pushedFoldMergeResponseKeyVersion(query string) string {
 	}
 	return pushedFoldMergeResponseVersion
 }
+
+// pushedMergeArenas holds the arenas the merged answers are built in.
+var pushedMergeArenas fj.ArenaPool
 
 const (
 	pushedSeriesHead   = `{"metric":`
@@ -73,7 +84,8 @@ func (p *Proxy) mergePushedFoldSeries(body []byte, m lower.FoldMerge, originalQu
 	}
 	grouping := requestedLevelGrouping(originalQuery)
 	translated, synthetic := make(map[string]string, 8), make(map[string]string, 8)
-	var parser fj.Parser
+	parser := statsQRFJPool.Get()
+	defer statsQRFJPool.Put(parser) // metric objects only: small
 	first := map[string]int{}
 	var key strings.Builder
 	keys := []string(nil)
@@ -138,8 +150,13 @@ func writePushedSeriesKey(b *strings.Builder, labels map[string]string) {
 // time two of them hold. A sum of rates adds the counts (each value times m.Per, rounded to the whole number it is)
 // and divides once, as Loki's value is the count of the series' lines divided by the range.
 func mergePushedSeriesBody(body []byte, keys []string, m lower.FoldMerge) ([]byte, bool) {
-	per := m.Per.Seconds()
-	var parser fj.Parser
+	// The parser takes forms JSON refuses (a number with a leading zero); an answer that is not JSON is left as it
+	// came, for the readers after this one to refuse.
+	if fj.ValidateBytes(body) != nil {
+		return nil, false
+	}
+	parser := statsQRFJPool.Get()
+	defer releaseFJParser(&statsQRFJPool, parser, len(body))
 	v, err := parser.ParseBytes(body)
 	if err != nil {
 		return nil, false
@@ -148,24 +165,52 @@ func mergePushedSeriesBody(body []byte, keys []string, m lower.FoldMerge) ([]byt
 	if result == nil || result.Type() != fj.TypeArray {
 		return nil, false
 	}
-	series := result.GetArray()
-	if len(series) != len(keys) {
+	groups, metrics, ok := readPushedGroups(result.GetArray(), keys)
+	if !ok {
 		return nil, false
 	}
-	type point struct {
-		ts     float64
-		raw    *fj.Value // the time as written
-		text   *fj.Value // the value as written
-		value  float64
-		merged bool
+	per := 0.0
+	if m.Op == logqlpkg.VectorSum && m.Per > 0 {
+		per = pushedRatesAsCounts(groups, m.Per.Seconds())
+	}
+	arena := pushedMergeArenas.Get()
+	defer func() {
+		arena.Reset()
+		pushedMergeArenas.Put(arena)
+	}()
+	out := arena.NewArray()
+	for g, points := range groups {
+		item := arena.NewObject()
+		item.Set("metric", metrics[g])
+		item.Set("values", writePushedPoints(arena, combinePushedPoints(points, m.Op), per))
+		out.SetArrayItem(g, item)
+	}
+	v.Get("data").Set("result", out)
+	return v.MarshalTo(nil), true
+}
+
+// pushedPoint is a point of a series being merged.
+type pushedPoint struct {
+	ts     float64
+	raw    *fj.Value // the time as written
+	text   *fj.Value // the value as written
+	value  float64
+	merged bool
+}
+
+// readPushedGroups reads the points of series grouped by their keys, in the order each key first comes, with the
+// first series' metric of each group.
+func readPushedGroups(series []*fj.Value, keys []string) ([][]pushedPoint, []*fj.Value, bool) {
+	if len(series) != len(keys) {
+		return nil, nil, false
 	}
 	at := map[string]int{}
-	var groups [][]point
+	var groups [][]pushedPoint
 	var metrics []*fj.Value
 	for i, s := range series {
 		values := s.Get("values")
 		if s.Get("metric") == nil || values == nil || values.Type() != fj.TypeArray {
-			return nil, false
+			return nil, nil, false
 		}
 		g, ok := at[keys[i]]
 		if !ok {
@@ -177,89 +222,82 @@ func mergePushedSeriesBody(body []byte, keys []string, m lower.FoldMerge) ([]byt
 		for _, pt := range values.GetArray() {
 			pair := pt.GetArray()
 			if len(pair) != 2 || pair[1].Type() != fj.TypeString {
-				return nil, false
+				return nil, nil, false
 			}
 			ts, err := pair[0].Float64()
 			if err != nil {
-				return nil, false
+				return nil, nil, false
 			}
 			value, err := strconv.ParseFloat(string(pair[1].GetStringBytes()), 64)
 			if err != nil {
-				return nil, false
+				return nil, nil, false
 			}
-			groups[g] = append(groups[g], point{ts: ts, raw: pair[0], text: pair[1], value: value})
+			groups[g] = append(groups[g], pushedPoint{ts: ts, raw: pair[0], text: pair[1], value: value})
 		}
 	}
-	if per > 0 && m.Op == logqlpkg.VectorSum {
-		// The groups' rates read back as their counts: whole numbers once multiplied by the range, up to the last
-		// digits of the division VictoriaLogs did. A value that is not one keeps the plain sum of the rates.
-		counts := true
-		for _, points := range groups {
-			for _, pt := range points {
-				c := math.Round(pt.value * per)
-				if math.IsNaN(c) || math.IsInf(c, 0) || math.Abs(c) >= 1<<51 || math.Abs(pt.value*per-c) > 1e-6 {
-					counts = false
-				}
-			}
-		}
-		if !counts {
-			per = 0
-		}
-		for _, points := range groups {
-			for i := range points {
-				if per > 0 {
-					points[i].value = math.Round(points[i].value * per)
-				}
-			}
-		}
-	} else {
-		per = 0
-	}
-	var arena fj.Arena
-	out := arena.NewArray()
-	for g, points := range groups {
-		slices.SortStableFunc(points, func(a, b point) int { return cmp.Compare(a.ts, b.ts) })
-		kept := points[:0]
+	return groups, metrics, true
+}
+
+// pushedRatesAsCounts turns the groups' rates over a range of per seconds back into their counts, whole numbers once
+// multiplied by the range up to the last digits of the division VictoriaLogs did, and returns per; when a value is not
+// one it changes nothing and returns 0 (the rates are then summed as they are).
+func pushedRatesAsCounts(groups [][]pushedPoint, per float64) float64 {
+	for _, points := range groups {
 		for _, pt := range points {
-			if n := len(kept); n > 0 && kept[n-1].ts == pt.ts {
-				last := &kept[n-1]
-				switch m.Op {
-				case logqlpkg.VectorMax:
-					if pt.value > last.value {
-						last.value = pt.value
-					}
-				case logqlpkg.VectorMin:
-					if pt.value < last.value {
-						last.value = pt.value
-					}
-				default:
-					last.value += pt.value
-				}
-				last.merged = true
-				continue
+			c := math.Round(pt.value * per)
+			if math.IsNaN(c) || math.IsInf(c, 0) || math.Abs(c) >= 1<<51 || math.Abs(pt.value*per-c) > 1e-6 {
+				return 0
 			}
-			kept = append(kept, pt)
 		}
-		values := arena.NewArray()
-		for j, pt := range kept {
-			pair := arena.NewArray()
-			pair.SetArrayItem(0, pt.raw)
-			if pt.merged {
-				v := pt.value
-				if per > 0 && m.Op == logqlpkg.VectorSum {
-					v /= per
-				}
-				pair.SetArrayItem(1, arena.NewString(strconv.FormatFloat(v, 'f', -1, 64)))
-			} else {
-				pair.SetArrayItem(1, pt.text)
-			}
-			values.SetArrayItem(j, pair)
-		}
-		item := arena.NewObject()
-		item.Set("metric", metrics[g])
-		item.Set("values", values)
-		out.SetArrayItem(g, item)
 	}
-	v.Get("data").Set("result", out)
-	return v.MarshalTo(nil), true
+	for _, points := range groups {
+		for i := range points {
+			points[i].value = math.Round(points[i].value * per)
+		}
+	}
+	return per
+}
+
+// combinePushedPoints sorts points by time and combines the values of a time several hold by op: the extreme for max
+// and min, else the sum.
+func combinePushedPoints(points []pushedPoint, op logqlpkg.VectorOp) []pushedPoint {
+	slices.SortStableFunc(points, func(a, b pushedPoint) int { return cmp.Compare(a.ts, b.ts) })
+	kept := points[:0]
+	for _, pt := range points {
+		n := len(kept)
+		if n == 0 || kept[n-1].ts != pt.ts {
+			kept = append(kept, pt)
+			continue
+		}
+		last := &kept[n-1]
+		switch {
+		case op == logqlpkg.VectorMax && pt.value > last.value, op == logqlpkg.VectorMin && pt.value < last.value:
+			last.value = pt.value
+		case op != logqlpkg.VectorMax && op != logqlpkg.VectorMin:
+			last.value += pt.value
+		}
+		last.merged = true
+	}
+	return kept
+}
+
+// writePushedPoints writes points as a values array: a combined value as its number (a count divided by per when per
+// is set), every other value as written.
+func writePushedPoints(arena *fj.Arena, points []pushedPoint, per float64) *fj.Value {
+	values := arena.NewArray()
+	for j, pt := range points {
+		pair := arena.NewArray()
+		pair.SetArrayItem(0, pt.raw)
+		if pt.merged {
+			v := pt.value
+			if per > 0 {
+				v /= per
+			}
+			pair.SetArrayItem(1, arena.NewString(strconv.FormatFloat(v, 'f', -1, 64)))
+		} else {
+			pair.SetArrayItem(1, pt.text)
+		}
+		values.SetArrayItem(j, pair)
+	}
+	return values
 }

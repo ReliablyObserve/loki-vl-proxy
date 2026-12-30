@@ -159,11 +159,9 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide).
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
-	if streamLevel {
-		// The pushed without merge fence (semantics/without-pushdown-derived-label-merge) ends the metric chains: the
-		// stream level screen reads the word without in every spelling the parser reads, and the plan decides.
-		b.add(pushedFoldMergeResponseKeyVersion(query))
-	}
+	// The pushed without merge fence (semantics/without-pushdown-derived-label-merge) ends the metric chains: the
+	// stream level screen reads the word without in every spelling the parser reads, and the plan decides.
+	b.add(pushedFoldMergeFence(query, streamLevel))
 	b.add(logRangeAnswerFence(r, query, site))
 	return b.String()
 }

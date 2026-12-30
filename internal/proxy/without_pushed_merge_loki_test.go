@@ -15,6 +15,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
+	"github.com/valyala/fastjson"
 )
 
 // withoutMergeStreams are the streams as VictoriaLogs stores them: two pushed with service_name and two without it.
@@ -303,7 +304,11 @@ func FuzzMergePushedFoldSeries(f *testing.F) {
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(body, &in); err != nil {
-			t.Fatalf("rewrote an answer it cannot read: %v", err)
+			// A form VictoriaLogs does not write (a leading zero): the rewrite stays an answer the readers parse.
+			if err := fastjson.ValidateBytes(out); err != nil {
+				t.Fatalf("wrote an unreadable answer: %v\n%s", err, out)
+			}
+			return
 		}
 		if err := json.Unmarshal(out, &got); err != nil {
 			t.Fatalf("wrote an unreadable answer: %v\n%s", err, out)
