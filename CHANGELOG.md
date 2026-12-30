@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The two `go/reflected-xss` code-scanning alerts on the stats layer of `query`, `query_range`, `volume` and
+  `volume_range` (`internal/proxy/query_stats.go`) are closed by restructuring; no answer these routes give changes.
+  The layer passes the handler's answer through and fills `data.stats`. Every writer on these routes already sets a
+  JSON or text type before its status and first write, and the route chain adds `nosniff`, so no answer was sent with
+  a type picked from its bytes (checked by driving the four routes with page-like text in every parameter and a
+  failing backend, and by a probe over the package's tests that found no untyped body). The layer now sets the type in
+  the function that writes the body: Loki's JSON type for an answer it fills, and, as a guard, text for a first write
+  of an implicit 200 that arrives with no type, where net/http would otherwise sniff one from the first bytes. Held by
+  `TestQueryStatsLayer_AnswerBytesUnchanged` (status, headers and body of every answer form, recorded before the
+  change), `TestQueryRoutes_EveryAnswerIsTyped`, `TestQueryStatsLayer_UntypedBodyIsNotSniffedAsHTML` and the fuzz
+  target `FuzzQueryStatsWriterAnswerType`.
+
 ## [2.505.0] - 2026-12-30
 
 ### Fixed
