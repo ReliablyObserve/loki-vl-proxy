@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A count over `| json` with an `or` chain of line filters, such as
+  `sum by (method) (count_over_time({app="api"} | json |= "DELETE" or "PATCH" | __error__="" [5m]))`, counts the lines
+  any operand matches, as Loki does. An instant query counted only the lines the first operand matched. Without the
+  error filter, a kept line that is not JSON now fails with Loki's 400 pipeline error, where the proxy answered no
+  series. A `label_format` before such a chain keeps the lines any operand matches too.
+
 ## [2.504.0] - 2026-12-29
 
 ### Added
@@ -16,11 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A count over `| json` with an `or` chain of line filters, such as
-  `sum by (method) (count_over_time({app="api"} | json |= "DELETE" or "PATCH" | __error__="" [5m]))`, counts the lines
-  any operand matches, as Loki does. An instant query counted only the lines the first operand matched. Without the
-  error filter, a kept line that is not JSON now fails with Loki's 400 pipeline error, where the proxy answered no
-  series. A `label_format` before such a chain keeps the lines any operand matches too.
 - Short unfiltered `/labels` requests can now show sparse stream names even before
   a wider request fills the cache. By default short windows and shifted hours must
   intersect observed stream activity in the last three hours. The live one-hour
