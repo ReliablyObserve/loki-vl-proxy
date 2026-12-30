@@ -34,14 +34,16 @@ func tailErrProxy(t *testing.T, mode string, tailMode TailMode) (string, *errLay
 	t.Helper()
 	backend := &errLayerBackend{mode: mode}
 	srv := httptest.NewServer(backend)
+	t.Cleanup(srv.Close)
+	backendURL := srv.URL
 	if mode == "conn_refused" {
-		srv.Close()
-	} else {
-		t.Cleanup(srv.Close)
+		// Port 1: nothing listens there and no other test's server can be given it.
+		// A closed server's port can be, and the proxy then gets an HTTP answer.
+		backendURL = "http://127.0.0.1:1"
 	}
 	c := cache.New(time.Minute, 100)
 	t.Cleanup(c.Close)
-	cfg := Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second, TailMode: tailMode}
+	cfg := Config{BackendURL: backendURL, Cache: c, LogLevel: "error", BackendTimeout: 5 * time.Second, TailMode: tailMode}
 	if mode == "timeout" {
 		cfg.BackendTimeout = 250 * time.Millisecond
 	}
