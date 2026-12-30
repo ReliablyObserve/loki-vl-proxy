@@ -229,7 +229,8 @@ func baseProofSet(fx fleetFixture) proofSet {
 // answer is kept under the response key fence of that merge.
 func pushedWithoutRequest(fx fleetFixture, from time.Time, name string) proofRequest {
 	v := fleetRange(from, fx.end)
-	v.Set("query", fmt.Sprintf(`sum without (env) (count_over_time({fleet_probe=%q}[1m]))`, fx.probe))
+	// Without env and the detected level: one series per app, the key the comparison with Loki reads.
+	v.Set("query", fmt.Sprintf(`sum without (env, detected_level) (count_over_time({fleet_probe=%q}[1m]))`, fx.probe))
 	v.Set("step", "60")
 	return proofRequest{layer: "stats_extent", name: name, path: "/loki/api/v1/query_range?" + v.Encode()}
 }
