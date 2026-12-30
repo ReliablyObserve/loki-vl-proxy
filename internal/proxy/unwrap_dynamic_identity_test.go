@@ -137,6 +137,21 @@ func TestDynamicIdentityHandlersReadThePlan(t *testing.T) {
 			t.Errorf("%s: decided twice", tc.q)
 		}
 	}
+	// An extraction list's identity on a range longer than the step is marked for the bucket reads
+	// (listedWindowsMarked); on a range up to the step, a parser of every key and a level clause it is not.
+	for lq, want := range map[string]bool{
+		`sum(stdvar_over_time({app="a"} | logfmt n | unwrap n [5m]))`:          true,
+		`sum by (app) (max_over_time({app="a"} | json n, m | unwrap n [5m]))`:  true,
+		`sum by (app) (max_over_time({app="a"} | json n="n" | unwrap n [5m]))`: true,
+		`sum by (app) (max_over_time({app="a"} | json n | unwrap n [1m]))`:     false,
+		`sum by (app) (max_over_time({app="a"} | json | unwrap n [5m]))`:       false,
+		`sum by (level) (max_over_time({app="a"} | logfmt n | unwrap n [5m]))`: false,
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?step=60", nil)
+		if got := listedWindowsMarked(p.dynamicIdentityWindows(r, lq).Context()); got != want {
+			t.Errorf("%s: listed windows %v, want %v", lq, got, want)
+		}
+	}
 	for qq, want := range map[string]time.Duration{
 		q: 5 * time.Minute,
 		`max by (app) (stdvar_over_time({app="a"} | logfmt | unwrap n [1m]))`: time.Minute,

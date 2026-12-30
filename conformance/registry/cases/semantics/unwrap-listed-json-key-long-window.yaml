@@ -1,0 +1,50 @@
+id: semantics/unwrap-listed-json-key-long-window
+title: an aggregation over a range function after a json list of plain keys reads every row of a range longer than the step and refuses a long one Loki answers (open, fix in review)
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  `sum by (app) (max_over_time({app="api-gateway"} | json duration_ms | unwrap duration_ms [5m]))`
+  (and `| json duration_ms="duration_ms"`, the same list) over 6h at Grafana's
+  10s step answered 500 with the proxy's message size limit
+  (-backend-max-buffered-response-bytes, read_route raw) where Loki answers
+  200, and its cold 1h read was 3.9x to 5.5x Loki's on the A/B stack.
+
+  The plan names the series of such a query for a json list as for a logfmt
+  list (lower.ListedUnwrapIdentity: the stream, its stored level fields and
+  the listed labels), and the window evaluator reads each series' step buckets
+  and folds the aggregation over them (listed_window_chunks.go). The bucket
+  reads took the stream's grouping after a logfmt list only: the json list's
+  unpack counts as a parser stage, and a parser stage's bucket read refused the
+  stream's grouping, so no bucket read answered and the evaluator read every
+  row of the window, buffered in one response.
+
+  Fix (local): a range request of an extraction list's identity on a range
+  longer than the step is marked where the plan's verdict is read
+  (dynamicIdentityWindows, listedWindowsKey), and the bucket read takes the
+  stream's grouping for it after a json list too. A logfmt list, a parser of
+  every key, an instant query and a range up to the step read as before.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (service_name) (max_over_time({service_name="api-gateway"} | json duration_ms | unwrap duration_ms [5m]))'
+    start: 'now-6h'
+    end: 'now'
+    step: '10'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, series]
+  expect: |
+    200 with Loki's series and values.
+gap:
+  status: open
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/unwrap_dynamic_identity.go dynamicIdentityWindows (listedWindowsKey), range_metric_compat.go collectStatsFastPathHits'
+  loki: '200 with the sum of the per-series maxima'
+  proxy: '500 past the buffered-size limit on a long range: every row of the window is read'
+  planned_test: 'TestJSONListLongWindowMatchesLoki (internal/querycorpus, Loki engine oracle and VictoriaLogs serve oracle: every answer equals Loki, a range longer than the step reads no row, also under a 256 KiB buffer); TestListedUnwrapIdentity (internal/queryplan/lower)'
+  clusters: []

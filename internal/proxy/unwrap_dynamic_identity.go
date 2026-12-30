@@ -112,6 +112,18 @@ func streamIdentityOnly(ctx context.Context) bool {
 	return marked
 }
 
+// listedWindowsKey marks a range request of an extraction list's series identity whose range is longer than the step
+// (dynamicIdentityWindows, lower.ListedUnwrapIdentity): its stats group by the stream, its stored level fields and the
+// listed labels, which are Loki's series whatever the parser, so the bucket reads take the stream's grouping after a
+// json list too (collectStatsFastPathHits), as they take it after a logfmt list.
+type listedWindowsKey struct{}
+
+// listedWindowsMarked reports a request marked with listedWindowsKey.
+func listedWindowsMarked(ctx context.Context) bool {
+	marked, _ := ctx.Value(listedWindowsKey{}).(bool)
+	return marked
+}
+
 // dynamicSeriesHashLabel is the field the lowering writes the series hash of a parser's identity into
 // (lower.DynamicUnwrapIdentity): the window evaluator's buckets group by it, and its series carry it until the
 // matrix fold (matrixFoldSink) folds them.
@@ -143,7 +155,7 @@ func (p *Proxy) dynamicIdentityFor(ctx context.Context, query string) bool {
 // the other one. out is the request to go on with.
 func (p *Proxy) dynamicIdentityWindows(r *http.Request, query string) (out *http.Request) {
 	step, ok := parsePositiveStepDuration(r.FormValue("step"))
-	if !ok || streamIdentityOnly(r.Context()) || identityAhead(r.Context()) {
+	if !ok || streamIdentityOnly(r.Context()) || identityAhead(r.Context()) || listedWindowsMarked(r.Context()) {
 		return r
 	}
 	window, windowed := dynamicWindowRange(query)
@@ -152,10 +164,13 @@ func (p *Proxy) dynamicIdentityWindows(r *http.Request, query string) (out *http
 		return r
 	}
 	if p.dynamicUnwrapIdentity(p.labelsFor(r.Context()), query) {
-		if !windowed || listedIdentity(query) {
+		if !windowed {
+			return r
+		}
+		if listedIdentity(query) {
 			// An extraction list's series are fields of the row: the window evaluator merges their step buckets
 			// (listedIdentityWindows), so the lowering's identity is kept on a range longer than the step too.
-			return r
+			return r.WithContext(context.WithValue(r.Context(), listedWindowsKey{}, true))
 		}
 		if !identityAheadWritten(query) {
 			// max by (L) of max_over_time and min by (L) of min_over_time fold the rows of their groups (no hash, the
