@@ -385,6 +385,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `semantics/json-extracted-metric-pushdown` — A metric filtered or grouped on a name_extracted label after `\| json` is answered from VictoriaLogs stats (fixed) | #690 | 0 | 0 |
 | `semantics/json-metric-detected-level-derivation` — sum by (detected_level) over a JSON pipeline follows the level Loki's ingest gave each line, by level key in document order, by keyword s... | #760 | 0 | 0 |
 | `semantics/json-number-filter-instant-sum` — An instant sum over a number comparison after a parser answers Loki's series from stats | #2034 | 0 | 0 |
+| `semantics/json-or-filter-error-drop-metric` — A count or log query with an `or` chain of line filters after `\| json` keeps the lines any operand matches | this change | 0 | 0 |
 | `semantics/json-parser-error-fail-fast` — A JSON parser error fails a metric whose pipeline ends in line_format or label_format, and a read that meets one ends there (fixed; Loki-... | #2002 | 0 | 0 |
 | `semantics/json-parser-error-under-wrappers` — A JSON parser error fails a metric under any function, as in Loki (fixed; strict logfmt open) | #1545 | 0 | 0 |
 | `semantics/keep-before-unwrap-identity-in-operands` — Under label_replace, a keep before an unwrap decides the operand's series like Loki (fixed) | #1726 | 0 | 0 |
