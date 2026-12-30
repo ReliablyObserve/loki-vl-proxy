@@ -4028,6 +4028,7 @@
      "covers": [
       "semantics/without-sliding-sum-folded-buckets",
       "quality/stats-tumbling-relabel-one-parse",
+      "semantics/without-pushdown-derived-label-merge",
       "metric-series-identity",
       "loki_api_v1_query_range"
      ]
