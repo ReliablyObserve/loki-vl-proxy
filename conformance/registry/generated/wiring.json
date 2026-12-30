@@ -2032,7 +2032,6 @@
       "internal/queryplan/validate_budget_test.go"
     ],
     "query-stats-envelope": [
-      "internal/proxy/query_stats_answer_type_test.go",
       "internal/proxy/query_stats_loki_meaning_test.go",
       "internal/proxy/query_stats_loki_test.go",
       "internal/proxy/query_stats_mean_window_test.go",
@@ -7738,9 +7737,6 @@
       "semantics/absent-over-time-semantics",
       "semantics/error-layer-silent-success"
     ],
-    "internal/proxy/query_stats_answer_type_test.go": [
-      "query-stats-envelope"
-    ],
     "internal/proxy/query_stats_loki_meaning_test.go": [
       "drilldown/logs-footer-query-stats",
       "query-stats-envelope"
@@ -11092,7 +11088,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1360,
+  "tests_with_markers": 1359,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",

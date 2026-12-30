@@ -3759,7 +3759,6 @@
     "internal/proxy/query_range_windowing_test.go | semantics/regexp-line-filter-exact-below-vl-1-56",
     "internal/proxy/query_semantics_compat_handlers_test.go | semantics/absent-over-time-semantics",
     "internal/proxy/query_semantics_compat_handlers_test.go | semantics/error-layer-silent-success",
-    "internal/proxy/query_stats_answer_type_test.go | query-stats-envelope",
     "internal/proxy/query_stats_loki_meaning_test.go | drilldown/logs-footer-query-stats",
     "internal/proxy/query_stats_loki_meaning_test.go | query-stats-envelope",
     "internal/proxy/query_stats_loki_test.go | query-stats-envelope",
@@ -5677,7 +5676,7 @@
       "operator": 34
     },
     "claiming_tests": {
-      "go": 1357,
+      "go": 1356,
       "playwright": 3
     },
     "page_kinds": {
