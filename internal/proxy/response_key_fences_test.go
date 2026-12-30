@@ -278,6 +278,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			added += regexpExactResponseKeyVersion(query)
 			// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 			added += listedLogfmtRowResponseKeyVersion(query, spelledOtherwise(query), containsWord(query, "logfmt", spelledOtherwise(query)))
+			// The pushed without merge fence (semantics/without-pushdown-derived-label-merge) follows it.
+			added += pushedFoldMergeResponseKeyVersion(query)
 			oldCompatQuery += added
 			oldCompatRange += added + logCutoffFence(query, responseKeyCompatQueryRange)
 			oldInner += added + logCutoffFence(query, responseKeyInnerQueryRange)

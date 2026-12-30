@@ -157,8 +157,13 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
-	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
+	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide).
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
+	if streamLevel {
+		// The pushed without merge fence (semantics/without-pushdown-derived-label-merge) ends the metric chains: the
+		// stream level screen reads the word without in every spelling the parser reads, and the plan decides.
+		b.add(pushedFoldMergeResponseKeyVersion(query))
+	}
 	b.add(logRangeAnswerFence(r, query, site))
 	return b.String()
 }

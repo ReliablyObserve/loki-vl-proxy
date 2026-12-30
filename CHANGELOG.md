@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `sum`, `count`, `max` or `min without (...)` over `count_over_time`, `bytes_over_time`, `rate` or `bytes_rate` with
+  a range equal to the step returns one series per label set when streams differ only in `service_name`, which the
+  proxy derives from `app` for a stream that has none. It returned two series with the same labels whose values added
+  up to Loki's. Cached answers from before are not reused.
+
 ## [2.504.0] - 2026-12-29
 
 ### Added
