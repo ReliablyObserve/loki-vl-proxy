@@ -62,7 +62,7 @@ compare:
     One series per label set without pod, with Loki's counts at every step.
 gap:
   status: fixed
-  fixed_by: 'pending PR, branch fix/step-merge-label-order'
+  fixed_by: "#2586"
   impact: explore-visible
   visual: none
   visual_reason: 'a duplicate series of the same labels: Grafana draws two lines of one legend; proven by data against the Loki engine and the stack row'
