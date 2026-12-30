@@ -163,7 +163,30 @@ func nestedBusyWithoutRows(t *testing.T) []metricQuery {
 			again := r
 			again.kind += " repeat"
 			again.prior = r.form
-			reqs = append(reqs, moved, off, again)
+			// A dashboard near the present whose window moved back by five steps (the A/B stack's warm runs): the
+			// steps miss the old edge before the prior's start and the last steps, which are not settled yet.
+			// The clock stands a minute after the prior's end.
+			step := r.route.Step
+			back := r
+			back.kind += " moved back near now"
+			back.prior = movedFrom(t, r.form, -5)
+			back.clockAfter = 5*step + time.Minute
+			// The same nine minutes later: the window's last minutes hold no line (the stack's seed ends before the
+			// present), so the unsettled tail's missing range is answered with fewer lines or none.
+			past := r
+			past.kind += " moved back past the data"
+			past.form = offGrid(r.form, 9*time.Minute)
+			past.route.End = r.route.End.Add(9 * time.Minute)
+			past.prior = movedFrom(t, past.form, -5)
+			past.clockAfter = 9*time.Minute + 5*step + time.Minute
+			// The A/B stack's warm runs: a fresh proxy answers the panel four times, its window moved back one step
+			// each time, near the present; the first lists the tenant's stream label names.
+			chain := r
+			chain.kind += " moved back three times"
+			chain.earlier = []url.Values{movedFrom(t, r.form, -3), movedFrom(t, r.form, -2)}
+			chain.prior = movedFrom(t, r.form, -1)
+			chain.clockAfter = 3*step + time.Minute
+			reqs = append(reqs, moved, off, again, back, past, chain)
 		}
 		for _, r := range base {
 			if r.instant {

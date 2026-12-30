@@ -478,7 +478,11 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 		p.logQueryStepsDecision(r.Context(), "gap_oversize", grid, gaps, 0)
 		return whole("fallback", "root_gap_oversize")
 	}
-	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header())
+	// A nested without's missing ranges are evaluated one after another: ranges of one length share the route's
+	// verdict of that window length (identityWithoutMemoKey), so the later one reads the verdict the earlier kept
+	// instead of counting its lines again beside it, and the reads a refresh sends do not depend on which ends first.
+	serial := lower.NestedWithoutStepsExact(resolvedPlan(logqlQuery)) // the plan's choice of that route
+	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header(), serial)
 	if failed != nil && grid.root {
 		// A conversion error names a line from the original window.
 		return whole("fallback", "root_gap_error")
@@ -610,13 +614,14 @@ func (p *Proxy) logQueryStepsDecision(ctx context.Context, outcome string, grid 
 // would). A moved window misses two (its old edge and the fresh steps), so
 // ranges shorter than -backend-heavy-query-min-range are evaluated at the same
 // time; a heavy one goes one after another, so the request never holds more
-// than the one heavy slot its whole window would. It returns their steps, or
-// the first answer that failed, or complete false when one cannot be merged.
-func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gaps [][2]int64, base http.Header) (fragments []*statsExtentFragment, failed *bufferedResponseWriter, complete bool) {
+// than the one heavy slot its whole window would; with serial every range goes
+// one after another. It returns their steps, or the first answer that failed,
+// or complete false when one cannot be merged.
+func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gaps [][2]int64, base http.Header, serial bool) (fragments []*statsExtentFragment, failed *bufferedResponseWriter, complete bool) {
 	fragments = make([]*statsExtentFragment, 0, len(gaps))
 	answers := make([]*bufferedResponseWriter, len(gaps))
 	runs := make([]*queryStepsRun, len(gaps))
-	if len(gaps) > 1 && p.queryStepsGapsLight(r, grid, gaps) {
+	if len(gaps) > 1 && !serial && p.queryStepsGapsLight(r, grid, gaps) {
 		var wg sync.WaitGroup
 		for i, gap := range gaps {
 			wg.Add(1)
@@ -977,9 +982,15 @@ func (p *Proxy) renderQueryStepsHeld(ctx context.Context, key string, pieces, fr
 	if limit := p.requestQueryLimits(ctx).MaxQuerySeries; limit > 0 && len(order) > limit {
 		return nil, 0, false // Loki's series limit applies to the whole window
 	}
-	if names[2] == mixedRawStepsRoute {
+	switch names[2] {
+	case mixedRawStepsRoute:
 		ok = orderMixedQuerySteps(order)
-	} else {
+	case logfmtIdentityWithoutNestedStepsRoute:
+		// Its evaluators write Loki's matrix whatever window they fold, so the merged series stand in Prometheus'
+		// label order, not in an order learned from the answers: a few series may stand alike in the label, fold and
+		// key text orders, which then disagree on the merged window (a series of a moved window's fresh steps).
+		order = orderQueryStepsPrometheus(order, keys)
+	default:
 		order, ok = p.orderQuerySteps(ctx, key, order, keys, fresh)
 	}
 	if !ok {
@@ -1237,6 +1248,21 @@ func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsE
 		sorted = candidate
 	}
 	return sorted, true
+}
+
+// orderQueryStepsPrometheus puts the merged series in Prometheus' label order (compareQueryStepsLabels), Loki's order of
+// a matrix; keys are the series' keys, in the order of order.
+func orderQueryStepsPrometheus(order []*statsExtentSeries, keys []queryStepsSeriesKeys) []*statsExtentSeries {
+	at := make([]int, len(order))
+	for i := range at {
+		at[i] = i
+	}
+	slices.SortStableFunc(at, func(a, b int) int { return compareQueryStepsLabels(keys[a].prom, keys[b].prom) })
+	out := make([]*statsExtentSeries, len(order))
+	for i, j := range at {
+		out[i] = order[j]
+	}
+	return out
 }
 
 // queryStepsStrictlyOrdered reports whether each series of s comes before the next one by compare, no two alike.

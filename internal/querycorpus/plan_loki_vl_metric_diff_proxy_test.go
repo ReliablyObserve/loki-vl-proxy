@@ -419,7 +419,11 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 	synctest.Test(t, func(t *testing.T) {
 		// Every fixture window is historical. Keep the clock after its last input,
 		// while elapsed time and bounded probe deadlines stay deterministic.
-		time.Sleep(time.Until(metricEnd.Add(24 * time.Hour)))
+		after := 24 * time.Hour
+		if mr.clockAfter > 0 {
+			after = mr.clockAfter
+		}
+		time.Sleep(time.Until(metricEnd.Add(after)))
 		result = runMetricHandlerAtClock(t, prof, mr, front)
 	})
 	return result
@@ -497,11 +501,21 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	req := newRequest()
 	if len(front.streamNames) > 0 {
 		warmStreamLabelNames(t, mux, newRequest())
+	} else if mr.prior != nil && mr.clockAfter > 0 && len(mr.earlier) == 0 {
+		// A dashboard near the present asks a proxy that has listed the tenant's stream label names already (they
+		// are part of the steps' key, queryStepsBaseKey): the prior's window is asked once before, as the earlier
+		// refresh of the same panel was.
+		warmStreamLabelNames(t, mux, newRequestOf(mr.prior))
+		p.WaitOffRequestPathStores()
 	}
 	front.mu.Lock()
 	front.sent, front.missing = nil, nil
 	front.mu.Unlock()
 	priorStatus, reusedBefore, stepsBefore := 0, 0, 0
+	for _, e := range mr.earlier {
+		mux.ServeHTTP(httptest.NewRecorder(), newRequestOf(e))
+		p.WaitOffRequestPathStores()
+	}
 	if mr.prior != nil {
 		prior := httptest.NewRecorder()
 		mux.ServeHTTP(prior, newRequestOf(mr.prior))
