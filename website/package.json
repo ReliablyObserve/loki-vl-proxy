@@ -28,6 +28,7 @@
     "@docusaurus/types": "3.10.2",
     "@types/react": "^19.3.4",
     "gray-matter": "4.0.3",
+    "html-minifier-terser": "file:shims/html-minifier-terser",
     "typescript": "~6.0.3"
   },
   "overrides": {
@@ -50,7 +51,8 @@
     "katex": "^0.18.2",
     "postcss-selector-parser": "^7.2.1",
     "css-what": "^8.1.0",
-    "domutils": "^4.1.2"
+    "domutils": "^4.1.2",
+    "html-minifier-terser": "$html-minifier-terser"
   },
   "browserslist": {
     "production": [

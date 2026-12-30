@@ -1,0 +1,11 @@
+{
+  "name": "html-minifier-swc-adapter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "In-repo stand-in for html-minifier-terser: minify() backed by @swc/html",
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "dependencies": {
+    "@swc/html": "^1.15.40"
+  }
+}
