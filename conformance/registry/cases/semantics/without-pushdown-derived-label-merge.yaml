@@ -72,3 +72,10 @@ gap:
   proxy: 'two series of one label set when the streams differ only in service_name, derived from app on the read path'
   planned_test: 'TestWithoutPushedMergeMatchesRecordedLoki, TestWithoutPushedMergeReadsOnlyTheDelta, TestMergePushedFoldSeries, TestWithoutPushdownStreamsWithADerivedLabel, BenchmarkMergePushedFoldSeries, BenchmarkTumblingRelabelWarm (internal/proxy); TestPushedFoldMerge (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads (fence); TestFleetPeerCacheProof base_count_without_env_tumbling (test/e2e-fleet, RF1 and RF2)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
