@@ -11,7 +11,10 @@ why: |
   read can omit the winning stream. Sorting just its returned rows cannot
   recover that entry. TestLogCutoffStreamOrder checks the HTTP selections
   against complete recorded tuples. Matrix cases log_cutoff_forward and
-  log_cutoff_backward exercise both parameters on the seeded data.
+  log_cutoff_backward exercise both parameters on the seeded data. Before
+  limiting the three gateway streams to two entries, the matrix requires
+  all 12 lines in Loki and VictoriaLogs and checks the raw VictoriaLogs rows.
+  The limited answers themselves are compared once.
   TestQuerySemanticsMatrixLogCutoff runs these two controls against 36 streams
   sharing one timestamp in an isolated tenant on the translated profile. It
   checks the ordered result arrays at limits 1, 2, 3, 10, 35, 36 and 37.
