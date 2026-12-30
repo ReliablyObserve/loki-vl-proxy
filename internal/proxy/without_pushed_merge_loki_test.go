@@ -117,11 +117,12 @@ func TestWithoutPushedMergeMatchesRecordedLoki(t *testing.T) {
 	}
 }
 
-// newVersionedEngineProxy is a proxy over backendURL that has read the backend's release (the stats offset argument
-// of the tumbling read depends on it).
+// newVersionedEngineProxy is a proxy on the shipped defaults over backendURL that has read the backend's release (the
+// stats offset argument of the tumbling read depends on it).
 func newVersionedEngineProxy(t *testing.T, backendURL string) *Proxy {
 	t.Helper()
-	cfg := Config{BackendURL: backendURL, LogLevel: "error", BackendMinVersion: "v1.49.0", BackendVersionCheckTimeout: time.Second}
+	cfg := lokiComparisonConfig(t, backendURL)
+	cfg.BackendMinVersion = "v1.49.0"
 	p, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +162,11 @@ func BenchmarkMergePushedFoldSeries(b *testing.B) {
 //
 // conformance: semantics/without-pushdown-derived-label-merge
 func TestMergePushedFoldSeries(t *testing.T) {
-	p := newTestProxy(t, "http://unused")
+	p, err := New(lokiComparisonConfig(t, "http://unused"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeTestProxy(p) })
 	const query = `sum without (pod) (count_over_time({env="production"}[1m]))`
 	clean := sumWithoutBody(3, 3, 1_800_000_000, 60, "")
 	if got := p.mergePushedFoldSeries(clean, lower.FoldMerge{Op: logqlpkg.VectorSum}, query); string(got) != string(clean) {

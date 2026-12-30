@@ -29,10 +29,10 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: 'min by (app) (avg without (pod) (count_over_time({env="production", instrumentation!="otel", app!="otel-collector"}[1m])))'
+    query: 'min by (app) (avg without (pod) (count_over_time({env="production", instrumentation!="otel", app!="otel-collector"}[5m])))'
     start: 'now-1h'
     end: 'now'
-    step: '60'
+    step: '300'
   headers:
     X-Scope-OrgID: "0"
 compare:
