@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An aggregation over `max_over_time` (or another per-series range function) after a json
+  extraction list, such as `sum by (app) (max_over_time({app="api"} | json duration_ms | unwrap duration_ms [5m]))`,
+  now reads step buckets on a range longer than the step, as a logfmt list does. It used to read
+  every log line of the window, which was slow and answered 500 over long ranges that Loki answers.
+
 ## [2.504.0] - 2026-12-29
 
 ### Added
@@ -21,10 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intersect observed stream activity in the last three hours. The live one-hour
   preset keeps its existing warmup.
 - Preserve the UTF-8 content type of label listings during refresh and shared reads.
-- An aggregation over `max_over_time` (or another per-series range function) after a json
-  extraction list, such as `sum by (app) (max_over_time({app="api"} | json duration_ms | unwrap duration_ms [5m]))`,
-  now reads step buckets on a range longer than the step, as a logfmt list does. It used to read
-  every log line of the window, which was slow and answered 500 over long ranges that Loki answers.
 
 ## [2.503.0] - 2026-12-29
 
