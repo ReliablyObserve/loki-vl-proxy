@@ -843,6 +843,7 @@
       "internal/proxy/flight_cancel_test.go",
       "internal/proxy/instant_result_type_test.go",
       "internal/proxy/json_parser_error_check_handler_test.go",
+      "internal/proxy/json_unpack_route_gaps_loki_test.go",
       "internal/proxy/keep_series_grouping_test.go",
       "internal/proxy/label_replace_routing_test.go",
       "internal/proxy/label_replace_semantics_test.go",
@@ -978,6 +979,7 @@
       "internal/proxy/first_last_window_cache_test.go",
       "internal/proxy/ip_label_filter_test.go",
       "internal/proxy/json_parser_error_check_handler_test.go",
+      "internal/proxy/json_unpack_route_gaps_loki_test.go",
       "internal/proxy/keep_blank_list_loki_test.go",
       "internal/proxy/keep_extracted_collision_test.go",
       "internal/proxy/keep_series_grouping_test.go",
@@ -1172,7 +1174,8 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go",
       "test/e2e-compat/unwrap_value_forms_test.go",
       "test/e2e-fleet/alike_keys_root_test.go",
-      "test/e2e-fleet/drilldown_chart_partial_test.go"
+      "test/e2e-fleet/drilldown_chart_partial_test.go",
+      "test/e2e-fleet/route_gap_answers_test.go"
     ],
     "loki_api_v1_rules": [
       "internal/proxy/alerting_tenant_label_test.go"
@@ -1507,6 +1510,7 @@
       "test/e2e-fleet/peer_logfmt_line_bound_edge_test.go",
       "test/e2e-fleet/peer_push_replay_test.go",
       "test/e2e-fleet/ranked_root_repeat_test.go",
+      "test/e2e-fleet/route_gap_answers_test.go",
       "test/e2e-fleet/stream_label_names_test.go"
     ],
     "peer-cache-fleet-single-flight": [
@@ -2028,6 +2032,7 @@
       "internal/queryplan/validate_budget_test.go"
     ],
     "query-stats-envelope": [
+      "internal/proxy/query_stats_answer_type_test.go",
       "internal/proxy/query_stats_loki_meaning_test.go",
       "internal/proxy/query_stats_loki_test.go",
       "internal/proxy/query_stats_mean_window_test.go",
@@ -2675,6 +2680,11 @@
     "semantics/json-number-filter-instant-sum": [
       "internal/querycorpus/json_number_filter_instant_loki_diff_test.go",
       "internal/queryplan/lower/label_filter_numeric_details_test.go"
+    ],
+    "semantics/json-or-filter-error-drop-metric": [
+      "internal/proxy/json_unpack_route_gaps_loki_test.go",
+      "internal/queryplan/lower/line_filter_chain_test.go",
+      "test/e2e-fleet/route_gap_answers_test.go"
     ],
     "semantics/json-parser-error-conditional-unpack": [
       "internal/proxy/ordered_json_stats_pushdown_test.go",
@@ -4902,7 +4912,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1049,
+  "registry_items": 1050,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6384,6 +6394,11 @@
     "internal/proxy/json_parser_error_corpus_test.go": [
       "semantics/json-parser-error-under-wrappers"
     ],
+    "internal/proxy/json_unpack_route_gaps_loki_test.go": [
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/json-or-filter-error-drop-metric"
+    ],
     "internal/proxy/keep_blank_list_loki_test.go": [
       "loki_api_v1_query_range",
       "semantics/keep-drop-blank-name-prints-back",
@@ -7722,6 +7737,9 @@
     "internal/proxy/query_semantics_compat_handlers_test.go": [
       "semantics/absent-over-time-semantics",
       "semantics/error-layer-silent-success"
+    ],
+    "internal/proxy/query_stats_answer_type_test.go": [
+      "query-stats-envelope"
     ],
     "internal/proxy/query_stats_loki_meaning_test.go": [
       "drilldown/logs-footer-query-stats",
@@ -9421,6 +9439,9 @@
     "internal/queryplan/lower/level_after_stage_oracle_test.go": [
       "semantics/level-filter-after-stage"
     ],
+    "internal/queryplan/lower/line_filter_chain_test.go": [
+      "semantics/json-or-filter-error-drop-metric"
+    ],
     "internal/queryplan/lower/listed_logfmt_row_test.go": [
       "semantics/logfmt-shared-key-name-nondeterministic",
       "semantics/unwrap-extraction-list-grouped-and-wide"
@@ -10928,6 +10949,11 @@
       "cache-restart-handover",
       "quality/cache-restart-warm-handover"
     ],
+    "test/e2e-fleet/route_gap_answers_test.go": [
+      "loki_api_v1_query_range",
+      "peer-cache-fleet-recovery",
+      "semantics/json-or-filter-error-drop-metric"
+    ],
     "test/e2e-fleet/service_name_route_test.go": [
       "semantics/service-name-stream-route"
     ],
@@ -11066,7 +11092,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1356,
+  "tests_with_markers": 1360,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11277,5 +11303,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 726
+  "wired_items": 727
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/grafana/jsonparser"
 )
@@ -558,7 +559,7 @@ func compileOrderedJSONMetricExpr(expr logqlpkg.Expr) (*orderedJSONMetricPlan, b
 func (plan *orderedJSONMetricPlan) compilePipeline(pipeline []logqlpkg.Stage) (retained string, hasJSON, hasLogfmt, ok bool) {
 	var sb, pushdown strings.Builder
 	unmodified := true // no stage so far changes the labels a filter reads
-	var explicit, checkedPair bool
+	var explicit bool
 	for _, stage := range pipeline {
 		compiled, valid := compileOrderedJSONStage(stage)
 		if parser, ok := stage.(*logqlpkg.ParserStage); ok {
@@ -569,20 +570,7 @@ func (plan *orderedJSONMetricPlan) compilePipeline(pipeline []logqlpkg.Stage) (r
 		if !valid {
 			return "", false, false, false
 		}
-		lineStage, lineFilter := stage.(*logqlpkg.LineFilterStage)
-		if lineFilter && len(lineStage.Or) != 0 {
-			if !checkedPair {
-				plan.mixedParsers = pipelineHasParserStageOf(pipeline, true, false) && pipelineHasParserStageOf(pipeline, false, true)
-				checkedPair = true
-			}
-			if plan.mixedParsers {
-				var err error
-				compiled.line, err = orderedMixedLineAlternatives(lineStage, compiled.line)
-				if err != nil {
-					return "", false, false, false
-				}
-			}
-		}
+		_, lineFilter := stage.(*logqlpkg.LineFilterStage)
 		// A filter on __error__ before the parser compares the empty value;
 		// it stays a stage of the raw evaluator, which sets the label.
 		preParserFilter := compiled.filter != nil && unmodified && !strings.HasPrefix(compiled.filter.Field, "__")
@@ -3609,46 +3597,46 @@ func (plan *orderedJSONMetricPlan) parseLogfmt(line string, collisions, labels m
 	return err
 }
 
-// Positive alternatives select any match. Each negative alternative must
-// accept the row. The original stage remains in the safe line pushdown.
-func orderedMixedLineAlternatives(stage *logqlpkg.LineFilterStage, first func(string) bool) (func(string) bool, error) {
-	tests := []func(string) bool{first}
-	for _, alt := range stage.Or {
-		test, err := orderedJSONLineFilter(&logqlpkg.LineFilterStage{Op: stage.Op, Value: alt.Value, IP: alt.IP})
-		if err != nil {
-			return nil, err
-		}
-		tests = append(tests, test)
-	}
-	positive := stage.Op == logqlpkg.LineFilterContains || stage.Op == logqlpkg.LineFilterMatchRe
-	return func(line string) bool {
-		for _, test := range tests {
-			if test(line) == positive {
-				return positive
-			}
-		}
-		return !positive
-	}, nil
-}
-
+// orderedJSONLineFilter is the row evaluator's line filter. It runs an `or` chain the plan declares
+// (lower.LineFilterChain), keeping a line one of its operands matches under a positive filter (`|=`, `|~`) and a line
+// none of them matches under a negative one (`!=`, `!~`), and refuses any other chain and a pattern filter.
 func orderedJSONLineFilter(stage *logqlpkg.LineFilterStage) (func(string) bool, error) {
 	if stage.IP {
 		return nil, fmt.Errorf("IP filter requires the native pipeline path")
 	}
+	if len(stage.Or) != 0 && !lower.LineFilterChain(stage) {
+		return nil, fmt.Errorf("line filter chain the plan does not declare")
+	}
+	operands := make([]string, 0, 1+len(stage.Or))
+	operands = append(operands, stage.Value)
+	for _, alt := range stage.Or {
+		operands = append(operands, alt.Value)
+	}
+	matchers := make([]func(string) bool, 0, len(operands))
 	switch stage.Op {
-	case logqlpkg.LineFilterContains:
-		return func(line string) bool { return strings.Contains(line, stage.Value) }, nil
-	case logqlpkg.LineFilterExcludes:
-		return func(line string) bool { return !strings.Contains(line, stage.Value) }, nil
-	case logqlpkg.LineFilterMatchRe, logqlpkg.LineFilterExcludeRe:
-		re, err := regexp.Compile("(?s)" + stage.Value)
-		if err != nil {
-			return nil, err
+	case logqlpkg.LineFilterContains, logqlpkg.LineFilterExcludes:
+		for _, operand := range operands {
+			matchers = append(matchers, func(line string) bool { return strings.Contains(line, operand) })
 		}
-		return func(line string) bool { return re.MatchString(line) == (stage.Op == logqlpkg.LineFilterMatchRe) }, nil
+	case logqlpkg.LineFilterMatchRe, logqlpkg.LineFilterExcludeRe:
+		for _, operand := range operands {
+			re, err := regexp.Compile("(?s)" + operand)
+			if err != nil {
+				return nil, err
+			}
+			matchers = append(matchers, re.MatchString)
+		}
 	default:
 		return nil, fmt.Errorf("unsupported line filter")
 	}
+	keep := stage.Op != logqlpkg.LineFilterExcludes && stage.Op != logqlpkg.LineFilterExcludeRe
+	if len(matchers) == 1 {
+		match := matchers[0]
+		return func(line string) bool { return match(line) == keep }, nil
+	}
+	return func(line string) bool {
+		return slices.ContainsFunc(matchers, func(match func(string) bool) bool { return match(line) }) == keep
+	}, nil
 }
 
 func compileOrderedJSONFields(labels []string, matchers []logqlpkg.DropMatcher, keep bool) (orderedJSONStage, bool) {
