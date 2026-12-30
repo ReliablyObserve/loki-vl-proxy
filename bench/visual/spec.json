@@ -67,6 +67,23 @@
    "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
   },
   {
+   "id": "explore-json-or-chain-count",
+   "kind": "explore",
+   "query": "sum by (method) (count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} | json |= \"DELETE\" or \"PATCH\" | __error__=\"\" [$__auto]))",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/json-or-filter-error-drop-metric", "loki_api_v1_query_range"]
+  },
+  {
+   "id": "explore-label-format-or-chain-logs",
+   "kind": "explore",
+   "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} | json | label_format m=\"{{ .method | lower }}\" |= \"DELETE\" or \"PATCH\"",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/json-or-filter-error-drop-metric", "loki_api_v1_query_range"],
+   "fixes": ["semantics/json-or-filter-error-drop-metric"]
+  },
+  {
    "id": "explore-regexp-dot-count",
    "kind": "explore",
    "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \".+timeout.+\" [$__auto]))",

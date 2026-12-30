@@ -389,6 +389,7 @@ func fenceWants(query string) map[string]bool {
 		"a-label-filter-stage": f.labelFilterStages >= 1,
 	}
 	want["unpack-metric"] = metricOverUnpack(expr)
+	want["line-filter-chain"] = holdsLineFilterChain(expr)
 	// A template that calls a function or reads ._line, read from the printed tree's templates.
 	want["template-functions"] = treeTemplateChanged(fenceVariablesResolved(query), expr)
 	want["two-parser-metric"] = metricOverBothParsers(expr)
@@ -945,6 +946,10 @@ func fenceFires(name, query string) bool {
 			return orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 		},
 		"template-functions": func() string { return templateFunctionResponseKeyVersion(query) },
+		"line-filter-chain": func() string {
+			other := spelledOtherwise(query)
+			return lineFilterChainResponseKeyVersion(query, other, containsWord(query, "json", other), containsWord(query, "logfmt", other))
+		},
 	}[name]() != ""
 }
 
@@ -976,6 +981,12 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"template-functions", `{a="b"} | line_format "{{ .a }}"`, false},
 		{"template-functions", `{a="b"} | label_format x="{{ .y }}", z=y`, false},
 		{"template-functions", `{a="b"} |= "{{ default 0 .a }} _format"`, false},
+		{"line-filter-chain", `sum by (m) (count_over_time({a="b"} | json |= "x" or "y" [1m]))`, true},
+		{"line-filter-chain", `sum by (m) (count_over_time({a="b"} | JSON |= "x" OR "y" [1m]))`, true},
+		{"line-filter-chain", `{a="b"} | Logfmt !> "<_> x"`, false},
+		{"line-filter-chain", "{a=\"b\"} | # c\n line_format \"{{ .a }}\" |= \"x\" or \"y\"", true},
+		{"line-filter-chain", `{a="b"} | json |= "x"`, false},
+		{"line-filter-chain", `{a="b"} |= "x" or "y"`, false},
 		{"ordered-json-evaluator", `sum by(k)(count_over_time({a="b"}|json|drop __error__,__error_details__|k!=""[1m]))`, true},
 		{"ordered-json-evaluator", "SUM BY(k)(COUNT_OVER_TIME({a=\"b\"}| # parser\n JSON|DROP __error__,__error_details__|k!=\"\"[1m]))", true},
 		{"ordered-json-evaluator", `sum by(k)(rate({a="b"}|JSON[1m] offset 1h))`, true},
@@ -1516,6 +1527,35 @@ func metricOverUnpack(expr logqlpkg.Expr) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// holdsLineFilterChain reports a log query anywhere in the tree with a json or logfmt parser or a format stage and an
+// `or` chain of line filters.
+func holdsLineFilterChain(expr logqlpkg.Expr) bool {
+	switch n := expr.(type) {
+	case *logqlpkg.VectorAggregation:
+		return holdsLineFilterChain(n.Inner)
+	case *logqlpkg.BinOpExpr:
+		return holdsLineFilterChain(n.Left) || holdsLineFilterChain(n.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return n.Typed && n.Inner != nil && holdsLineFilterChain(n.Inner)
+	case *logqlpkg.RangeAggregation:
+		return holdsLineFilterChain(n.Inner)
+	case *logqlpkg.LogQuery:
+		read, chain := false, false
+		for _, stage := range n.Pipeline {
+			switch s := stage.(type) {
+			case *logqlpkg.ParserStage:
+				read = read || s.Type == logqlpkg.ParserJSON || s.Type == logqlpkg.ParserLogfmt
+			case *logqlpkg.LineFormatStage, *logqlpkg.LabelFormatStage:
+				read = true
+			case *logqlpkg.LineFilterStage:
+				chain = chain || len(s.Or) > 0
+			}
+		}
+		return read && chain
 	}
 	return false
 }
