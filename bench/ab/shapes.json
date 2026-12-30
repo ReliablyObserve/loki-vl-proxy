@@ -5492,14 +5492,6 @@
       "semantics/unwrap-listed-json-key-long-window",
       "loki_api_v1_query_range"
      ]
-    },
-    {
-     "name": "JL2 max by app over avg of a json list",
-     "query": "max by (app) (avg_over_time({app=\"api-gateway\",env=\"production\"} | json duration_ms | unwrap duration_ms [5m]))",
-     "covers": [
-      "semantics/unwrap-listed-json-key-long-window",
-      "loki_api_v1_query_range"
-     ]
     }
    ]
   }
