@@ -1,0 +1,50 @@
+id: semantics/json-or-filter-error-drop-metric
+title: "A count or log query with an `or` chain of line filters after `| json` keeps the lines any operand matches"
+pending: true
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  `sum by (method) (count_over_time({app="rg"} | json |= "DELETE" or "PATCH" | __error__="" [2m]))` keeps the lines
+  holding either word in Loki. The proxy's row evaluators read only the first operand of an `or` chain. The instant
+  request counted the lines holding "DELETE" and answered no series where Loki answers `{method="PATCH"} 2`. Without
+  the error filter, the range and instant requests answered 200 with no series where Loki fails with its 400 pipeline
+  error. A `label_format` before the chain, in a count or a log query, kept one operand's lines too.
+
+  The plan declares each line filter stage that is such a chain (lower.LineFilterChain: one or more `or` operands, no
+  ip() operand). The evaluators' line filter runs a declared chain as Loki does and refuses any other chain. A
+  positive chain (`|=`, `|~`, `|>`) keeps a line one operand matches; a negative one (`!=`, `!~`, `!>`) keeps a line
+  no operand matches.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum by (method) (count_over_time({app="routegap"} | json |= "DELETE" or "PATCH" | __error__="" [5m]))'
+  headers:
+    X-Scope-OrgID: "0"
+  scope: query-grammar
+  entry: "TestJSONOrFilterErrorDropMetricMatchesLoki (internal/proxy): rows or-dropped, or-errors, one-dropped, or-dropped-rate, excludes-or, regexp-or, regexp-excludes-or, template-or, logfmt-or, range and instant; log queries template-or-log and template-regexp-log"
+compare:
+  mode: exact
+  fields: [status, error text, series labels, values]
+  expect: "Loki's series and values, and Loki's 400 and error text without the error filter, with the plan's lowering on and off."
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: explore-visible
+  effort: S
+  area: 'internal/queryplan/lower/line_filter_chain.go (LineFilterChain); internal/proxy/ordered_json_metric.go (orderedJSONLineFilter)'
+  loki: 'the lines any operand of a positive chain matches'
+  proxy: 'the same'
+  planned_test: 'TestJSONOrFilterErrorDropMetricMatchesLoki (internal/proxy, Loki 3.7.10 engine, VictoriaLogs v1.49.0 and v1.56.0); TestLineFilterChain (internal/queryplan/lower); TestFleet_RouteGapAnswersReachPeers (test/e2e-fleet, RF1 and RF2)'
+  clusters: []
+  visual: explore-json-or-chain-count
+  visual_reason: 'the api-gateway JSON lines counted by method under an or chain, and explore-label-format-or-chain-logs the log rows a label_format before the chain keeps'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
