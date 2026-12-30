@@ -305,3 +305,4 @@ smoke	internal/proxy	FuzzLabelOrderKey	12s	-	a label-order key reads back to its
 smoke	internal/proxy	FuzzAppendSampleTextsMatchesReference	12s	-	the exact read of sample rows answers as the map decode does
 smoke	internal/proxy	FuzzBinaryPointsReadAsGeneric	12s	-	a sample of a binary operation's side reads as the generic decoder reads it, whatever its form
 smoke	internal/translate	FuzzUnwrapStreamLabelDrop	12s	-	unwrap stream label drop pattern
+smoke	internal/proxy	FuzzLogfmtFilterDrilldownFence	12s	-	the Drilldown logfmt filter class fence fires on every Drilldown range request whose plan has the class shape, in every spelling, and never on other requests or instant sites

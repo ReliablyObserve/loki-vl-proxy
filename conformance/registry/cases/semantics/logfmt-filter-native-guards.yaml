@@ -29,6 +29,22 @@ why: |
   finished late. The metric replay also delays these probes under a virtual
   clock and checks the caller presence filter against the recorded Loki
   result on both VictoriaLogs v1.49.0 and v1.56.0, without retrying.
+
+  A Logs Drilldown request (X-Query-Tags Source=grafana-lokiexplore...) of
+  the same query did not reach the class: Drilldown's logfmt metrics kept the
+  native count, which reads the key and the level with VictoriaLogs'
+  unpack_logfmt. For `level=info msg=open caller="a.go:1 level=error` (a
+  quote that never closes) it found the key and the level after the quote,
+  so the line counted under error (4 per minute against Loki's 2); a repeated
+  key read its last value. Loki reads no pair from the open quote on and
+  keeps a repeated key's first value. Explore's request of the same query
+  answered Loki's series. A Drilldown range request the class admits now
+  takes the class's route, and its series limit is applied to the class's
+  answer as the request's limit mode says. Held by the generated
+  differential TestLogfmtFilterDrilldownMatchesLoki (the case's lines and
+  lines generated around the key from the neighbouring hazards; count, rate,
+  bytes and bytes rate; three steps; with and without the Drilldown tag;
+  lowering on and off; VictoriaLogs v1.49.0 and v1.56.0).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -49,8 +65,10 @@ compare:
   mode: exact
   fields: [status, series_labels, values]
   expect: |
-    HTTP 200 with Loki's series and values, dirty rows included. Unit proof
-    against Loki's own answers: TestLogfmtFilterClassGuardsMatchRecordedLoki.
+    HTTP 200 with Loki's series and values, dirty rows included, with or
+    without the Drilldown tag. Unit proof against Loki's own answers:
+    TestLogfmtFilterClassGuardsMatchRecordedLoki,
+    TestLogfmtFilterDrilldownMatchesLoki.
     Real Loki 3.7.10: TestCompat_Issue1937ShapesLikeLoki (shapes i-ne and i-re).
 gap:
   status: fixed
@@ -60,7 +78,7 @@ gap:
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestCompat_Issue1937ShapesLikeLoki'
+  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestCompat_Issue1937ShapesLikeLoki'
   fixed_by: "#2130"
   clusters: []
   visual: none

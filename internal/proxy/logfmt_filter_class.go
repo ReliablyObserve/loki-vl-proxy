@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"net/http"
 	"regexp/syntax"
 	"strings"
 	"unicode/utf8"
@@ -251,10 +252,10 @@ func (c logfmtFilterClass) rowQuery(base string) string {
 }
 
 // logfmtFilterClassFor admits a plan to the class for this request: the backend and the label mapping must read the
-// key under its own name, and a request that keeps the busiest series of an over-limit answer (Drilldown) ranks a
-// merged answer the class does not.
+// key under its own name. A Logs Drilldown request is admitted too: the class's answer meets the series limit once
+// its raw rows are in (finishOrderedJSONStats), as the request's limit mode keeps or fails it.
 func (p *Proxy) logfmtFilterClassFor(ctx context.Context, plan *orderedJSONMetricPlan, instant bool) (logfmtFilterClass, bool) {
-	if instant || p.labelTranslator == nil || len(p.labelTranslator.vlToLoki) != 0 || p.jsonLineKeysActive() || requestKeepsPartialSeries(ctx) {
+	if instant || p.labelTranslator == nil || len(p.labelTranslator.vlToLoki) != 0 || p.jsonLineKeysActive() {
 		return logfmtFilterClass{}, false
 	}
 	stored := p.storedPushdownFields(p.labelsFor(ctx), plan.unpackKeys())
@@ -267,6 +268,38 @@ func (p *Proxy) logfmtFilterClassFor(ctx context.Context, plan *orderedJSONMetri
 		return logfmtFilterClass{}, false
 	}
 	return class, true
+}
+
+// logfmtFilterClassAdmits reports whether a range request of the plan is answered by the class (the stats pushdown
+// with the body scan on): a Logs Drilldown request of the plan then takes the class's route, as every other client's
+// does, instead of the native count Drilldown's other logfmt metrics keep.
+func (p *Proxy) logfmtFilterClassAdmits(ctx context.Context, plan *orderedJSONMetricPlan) bool {
+	if !p.detectedLevelBodyScan || !plan.logfmtFilterPlanShape() {
+		return false
+	}
+	_, ok := p.logfmtFilterClassFor(ctx, plan, false)
+	return ok
+}
+
+// logfmtFilterDrilldownResponseVersion fences the Logs Drilldown range answers of a logfmt sum grouped by
+// detected_level, which the bare native count gave for the class's shape before such a request took the class's route
+// (semantics/logfmt-filter-native-guards). It is on the range sites only (the class answers no instant request),
+// through the response key on the exact and compatibility caches and their copies on cache peers.
+const logfmtFilterDrilldownResponseVersion = "@logfmt-filter-drilldown-v1:"
+
+// logfmtFilterDrilldownFence is the fence of a Logs Drilldown range request whose parsed tree holds a sum grouped by
+// detected_level over a range over `| logfmt` (the class's shape, also inside a transform or a ranking). It fires on
+// more than the changed answers (a Drilldown logfmt volume outside the class), which costs such a request one cold
+// miss; other clients' keys and the instant sites' keys do not change.
+func logfmtFilterDrilldownFence(r *http.Request, query string, logfmtWord bool, site responseKeySite) string {
+	if !logfmtWord || site != responseKeyCompatQueryRange && site != responseKeyInnerQueryRange || r == nil || !isGrafanaDrilldownRequest(r) ||
+		!strings.Contains(query, detectedLevelLabel) {
+		return ""
+	}
+	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && holdsLevelLogfmtSum(expr) {
+		return logfmtFilterDrilldownResponseVersion
+	}
+	return ""
 }
 
 // counted is the counted condition of the class's stats: the clean rows that pass the filter.

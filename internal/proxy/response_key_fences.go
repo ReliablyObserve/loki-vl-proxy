@@ -80,6 +80,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(bareJSONMetricFence(r, query, jsonWord))
 	b.add(sentParserFlagsFence(r, logfmtWord))
 	b.add(logfmtFirstWinsFence(r, logfmtWord))
+	b.add(logfmtFilterDrilldownFence(r, query, logfmtWord, site))
 	if site == responseKeyInnerQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
 	}

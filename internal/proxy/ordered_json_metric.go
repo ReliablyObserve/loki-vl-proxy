@@ -254,8 +254,10 @@ func (p *Proxy) handleOrderedJSONMetric(w http.ResponseWriter, r *http.Request, 
 
 func (p *Proxy) serveOrderedJSONMetric(w http.ResponseWriter, r *http.Request, requestStart time.Time, query string, isRange bool, plan *orderedJSONMetricPlan, recordRequest bool) bool {
 	if plan.parser != "json" {
-		// Drilldown keeps its per-field coalescing and residual-chunk routes.
-		return isRange && !isGrafanaDrilldownRequest(r) && p.serveLevelVolumeStatsBuckets(w, r, requestStart, query, plan)
+		// Drilldown keeps its per-field coalescing and residual-chunk routes, but not for the logfmt filter class's logs
+		// volume: the native count reads the key and the level with VictoriaLogs' unpack_logfmt, which reads a quote that
+		// never closes and a repeated key unlike Loki (semantics/logfmt-filter-native-guards).
+		return isRange && (!isGrafanaDrilldownRequest(r) || p.logfmtFilterClassAdmits(r.Context(), plan)) && p.serveLevelVolumeStatsBuckets(w, r, requestStart, query, plan)
 	}
 	if isRange && !outerSeriesFolded(r.Context()) && plan.isNativeDrilldownHistogram(r) && p.orderedJSONNativeGroupingIsExact(p.labelsFor(r.Context()), plan) {
 		return false
