@@ -5477,6 +5477,31 @@
      ]
     }
    ]
+  },
+  "unwrap-listed-json-long-window": {
+   "description": "A per-series range function over a json extraction list, aggregated by stream labels, on a range longer than the step: the step buckets answer it as they do a logfmt list (semantics/unwrap-listed-json-key-long-window), where it read every log line of the window and answered 500 on a 6h panel.",
+   "ranges": [
+    "1h",
+    "6h"
+   ],
+   "shapes": [
+    {
+     "name": "JL1 sum by stream over max of a json list",
+     "query": "sum by (service_name) (max_over_time({service_name=\"api-gateway\"} | json duration_ms | unwrap duration_ms [5m]))",
+     "covers": [
+      "semantics/unwrap-listed-json-key-long-window",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "JL2 max by app over avg of a json list",
+     "query": "max by (app) (avg_over_time({app=\"api-gateway\",env=\"production\"} | json duration_ms | unwrap duration_ms [5m]))",
+     "covers": [
+      "semantics/unwrap-listed-json-key-long-window",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
   }
  }
 }
