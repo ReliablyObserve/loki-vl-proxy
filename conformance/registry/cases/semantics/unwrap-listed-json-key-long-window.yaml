@@ -48,3 +48,10 @@ gap:
   proxy: '500 past the buffered-size limit on a long range: every row of the window is read'
   planned_test: 'TestJSONListLongWindowMatchesLoki (internal/querycorpus, Loki engine oracle and VictoriaLogs serve oracle: every answer equals Loki, a range longer than the step reads no row, also under a 256 KiB buffer); TestListedUnwrapIdentity (internal/queryplan/lower)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
