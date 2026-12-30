@@ -282,3 +282,48 @@ func TestRecentLabelNamesCacheTelemetry(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/short-label-inventory-history, quality/metadata-bounded-staleness
+func TestRecentLabelNamesBracketedWindows(t *testing.T) {
+	end := time.Now().UTC().Truncate(time.Minute).Add(-25 * time.Minute)
+	start := end.Add(-15 * time.Minute)
+	for _, middle := range []bool{false, true} {
+		vl := &fakeVictoriaLogs{}
+		vl.add(fakeVLRow{ts: start.Add(-time.Nanosecond).UnixNano(), stream: map[string]string{"Pod": "one"}})
+		vl.add(fakeVLRow{ts: end.UnixNano(), stream: map[string]string{"pod": "two"}})
+		if middle {
+			vl.add(fakeVLRow{ts: start.Add(time.Minute).UnixNano(), stream: map[string]string{"app": "three"}})
+		}
+		p := newMemoryInventoryProxy(t, vl, 10*time.Second)
+		p.metadataInventoryPrefetch = false
+		initial := labelsAnswer(t, p, start, end)
+		if !strings.Contains(initial, `"pod"`) || !strings.Contains(initial, `"Pod"`) || strings.Contains(initial, `"app"`) != middle {
+			t.Fatal(initial)
+		}
+		vl.reset()
+		for _, window := range [][2]time.Time{
+			{start.Add(time.Minute), end.Add(time.Minute)},
+			{start.Add(5 * time.Minute), end.Add(-5 * time.Minute)},
+			{end, end.Add(time.Minute)},
+			{start.Add(-time.Minute), start},
+		} {
+			if got := labelsAnswer(t, p, window[0], window[1]); got != initial {
+				t.Fatalf("%v: %s vs %s", window, got, initial)
+			}
+		}
+		if calls, spans := vl.reset(); len(spans) > 0 || calls["/select/logsql/query"] > 0 {
+			t.Fatalf("bracketed requests read VL: %v %v", calls, spans)
+		}
+		for _, window := range [][2]time.Time{
+			{start.Add(-time.Minute), start.Add(-time.Millisecond)},
+			{end.Add(time.Millisecond), end.Add(time.Minute)},
+		} {
+			if got := labelsAnswer(t, p, window[0], window[1]); got != "{\"status\":\"success\"}\n" {
+				t.Fatalf("outside %v: %s", window, got)
+			}
+			if _, spans := vl.reset(); len(spans) == 0 {
+				t.Fatalf("outside %v reused proof", window)
+			}
+		}
+	}
+}

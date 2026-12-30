@@ -19,41 +19,43 @@ import (
 type activeLabelListingKey struct{}
 
 type activeLabelListing struct {
-	at  time.Time
-	cut int64
+	at          time.Time
+	left, right int64
 }
 
-// A row on each side of a cut proves overlap for any window containing
-// that cut. Keep the cut and the complete answer together, only for the
+// Rows on opposite sides of the request prove that activity spans
+// both cuts, including any gap between them. With only one proven cut
+// left and right coincide. Keep the answer and proof together for the
 // remaining freshness budget of the observation. A hit never renews it.
 func (p *Proxy) recentLabelProof(r *http.Request) (string, []byte) {
 	if p.cache == nil || p.metadataMaxStaleness <= 0 {
 		return "", nil
 	}
-	key := p.canonicalReadCacheKey("labels", r.Header.Get("X-Scope-OrgID"), labelWindowRequest(r, "", ""), "@label-cut-v1")
+	key := p.canonicalReadCacheKey("labels", r.Header.Get("X-Scope-OrgID"), labelWindowRequest(r, "", ""), "@label-cuts-v2")
 	raw, _, _, ok := p.cacheGetWithAge(r.Context(), p.cache, key)
-	if !ok || len(raw) <= 8 {
+	if !ok || len(raw) <= 16 {
 		return key, nil
 	}
-	cut := int64(binary.BigEndian.Uint64(raw))
+	left, right := int64(binary.BigEndian.Uint64(raw)), int64(binary.BigEndian.Uint64(raw[8:]))
 	a, b, ok := parseLokiTimeRangeToUnixNano(r.FormValue("start"), r.FormValue("end"))
-	if !ok || floorToMillisecond(a) > cut || floorToMillisecond(b) < cut {
+	if !ok || left <= 0 || left > right || floorToMillisecond(a) > right || floorToMillisecond(b) < left {
 		return key, nil
 	}
-	return key, raw[8:]
+	return key, raw[16:]
 }
 
 func (p *Proxy) storeRecentLabelProof(key string, listing *activeLabelListing, body []byte, ttl time.Duration) {
-	if key == "" || listing.cut == 0 || len(body) > math.MaxInt-8 || metadataListPayloadEmpty(body) {
+	if key == "" || listing.left == 0 || len(body) > math.MaxInt-16 || metadataListPayloadEmpty(body) {
 		return
 	}
 	left := slices.Min([]time.Duration{ttl / 2, p.metadataMaxStaleness, p.recentTailRefreshMaxStaleness}) - time.Since(listing.at)
 	if left <= 0 {
 		return
 	}
-	raw := make([]byte, 8+len(body))
-	binary.BigEndian.PutUint64(raw, uint64(listing.cut))
-	copy(raw[8:], body)
+	raw := make([]byte, 16+len(body))
+	binary.BigEndian.PutUint64(raw, uint64(listing.left))
+	binary.BigEndian.PutUint64(raw[8:], uint64(listing.right))
+	copy(raw[16:], body)
 	p.cache.SetLocalOnlyWithTTL(key, raw, left)
 }
 
@@ -143,10 +145,13 @@ func (p *Proxy) readRecentLabelNames(ctx context.Context, params url.Values, lis
 		if len(parts[1]) == 0 && (len(parts[0]) == 0 || len(parts[2]) == 0) {
 			return nil, nil
 		}
-		if len(parts[0]) > 0 {
-			listing.cut = bounds[1]
-		} else if len(parts[2]) > 0 {
-			listing.cut = bounds[2]
+		switch {
+		case len(parts[0]) > 0 && len(parts[2]) > 0:
+			listing.left, listing.right = bounds[1], bounds[2]
+		case len(parts[0]) > 0:
+			listing.left, listing.right = bounds[1], bounds[1]
+		case len(parts[2]) > 0:
+			listing.left, listing.right = bounds[2], bounds[2]
 		}
 		merged = mergeVLValueHits(parts[:]...)
 		if err := p.checkMergedListingCap(ctx, path, merged); err != nil {

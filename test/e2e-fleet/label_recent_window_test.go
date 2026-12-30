@@ -26,6 +26,7 @@ func TestFleet_RecentLabelNamesRespectWindow(t *testing.T) {
 	org := strconv.FormatInt(100000+now.Unix()%1000000, 10)
 	headers := map[string]string{"X-Scope-OrgID": org}
 	rows := []string{
+		fmt.Sprintf(`{"_time":%q,"_msg":"earlier","service_name":"nightly","job":"batch"}`, now.Add(-37*time.Minute).Format(time.RFC3339Nano)),
 		fmt.Sprintf(`{"_time":%q,"_msg":"scheduled","service_name":"nightly","job":"batch"}`, now.Add(-21*time.Minute).Format(time.RFC3339Nano)),
 		fmt.Sprintf(`{"_time":%q,"_msg":"active","service_name":"api","app":"web"}`, now.Add(-3*time.Minute).Format(time.RFC3339Nano)),
 	}
@@ -74,6 +75,15 @@ func TestFleet_RecentLabelNamesRespectWindow(t *testing.T) {
 	// then populated both before either GET, leaving no peer GET.
 	if hits == 0 && !(rf == 2 && local == 2 && written.wtPushes > 0 && written.wtErrors == 0) {
 		t.Fatal("neither peer reads nor confirmed replication to both remote memories")
+	}
+	// A's first cut at -15m is outside [-33m,-18m]. This read
+	// sees rows on both sides. Moving a minute forward drops the
+	// left cut, but still intersects the locally proven interval.
+	if d := read(replicaA, 18*time.Minute, want); d.vlSelect == 0 {
+		t.Fatal("missing proof for a disjoint window")
+	}
+	if d := read(replicaA, 17*time.Minute, want); d.vlSelect != 0 {
+		t.Fatalf("shift inside local evidence read VL %g times", d.vlSelect)
 	}
 	for _, idx := range []int{replicaA, replicaB, replicaC} {
 		read(idx, 45*time.Minute, nil)

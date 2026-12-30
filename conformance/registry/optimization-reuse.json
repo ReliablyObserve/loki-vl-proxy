@@ -526,6 +526,27 @@
     ]
   },
   {
+    "mechanism": "recent-label-overlap",
+    "package": "internal/proxy",
+    "helper": "recentLabelProof",
+    "uses": [
+      {
+        "family": "unfiltered label names",
+        "callers": ["label_handlers.go#handleLabels"],
+        "case": "semantics/short-label-inventory-history",
+        "test": "TestRecentLabelNamesBracketedWindows"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "series and label values",
+        "status": "excluded",
+        "reason": "An unfiltered name set spanning a gap establishes neither distinct streams nor values inside it.",
+        "case": "semantics/short-label-inventory-history"
+      }
+    ]
+  },
+  {
     "mechanism": "metadata-segments",
     "package": "internal/proxy",
     "helper": "planInventorySegments",
