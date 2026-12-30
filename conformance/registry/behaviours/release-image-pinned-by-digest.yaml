@@ -29,7 +29,7 @@ decisions:
     why: |
       The digest decides what runs. A tag the operator did not set could name
       another release than the pinned digest.
-    evidence: 'TestProxyImageReference, TestProxyImageDigestRejected, TestEveryImageUsesTheHelper, test_collect_release_assets.py; helm template output without image.digest identical to the previous chart (2026-11-26)'
+    evidence: 'TestProxyImageReference, TestProxyImageDigestRejected, TestEveryImageUsesTheHelper, the release asset tests of test/ciworkflows; helm template output without image.digest identical to the previous chart (2026-11-26)'
     code: [charts/loki-vl-proxy/templates/_helpers.tpl, charts/loki-vl-proxy/templates/deployment.yaml, charts/loki-vl-proxy/templates/tests/test-connection.yaml]
     tests: [TestProxyImageReference, TestProxyImageDigestRejected, TestEveryImageUsesTheHelper]
     quality: 'The default render is unchanged; a malformed or doubled digest fails rendering.'

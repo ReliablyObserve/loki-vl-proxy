@@ -70,17 +70,9 @@ func TestFleet_IdentityFoldHoursReachPeers(t *testing.T) {
 		}
 		sameAsLoki := func(label string, got []byte, moved int) {
 			t.Helper()
-			deadline := time.Now().Add(4 * time.Minute)
-			for {
-				loki := fleetGet(t, fleetLokiURL, "/loki/api/v1/query_range?"+form(moved))
-				err := sameMatrix(got, loki)
-				if err == nil {
-					return
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("%s against Loki: %v", label, err)
-				}
-				time.Sleep(2 * time.Second)
+			loki := fleetGet(t, fleetLokiURL, "/loki/api/v1/query_range?"+form(moved))
+			if err := sameMatrix(got, loki); err != nil {
+				t.Fatalf("%s against Loki: %v", label, err)
 			}
 		}
 		waitStored := func(idx int, before float64) {
@@ -218,6 +210,9 @@ func ingestFoldHoursFixture(t *testing.T, app string, s0 time.Time) {
 		}
 		body := fleetGet(t, fleetVLURL, "/select/logsql/query?"+params.Encode())
 		if json.Unmarshal(body, &row) == nil && row.N == strconv.Itoa(2*3600) {
+			// A partial range result can stay in Loki's cache after the flush.
+			// Check input visibility independently before asking for any matrix.
+			waitLokiSourceCount(t, fmt.Sprintf(`{app=%q}`, app), "2h", s0.Add(2*time.Hour), 2*3600)
 			return
 		}
 		if time.Now().After(deadline) {

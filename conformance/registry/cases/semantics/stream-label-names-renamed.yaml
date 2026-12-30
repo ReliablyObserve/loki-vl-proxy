@@ -35,6 +35,12 @@ why: |
   never served; the fleet test for it is
   TestFleet_StreamLabelNamesVerbatimAcrossReplicas.
 
+  TestStreamLabelNamesConcurrentClientsCoalesce compares eight simultaneous
+  requests with a single request on the same one-hour range. End the range
+  one full minute behind the inventory seal so both clients read the same
+  buckets even when the comparison crosses a minute boundary. The burst
+  must return the same answers with no more VictoriaLogs calls.
+
   The name a stream label has when Loki cannot hold the name pushed (a dot or
   a dash, reachable only through OTLP index labels) keeps the earlier rule.
   VictoriaLogs calls: none added; the stream field names the translator
