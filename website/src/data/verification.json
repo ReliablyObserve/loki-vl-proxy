@@ -1,11 +1,11 @@
 {
- "commit": "38837e9a951b",
- "date": "2026-12-29",
+ "commit": "0aea83cf614b",
+ "date": "2026-12-30",
  "errors": {
   "recorded": {
    "comparable_rows": 248,
-   "matching_rows": 242,
-   "known_differences": 6,
+   "matching_rows": 243,
+   "known_differences": 5,
    "known_leaks": 0
   },
   "live": {
@@ -66,20 +66,20 @@
  },
  "red": true,
  "registry": {
-  "cases": 764,
+  "cases": 770,
   "by_status": {
    "documented": 22,
-   "fixed": 325,
+   "fixed": 330,
    "no gap": 130,
-   "open": 270,
+   "open": 271,
    "owner-kept": 9,
    "upstream": 8
   },
   "open_by_impact": {
-   "api-only": 38,
+   "api-only": 37,
    "drilldown-visible": 18,
    "edge": 63,
-   "explore-visible": 148,
+   "explore-visible": 150,
    "grafana-datasource": 3
   }
  },
@@ -92,8 +92,7 @@
   "differences_by_kind": {
    "VictoriaLogs rejects the translator text": 383,
    "accepted, translation fails": 32,
-   "error text differs": 24,
-   "error text differs, rejected at translation": 12,
+   "error text differs": 23,
    "proxy accepts, Loki rejects": 23,
    "proxy rejects, Loki accepts": 10,
    "tree fact differs: binary operation": 17,
@@ -103,8 +102,8 @@
   },
   "live_check": {
    "conclusion": "success",
-   "date": "2026-12-29",
-   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/52434816358",
+   "date": "2026-12-30",
+   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/52704934153",
    "workflow": "query-corpus.yaml"
   },
   "recorded_file": "conformance/registry/grammar-sweep.json"
