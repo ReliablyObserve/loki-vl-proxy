@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -270,17 +271,6 @@ func (p *Proxy) logfmtFilterClassFor(ctx context.Context, plan *orderedJSONMetri
 	return class, true
 }
 
-// logfmtFilterClassAdmits reports whether a range request of the plan is answered by the class (the stats pushdown
-// with the body scan on): a Logs Drilldown request of the plan then takes the class's route, as every other client's
-// does, instead of the native count Drilldown's other logfmt metrics keep.
-func (p *Proxy) logfmtFilterClassAdmits(ctx context.Context, plan *orderedJSONMetricPlan) bool {
-	if !p.detectedLevelBodyScan || !plan.logfmtFilterPlanShape() {
-		return false
-	}
-	_, ok := p.logfmtFilterClassFor(ctx, plan, false)
-	return ok
-}
-
 // logfmtFilterDrilldownResponseVersion fences the Logs Drilldown range answers of a logfmt sum grouped by
 // detected_level, which the bare native count gave for the class's shape before such a request took the class's route
 // (semantics/logfmt-filter-native-guards). It is on the range sites only (the class answers no instant request),
@@ -288,18 +278,39 @@ func (p *Proxy) logfmtFilterClassAdmits(ctx context.Context, plan *orderedJSONMe
 const logfmtFilterDrilldownResponseVersion = "@logfmt-filter-drilldown-v1:"
 
 // logfmtFilterDrilldownFence is the fence of a Logs Drilldown range request whose parsed tree holds a sum grouped by
-// detected_level over a range over `| logfmt` (the class's shape, also inside a transform or a ranking). It fires on
-// more than the changed answers (a Drilldown logfmt volume outside the class), which costs such a request one cold
-// miss; other clients' keys and the instant sites' keys do not change.
+// detected_level over a range over `| logfmt` without `| json` (the class's shape, also inside a transform, a ranking
+// or a binary operation). It fires on more than the changed answers (a Drilldown logfmt volume outside the class's
+// shape), which costs such a request one cold miss; other clients' keys and the instant sites' keys do not change.
 func logfmtFilterDrilldownFence(r *http.Request, query string, logfmtWord bool, site responseKeySite) string {
 	if !logfmtWord || site != responseKeyCompatQueryRange && site != responseKeyInnerQueryRange || r == nil || !isGrafanaDrilldownRequest(r) ||
 		!strings.Contains(query, detectedLevelLabel) {
 		return ""
 	}
-	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && holdsLevelLogfmtSum(expr) {
+	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && holdsLogfmtLevelVolume(expr) {
 		return logfmtFilterDrilldownResponseVersion
 	}
 	return ""
+}
+
+// holdsLogfmtLevelVolume reports whether the tree holds a sum by detected_level (not without) of a range aggregation
+// over a log query with a logfmt parser and no json parser, under vector aggregations, binary operations and typed
+// calls (label_replace).
+func holdsLogfmtLevelVolume(expr logqlpkg.Expr) bool {
+	switch n := expr.(type) {
+	case *logqlpkg.VectorAggregation:
+		if n.Op == logqlpkg.VectorSum && n.Grouping != nil && !n.Grouping.Without && containsString(n.Grouping.Labels, detectedLevelLabel) {
+			if ra, ok := n.Inner.(*logqlpkg.RangeAggregation); ok {
+				lq, ok := ra.Inner.(*logqlpkg.LogQuery)
+				return ok && pipelineHasParserStageOf(lq.Pipeline, false, true) && !pipelineHasParserStageOf(lq.Pipeline, true, false)
+			}
+		}
+		return holdsLogfmtLevelVolume(n.Inner)
+	case *logqlpkg.BinOpExpr:
+		return holdsLogfmtLevelVolume(n.Left) || holdsLogfmtLevelVolume(n.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return n.Typed && n.Inner != nil && holdsLogfmtLevelVolume(n.Inner)
+	}
+	return false
 }
 
 // counted is the counted condition of the class's stats: the clean rows that pass the filter.

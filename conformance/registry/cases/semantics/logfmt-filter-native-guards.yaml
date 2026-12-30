@@ -38,13 +38,16 @@ why: |
   so the line counted under error (4 per minute against Loki's 2); a repeated
   key read its last value. Loki reads no pair from the open quote on and
   keeps a repeated key's first value. Explore's request of the same query
-  answered Loki's series. A Drilldown range request the class admits now
-  takes the class's route, and its series limit is applied to the class's
-  answer as the request's limit mode says. Held by the generated
-  differential TestLogfmtFilterDrilldownMatchesLoki (the case's lines and
-  lines generated around the key from the neighbouring hazards; count, rate,
-  bytes and bytes rate; three steps; with and without the Drilldown tag;
-  lowering on and off; VictoriaLogs v1.49.0 and v1.56.0).
+  answered Loki's series. A Drilldown range request of the class's shape now
+  takes Explore's route: the class where it admits the plan, the parse-risk
+  probe where it refuses it (a regexp that reads a space), and the series
+  limit cuts the merged answer as the request's limit mode says. Held by the
+  generated differential TestLogfmtFilterDrilldownMatchesLoki (the case's
+  lines and lines generated around the key from the neighbouring hazards;
+  count, rate, bytes and bytes rate; a regexp the class refuses; three steps;
+  with and without the Drilldown tag; lowering on and off; a series limit row
+  with Explore's 400 and Drilldown's partial answer; VictoriaLogs v1.49.0 and
+  v1.56.0).
 request:
   method: GET
   path: /loki/api/v1/query_range

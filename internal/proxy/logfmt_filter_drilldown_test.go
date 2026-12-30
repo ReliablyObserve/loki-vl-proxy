@@ -57,32 +57,40 @@ func FuzzLogfmtFilterDrilldownFence(f *testing.F) {
 	})
 }
 
-// A Logs Drilldown range request whose plan the logfmt filter class admits is sent to the class, as Explore's is; a
-// Drilldown request of another logfmt plan, and any request with the body scan off, keeps Drilldown's native count.
+// The logfmt filter class admits a Logs Drilldown request of its shape, as it admits Explore's (the class's answer
+// meets the series limit in the request's limit mode), and refuses what it refuses for every client; a plan outside
+// the shape is not sent to the class's route.
 //
 // conformance: semantics/logfmt-filter-native-guards
 func TestLogfmtFilterClassAdmitsDrilldown(t *testing.T) {
 	p := newTestProxy(t, "http://127.0.0.1:1")
 	drilldown := context.WithValue(context.Background(), seriesLimitScopeKey{}, &seriesLimitScope{drilldown: true})
 	for _, c := range []struct {
-		q    string
-		want bool
+		q            string
+		shape, class bool
 	}{
-		{`sum by (detected_level) (count_over_time({app="x"} | logfmt | caller!="" [1m]))`, true},
-		{`sum by (detected_level) (count_over_time({app="x"} | logfmt | caller="a.go:1" [1m]))`, true},
-		{`sum by (detected_level) (rate({app="x"} | logfmt | caller=~"a.*" [1m]))`, true},
-		{`sum by (detected_level) (count_over_time({app="x"} | logfmt [1m]))`, false},
-		{`sum by (caller) (count_over_time({app="x"} | logfmt | caller!="" [1m]))`, false},
-		{`sum by (detected_level) (count_over_time({app="x"} | logfmt | caller!="" | k="v" [1m]))`, false},
+		{`sum by (detected_level) (count_over_time({app="x"} | logfmt | caller!="" [1m]))`, true, true},
+		{`sum by (detected_level) (count_over_time({app="x"} | logfmt | caller="a.go:1" [1m]))`, true, true},
+		{`sum by (detected_level) (rate({app="x"} | logfmt | caller=~"a.*" [1m]))`, true, true},
+		{`sum by (detected_level) (count_over_time({app="x"} | logfmt | caller=~"a.go:1| x" [1m]))`, true, false},
+		{`sum by (detected_level) (count_over_time({app="x"} | logfmt [1m]))`, false, false},
+		{`sum by (caller) (count_over_time({app="x"} | logfmt | caller!="" [1m]))`, false, false},
+		{`sum by (detected_level) (count_over_time({app="x"} | logfmt | caller!="" | k="v" [1m]))`, false, false},
 	} {
 		plan, ok := compileOrderedMetric(c.q, true)
-		if got := ok && p.logfmtFilterClassAdmits(drilldown, plan); got != c.want {
-			t.Errorf("%s: admitted %t, want %t", c.q, got, c.want)
+		shape := ok && plan.logfmtFilterPlanShape()
+		if shape != c.shape {
+			t.Errorf("%s: class shape %t, want %t", c.q, shape, c.shape)
+			continue
 		}
-	}
-	p.detectedLevelBodyScan = false
-	plan, _ := compileOrderedMetric(`sum by (detected_level) (count_over_time({app="x"} | logfmt | caller!="" [1m]))`, true)
-	if p.logfmtFilterClassAdmits(drilldown, plan) {
-		t.Error("admitted with the body scan off")
+		if !shape {
+			continue
+		}
+		if _, class := p.logfmtFilterClassFor(drilldown, plan, false); class != c.class {
+			t.Errorf("%s: the class admits the Drilldown request %t, want %t", c.q, class, c.class)
+		}
+		if _, class := p.logfmtFilterClassFor(context.Background(), plan, false); class != c.class {
+			t.Errorf("%s: the class admits the Explore request %t, want %t", c.q, class, c.class)
+		}
 	}
 }

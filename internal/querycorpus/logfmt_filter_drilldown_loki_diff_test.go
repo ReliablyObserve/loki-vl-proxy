@@ -25,8 +25,10 @@ import (
 //     seconds over the hour and 20 minutes before it. Every line opens with `level=<L>`, so the level Loki's push
 //     stores is L whatever follows (its logfmt reader returns the first level key at once; recorded for
 //     `level=info level=error` and `level=warn msg="oops` in ../proxy/testdata/detected_level_golden.json).
-//   - Queries: the case's three filters under count_over_time, and the class's other functions (rate,
-//     bytes_over_time, bytes_rate) under one filter each.
+//   - Queries: the case's three filters under count_over_time, the class's other functions (rate,
+//     bytes_over_time, bytes_rate) under one filter each, and a regexp the class refuses (a space in it).
+//   - A series limit row (logfmtFilterDrilldownLimitQuery): the class's merged answer at Loki's limit, Explore's
+//     400 and Drilldown's partial answer.
 //   - Requests: the hour at step = range, step < range and step > range, each with and without the Drilldown source
 //     tag, with the query plan's lowering on and off.
 //
@@ -60,6 +62,7 @@ func TestLogfmtFilterDrilldownMatchesLoki(t *testing.T) {
 		}
 		queries = append(queries, mq)
 	}
+	queries = append(queries, logfmtFilterDrilldownLimitQuery(t))
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, path, queries)
 	}
@@ -72,7 +75,7 @@ func TestLogfmtFilterDrilldownMatchesLoki(t *testing.T) {
 		for _, prof := range diffProfiles() {
 			for _, mr := range mq.reqs {
 				want, ok := rec.Loki[mr.kind]
-				if !ok || want.Status != 200 {
+				if !ok || want.Status != 200 && mq.maxSeries == 0 {
 					t.Fatalf("%s %s: no successful Loki answer recorded", mq.q, mr.kind)
 				}
 				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
@@ -88,6 +91,47 @@ func TestLogfmtFilterDrilldownMatchesLoki(t *testing.T) {
 	}
 }
 
+// logfmtFilterDrilldownLimit is the query of the series limit row (logfmtFilterDrilldownLimitQuery).
+const logfmtFilterDrilldownLimit = `sum by (detected_level) (count_over_time({app="lfd-limit"} | logfmt | caller!="" [1m]))`
+
+// logfmtFilterDrilldownLimitQuery is the class's query at a series limit of 2 (Loki's max_query_series and the
+// proxy's -max-stats-query-series) over four levels that first appear 15 minutes apart, so the series past the limit
+// is new at one step and Loki's cut is deterministic: Explore's request gets Loki's 400, Drilldown's the partial
+// answer with Loki's warning. The info lines alternate a clean line with one whose quote never closes before a
+// second level key, and the warn lines repeat the key, so the class's merged answer (clean counts plus the row
+// evaluator's buckets) is what the limit cuts.
+func logfmtFilterDrilldownLimitQuery(t *testing.T) metricQuery {
+	t.Helper()
+	plan, err := planOfText(logfmtFilterDrilldownLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix := metricFixture{Streams: []map[string]string{{"app": "lfd-limit"}}}
+	start := metricEnd.Add(-metricWindow)
+	for i, level := range []string{"info", "warn", "error", "debug"} {
+		lines := []string{"level=" + level + " msg=ok caller=a.go:1"}
+		switch level {
+		case "info":
+			lines = append(lines, `level=info msg=open caller="a.go:1 level=error`)
+		case "warn":
+			lines = append(lines, "level=warn msg=dup caller=a.go:1 caller=z.go:9")
+		}
+		for at, k := start.Add(time.Duration(i)*15*time.Minute+time.Second), 0; !at.After(metricEnd); at, k = at.Add(20*time.Second), k+1 {
+			fix.Entries = append(fix.Entries, metricEntry{TS: at.UnixNano() + int64(i), Line: lines[k%len(lines)], LokiLevel: level})
+		}
+	}
+	mq := metricQuery{q: logfmtFilterDrilldownLimit, id: queryID("logql", logfmtFilterDrilldownLimit), plan: plan, fix: fix, maxSeries: 2}
+	form := url.Values{"query": {logfmtFilterDrilldownLimit}, "step": {"60"},
+		"start": {start.Format(time.RFC3339)}, "end": {metricEnd.Format(time.RFC3339)}}
+	for _, drilldown := range []bool{false, true} {
+		for _, off := range []bool{false, true} {
+			mq.reqs = append(mq.reqs, metricRequest{kind: fmt.Sprintf("limit=2 drilldown=%t lowering=%t", drilldown, !off),
+				form: form, drilldown: drilldown, loweringOff: off, seriesLimit: 2})
+		}
+	}
+	return mq
+}
+
 var logfmtFilterDrilldownQueries = []string{
 	`sum by (detected_level) (count_over_time({app="lfd"} | logfmt | caller!="" [1m]))`,
 	`sum by (detected_level) (count_over_time({app="lfd"} | logfmt | caller="a.go:1" [1m]))`,
@@ -95,6 +139,9 @@ var logfmtFilterDrilldownQueries = []string{
 	`sum by (detected_level) (rate({app="lfd"} | logfmt | caller!="" [1m]))`,
 	`sum by (detected_level) (bytes_over_time({app="lfd"} | logfmt | caller="a.go:1" [1m]))`,
 	`sum by (detected_level) (bytes_rate({app="lfd"} | logfmt | caller=~"a.*" [1m]))`,
+	// A regexp that reads a space: the class refuses it (logfmtRegexpUTF8Safe), and the request takes the parse-risk
+	// probe's route, Drilldown's as Explore's.
+	`sum by (detected_level) (count_over_time({app="lfd"} | logfmt | caller=~"a.go:1| x" [1m]))`,
 }
 
 // logfmtFilterDrilldownLines are the case's seven lines (test/casefixtures, logfmt-filter-guards) and lines generated
