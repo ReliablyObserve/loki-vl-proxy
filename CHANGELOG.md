@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Reuse recent label names when a shifted or narrower Explore window overlaps a range with stream activity confirmed on both sides. The freshness limit stays the same.
+- Reuse recent label names when a shifted or narrower Explore window overlaps a range with stream activity confirmed on both sides. Overlapping short windows can share a fresh read after expiry. The freshness limit stays the same.
 
 ## [2.504.0] - 2026-12-29
 

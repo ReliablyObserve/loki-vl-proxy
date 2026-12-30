@@ -32,16 +32,20 @@ func (p *Proxy) recentLabelProof(r *http.Request) (string, []byte) {
 		return "", nil
 	}
 	key := p.canonicalReadCacheKey("labels", r.Header.Get("X-Scope-OrgID"), labelWindowRequest(r, "", ""), "@label-cuts-v2")
-	raw, _, _, ok := p.cacheGetWithAge(r.Context(), p.cache, key)
+	return key, p.cachedLabelSpan(r.Context(), key, r.FormValue("start"), r.FormValue("end"))
+}
+
+func (p *Proxy) cachedLabelSpan(ctx context.Context, key, start, end string) []byte {
+	raw, _, _, ok := p.cacheGetWithAge(ctx, p.cache, key)
 	if !ok || len(raw) <= 16 {
-		return key, nil
+		return nil
 	}
 	left, right := int64(binary.BigEndian.Uint64(raw)), int64(binary.BigEndian.Uint64(raw[8:]))
-	a, b, ok := parseLokiTimeRangeToUnixNano(r.FormValue("start"), r.FormValue("end"))
+	a, b, ok := parseLokiTimeRangeToUnixNano(start, end)
 	if !ok || left <= 0 || left > right || floorToMillisecond(a) > right || floorToMillisecond(b) < left {
-		return key, nil
+		return nil
 	}
-	return key, raw[16:]
+	return raw[16:]
 }
 
 func (p *Proxy) storeRecentLabelProof(key string, listing *activeLabelListing, body []byte, ttl time.Duration) {
@@ -173,4 +177,48 @@ func reportRecentLabelCache(ctx context.Context, hit bool) {
 
 func (p *Proxy) prefetchLabelInventory(r *http.Request, recent bool) bool {
 	return !recent || !p.labelNamesActiveIndex && isHourlyLabelRequest(r)
+}
+
+// A concurrent Explore request can fill the local proof while this
+// request waits. Share only the notification, never the other request's
+// answer or failure. Identical windows already share their exact fetch.
+type labelObservation struct {
+	start, end int64
+	done       chan struct{}
+}
+
+func (p *Proxy) observeLabelWindow(ctx context.Context, key, start, end string) (func(), []byte) {
+	if key == "" || p.metadataEdgeRefreshBudget <= 0 || p.recentTailRefreshMaxStaleness <= 0 || p.cacheTTLLabels <= 0 {
+		return nil, nil
+	}
+	a, b, ok := parseLokiTimeRangeToUnixNano(start, end)
+	if !ok || b-a >= int64(time.Hour) {
+		return nil, nil
+	}
+	s := &p.metadataEdges
+	s.mu.Lock()
+	prior := s.labelReads[key]
+	if prior != nil {
+		s.mu.Unlock()
+		if (a == prior.start && b == prior.end) || b <= prior.start || a >= prior.end {
+			return nil, nil
+		}
+		p.waitForMetadataReads(ctx, []chan struct{}{prior.done})
+		if ctx.Err() != nil {
+			return nil, nil
+		}
+		return nil, p.cachedLabelSpan(ctx, key, start, end)
+	}
+	if s.labelReads == nil {
+		s.labelReads = make(map[string]*labelObservation)
+	}
+	read := &labelObservation{start: a, end: b, done: make(chan struct{})}
+	s.labelReads[key] = read
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		delete(s.labelReads, key)
+		close(read.done)
+		s.mu.Unlock()
+	}, nil
 }

@@ -48,6 +48,8 @@ type metadataEdgeState struct {
 	stop      context.CancelFunc
 	wg        sync.WaitGroup
 	refreshes singleflight.Group
+	// At most one observation to wait for per local label proof key.
+	labelReads map[string]*labelObservation
 	// Detached Drilldown refreshes running (drilldown_answer_budget.go):
 	// view (last-answer key) -> its read, and the count per tenant.
 	ddInflight       map[string]drilldownInflight

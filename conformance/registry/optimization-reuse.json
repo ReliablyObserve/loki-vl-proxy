@@ -547,6 +547,33 @@
     ]
   },
   {
+    "mechanism": "metadata-read-wait",
+    "package": "internal/proxy",
+    "helper": "waitForMetadataReads",
+    "uses": [
+      {
+        "family": "unfiltered label names",
+        "callers": ["label_active_window.go#observeLabelWindow"],
+        "case": "semantics/short-label-inventory-history",
+        "test": "TestRecentLabelNamesConcurrentWindows"
+      },
+      {
+        "family": "inventory prefetch",
+        "callers": ["metadata_inventory.go#waitForInventoryFills"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventory_MovedWindowJoinsTheRunningPrefetch"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "peer reads",
+        "status": "excluded",
+        "reason": "A local completion signal cannot establish the freshness of another replica's observation.",
+        "case": "semantics/short-label-inventory-history"
+      }
+    ]
+  },
+  {
     "mechanism": "metadata-segments",
     "package": "internal/proxy",
     "helper": "planInventorySegments",

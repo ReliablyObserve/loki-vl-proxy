@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -325,5 +327,175 @@ func TestRecentLabelNamesBracketedWindows(t *testing.T) {
 				t.Fatalf("outside %v reused proof", window)
 			}
 		}
+	}
+}
+
+// conformance: semantics/short-label-inventory-history, quality/metadata-bounded-staleness
+func TestRecentLabelNamesConcurrentWindows(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		later     bool
+		early     bool
+		wantCalls int
+	}{
+		{"bracketed", true, false, 3},
+		{"unproven", false, false, 6},
+		{"one-sided", false, true, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			end := time.Now().UTC().Truncate(time.Minute).Add(-5 * time.Minute)
+			start := end.Add(-15 * time.Minute)
+			vl := &fakeVictoriaLogs{}
+			vl.add(fakeVLRow{ts: start.Add(-time.Minute).UnixNano(), stream: map[string]string{"app": "yes"}})
+			vl.add(fakeVLRow{ts: start.UnixNano(), stream: map[string]string{"pod": "yes"}})
+			if tc.later {
+				vl.add(fakeVLRow{ts: end.Add(time.Minute).UnixNano(), stream: map[string]string{"job": "yes"}})
+			}
+			entered := make(chan struct{}, 3)
+			release := make(chan struct{})
+			open := sync.OnceFunc(func() { close(release) })
+			p := newInventoryTestProxy(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/select/logsql/stream_field_names" {
+					select {
+					case entered <- struct{}{}:
+					default:
+					}
+					<-release
+				}
+				vl.ServeHTTP(w, r)
+			}), 4)
+			defer open()
+			p.metadataInventoryPrefetch = false
+			p.metadataMaxStaleness = 10 * time.Second
+			p.metadataEdgeRefreshBudget = 5 * time.Second
+			read := func(ctx context.Context, shift time.Duration) *httptest.ResponseRecorder {
+				a, b := start.Add(shift).UnixNano(), end.Add(shift).UnixNano()
+				req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/loki/api/v1/labels?start="+strconv.FormatInt(a, 10)+"&end="+strconv.FormatInt(b, 10), nil)
+				req.Header.Set("X-Scope-OrgID", "0")
+				w := httptest.NewRecorder()
+				p.handleLabels(w, req)
+				return w
+			}
+			first, second := make(chan *httptest.ResponseRecorder, 1), make(chan *httptest.ResponseRecorder, 1)
+			go func() { first <- read(t.Context(), 0) }()
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("leader did not start")
+			}
+			follow := &mixedStatsNotifyingContext{Context: t.Context(), entered: make(chan struct{})}
+			shift := time.Minute
+			if tc.early {
+				shift = -shift
+			}
+			go func() { second <- read(follow, shift) }()
+			select {
+			case <-follow.entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("second request did not wait")
+			}
+			open()
+			a, b := <-first, <-second
+			if a.Code != http.StatusOK || b.Code != http.StatusOK || !strings.Contains(a.Body.String(), `"pod"`) {
+				t.Fatalf("first %d %s, second %d %s", a.Code, a.Body, b.Code, b.Body)
+			}
+			want := a.Body.String()
+			if tc.wantCalls == 6 {
+				want = "{\"status\":\"success\"}\n"
+			}
+			if b.Body.String() != want {
+				t.Fatalf("shifted %q, want %q", b.Body.String(), want)
+			}
+			if calls, _ := vl.reset(); calls["/select/logsql/stream_field_names"] != tc.wantCalls {
+				t.Fatalf("VL calls %v, want %d", calls, tc.wantCalls)
+			}
+			if len(p.metadataEdges.labelReads) != 0 {
+				t.Fatal("retained a completed read")
+			}
+		})
+	}
+}
+
+// conformance: semantics/short-label-inventory-history, quality/metadata-bounded-staleness
+func TestRecentLabelObservationLimits(t *testing.T) {
+	p := newMemoryInventoryProxy(t, &fakeVictoriaLogs{}, 10*time.Second)
+	end := time.Now().Truncate(time.Second)
+	bound := func(minutes int) string {
+		return strconv.FormatInt(end.Add(time.Duration(minutes)*time.Minute).UnixNano(), 10)
+	}
+	finish, _ := p.observeLabelWindow(t.Context(), "a", bound(-15), bound(0))
+	if finish == nil {
+		t.Fatal("missing initial read")
+	}
+	defer finish()
+	other, _ := p.observeLabelWindow(t.Context(), "b", bound(-14), bound(1))
+	if other == nil {
+		t.Fatal("different scope waited")
+	}
+	other()
+	for _, window := range [][2]int{{-15, 0}, {-30, -15}, {0, 10}, {-59, 1}} {
+		ctx := &mixedStatsNotifyingContext{Context: t.Context(), entered: make(chan struct{})}
+		release, body := p.observeLabelWindow(ctx, "a", bound(window[0]), bound(window[1]))
+		if release != nil || body != nil {
+			t.Fatal("unexpected observation", window)
+		}
+		select {
+		case <-ctx.entered:
+			t.Fatal("unexpected wait", window)
+		default:
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if done, body := p.observeLabelWindow(ctx, "a", bound(-14), bound(1)); done != nil || body != nil {
+		t.Fatal("cancelled wait reused data")
+	}
+	for _, budget := range []time.Duration{0, time.Millisecond} {
+		p.metadataEdgeRefreshBudget = budget
+		if done, body := p.observeLabelWindow(t.Context(), "a", bound(-14), bound(1)); done != nil || body != nil {
+			t.Fatal("budget exhaustion reused data")
+		}
+	}
+}
+
+// conformance: semantics/short-label-inventory-history, quality/metadata-bounded-staleness
+func TestRecentLabelObservationWithoutProof(t *testing.T) {
+	for _, tc := range []string{"failure", "expired", "empty"} {
+		t.Run(tc, func(t *testing.T) {
+			p := newMemoryInventoryProxy(t, &fakeVictoriaLogs{}, 10*time.Second)
+			p.metadataEdgeRefreshBudget = 5 * time.Second
+			end := time.Now().Truncate(time.Second)
+			start := end.Add(-15 * time.Minute)
+			a, b := strconv.FormatInt(start.UnixNano(), 10), strconv.FormatInt(end.UnixNano(), 10)
+			finish, _ := p.observeLabelWindow(t.Context(), "scope", a, b)
+			if finish == nil {
+				t.Fatal("missing initial read")
+			}
+			release := sync.OnceFunc(finish)
+			defer release()
+			ctx := &mixedStatsNotifyingContext{Context: t.Context(), entered: make(chan struct{})}
+			result := make(chan []byte, 1)
+			go func() {
+				_, body := p.observeLabelWindow(ctx, "scope", a, strconv.FormatInt(end.Add(-time.Minute).UnixNano(), 10))
+				result <- body
+			}()
+			select {
+			case <-ctx.entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no waiter")
+			}
+			span := &activeLabelListing{at: time.Now(), left: start.UnixNano(), right: end.UnixNano()}
+			switch tc {
+			case "expired":
+				span.at = span.at.Add(-time.Hour)
+				p.storeRecentLabelProof("scope", span, lokiLabelsResponse([]string{"pod"}), time.Minute)
+			case "empty":
+				p.storeRecentLabelProof("scope", span, lokiLabelsResponse(nil), time.Minute)
+			}
+			release()
+			if body := <-result; body != nil {
+				t.Fatalf("reused %q", body)
+			}
+		})
 	}
 }

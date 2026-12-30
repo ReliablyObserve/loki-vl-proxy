@@ -1336,6 +1336,8 @@ The lookup applies to `GET /loki/api/v1/labels` with explicit `start` and `end`,
 
 For the default policy, a shifted range can reuse a complete listing when it contains a boundary with observed rows on both sides. If the proxy found rows before the start and at or after the end, it can reuse the list for any eligible range that intersects that interval, including a narrower range entirely inside it. The proxy keeps this evidence in its local memory cache. It expires at the earliest of half the label TTL, `-metadata-max-staleness` and `-recent-tail-refresh-max-staleness`, measured from the start of the read. A cache hit does not extend it. Setting `-metadata-max-staleness=0` disables this reuse. A range outside the evidence needs a separate lookup.
 
+When several overlapping windows shorter than an hour need a fresh listing, the default policy can wait up to `-metadata-edge-refresh-budget` for another read on the same replica and in the same access scope. Each request checks its own bounds and freshness before using the list. If the read fails or provides insufficient evidence, the request proceeds with its own lookup. Setting the budget to zero disables this wait and also affects other metadata refreshes.
+
 Ranges longer than an hour use the ordinary inventory in both modes. Choose the active index when you want to browse names held by live streams even in an empty range. Loki can change which names it returns when it flushes data and publishes an index. The proxy sees event timestamps in VictoriaLogs and cannot observe that transition in another system. See [the Explore example](real-life-scenarios.md#recent-label-names-in-explore).
 
 #### Label inventory

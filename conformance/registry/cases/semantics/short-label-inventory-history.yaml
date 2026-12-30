@@ -20,6 +20,10 @@ why: |
   and narrow inside the gap. Check the same sorted names with no VL
   calls. Move outside the evidence and require a new read. A row inside
   the original window alone cannot establish both boundaries.
+  Hold the first listing while a second overlapping window arrives.
+  Recheck the second window after the first finishes. Expect three VL
+  reads in total for a proven shift and six for an unproven one. Also
+  test cancellation, separate scopes, failed reads and a zero wait budget.
   A multi-day backfill can publish names older than the three-hour event
   horizon in the same index. Keep this gap separate from cache hits.
   VictoriaLogs alone does not report external publication events.
@@ -56,7 +60,7 @@ gap:
   area: 'internal/proxy/label_active_window.go and internal/proxy/label_handlers.go'
   loki: 'The active stream set can answer outside the bounds of a published index.'
   proxy: 'Uses event-time evidence by default or a live horizon with -label-names-active-index. Cannot infer a remote flush.'
-  planned_test: 'TestLabelsActiveStreamsOnShortWindows, TestRecentLabelNamesOverlapAndScope, TestRecentLabelNamesAuth, TestRecentLabelNamesShiftRequiresOverlapProof, TestRecentLabelNamesBracketedWindows, TestFleet_RecentLabelNamesRespectWindow, TestRecentLabelNamesGuard, TestRecentLabelNamesCacheTelemetry and TestRecentLabelNamesGenericFallbackKeepsRequestedBounds'
+  planned_test: 'TestLabelsActiveStreamsOnShortWindows, TestRecentLabelNamesOverlapAndScope, TestRecentLabelNamesAuth, TestRecentLabelNamesShiftRequiresOverlapProof, TestRecentLabelNamesBracketedWindows, TestRecentLabelNamesConcurrentWindows, TestRecentLabelObservationLimits, TestRecentLabelObservationWithoutProof, TestFleet_RecentLabelNamesRespectWindow, TestRecentLabelNamesGuard, TestRecentLabelNamesCacheTelemetry and TestRecentLabelNamesGenericFallbackKeepsRequestedBounds'
   visual: explore-unpack-sum-count
   clusters: []
 perf:

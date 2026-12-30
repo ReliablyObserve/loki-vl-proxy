@@ -1088,6 +1088,11 @@ func (p *Proxy) waitForInventoryFills(ctx context.Context, keys []string) bool {
 			waits = append(waits, v.(chan struct{}))
 		}
 	}
+	return p.waitForMetadataReads(ctx, waits)
+}
+
+// Waiting never authorizes reuse. Each caller rechecks its own evidence.
+func (p *Proxy) waitForMetadataReads(ctx context.Context, waits []chan struct{}) bool {
 	if len(waits) == 0 || p.metadataEdgeRefreshBudget <= 0 {
 		return false
 	}

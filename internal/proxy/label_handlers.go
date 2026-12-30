@@ -114,6 +114,21 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 	// answer lists the labels, stores the answer and returns it; a near-now
 	// request may run it detached (serveMetadataEdge).
 	answer := func(ctx context.Context) ([]byte, error) {
+		// Join only inside the actual fetch. A request with a prior
+		// response keeps its original deadline for serving that response.
+		if proofKey != "" {
+			finish, body := p.observeLabelWindow(ctx, proofKey, startRaw, endRaw)
+			if finish != nil {
+				defer finish()
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if body != nil {
+				reportRecentLabelCache(ctx, true)
+				return body, nil
+			}
+		}
 		listing := &activeLabelListing{at: start}
 		if recent {
 			ctx = context.WithValue(ctx, activeLabelListingKey{}, listing)
