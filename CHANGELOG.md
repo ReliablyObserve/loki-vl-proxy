@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.507.0] - 2026-12-31
+
 ### Fixed
 
 - An aggregation over `max_over_time` (or another per-series range function) after a json
