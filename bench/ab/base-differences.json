@@ -9,6 +9,7 @@
   "nested-aggregation/N16 innermost without under by, tumbling": {"cause": "Loki reference undercounts the oldest buckets (one edge point fewer)", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
   "numeric-filter-guard/NG5 count, json status >= 1s (Loki: conversion error)": {"cause": "duration ordering retains the unmarked read: Loki rejects the failed conversion with LabelFilterErr while both proxy builds answer 200", "issue": 2205, "case": "semantics/label-filter-numeric-error-label"},
   "parenthesized-range-or-filters/PR1 count by level, parenthesised json": {"cause": "Loki's first reference undercounts a short bucket span; a fresh reference spelling matches both proxy builds at every differing point", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
-  "parser-sum/PS3 rate, json, logfmt, drop": {"cause": "Loki's first reference undercounts a short bucket span; a fresh reference spelling matches both proxy builds at every differing point", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"}
+  "parser-sum/PS3 rate, json, logfmt, drop": {"cause": "Loki's first reference undercounts a short bucket span; a fresh reference spelling matches both proxy builds at every differing point", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
+  "series-level-fine-step/F3 avg by service of rate, 20s step": {"cause": "Loki reference undercounts the oldest buckets: null at the first points of the 24h, 20 s window where both proxy builds answer the same value, and Loki's re-read of the same request counts other lines", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"}
  }
 }
