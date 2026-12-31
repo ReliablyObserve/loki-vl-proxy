@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An aggregation over `max_over_time` (or another per-series range function) after a json
+  extraction list, such as `sum by (app) (max_over_time({app="api"} | json duration_ms | unwrap duration_ms [5m]))`,
+  now reads step buckets on a range longer than the step, as a logfmt list does. It used to read
+  every log line of the window, which was slow and answered 500 over long ranges that Loki answers.
+
 ## [2.506.0] - 2026-12-30
 
 ### Security

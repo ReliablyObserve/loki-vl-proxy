@@ -133515,6 +133515,7 @@
       "warm_p50": 0.005
     }
   ],
+  "semantics/json-or-filter-error-drop-metric": [],
   "semantics/json-parser-error-conditional-unpack": [
     {
       "baseline": "release",
@@ -177840,6 +177841,7 @@
       "warm_p50": 0.013
     }
   ],
+  "semantics/unwrap-listed-json-key-long-window": [],
   "semantics/unwrap-listed-plain-key-long-window": [
     {
       "baseline": "release",
