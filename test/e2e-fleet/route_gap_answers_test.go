@@ -155,6 +155,9 @@ func ingestRouteGapFixture(t *testing.T, app string, s0 time.Time) {
 		}
 		body := fleetGet(t, fleetVLURL, "/select/logsql/query?"+params.Encode())
 		if json.Unmarshal([]byte(strings.TrimSpace(string(body))), &row) == nil && row.N == strconv.Itoa(len(values)) {
+			// A partial range result can stay in Loki's cache after the flush.
+			// Check input visibility independently before asking for any matrix.
+			waitLokiSourceCount(t, fmt.Sprintf(`{app=%q,kind="routegap"}`, app), "2h", s0.Add(2*time.Hour), len(values))
 			return
 		}
 		if time.Now().After(deadline) {

@@ -898,10 +898,12 @@ func waitLokiFixture(t *testing.T, fx fleetFixture) {
 // waitLokiSourceCount waits for input visibility independently of the metric under test.
 func waitLokiSourceCount(t *testing.T, selector, span string, at time.Time, lines int) {
 	t.Helper()
-	deadline := time.Now().Add(4 * time.Minute)
-	for {
+	started := time.Now()
+	deadline := started.Add(4 * time.Minute)
+	for polls := 1; ; polls++ {
 		lokiCount := lokiCountSelector(t, selector, span, at)
 		if lokiCount == lines {
+			t.Logf("Loki holds the %d fixture lines of %s after %v (%d polls)", lines, selector, time.Since(started).Round(time.Millisecond), polls)
 			return
 		}
 		if time.Now().After(deadline) {

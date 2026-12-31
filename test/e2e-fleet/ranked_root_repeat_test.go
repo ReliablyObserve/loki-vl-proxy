@@ -141,6 +141,9 @@ func ingestRankedRootFixture(t *testing.T, app string, s0 time.Time) {
 		}
 		body := fleetGet(t, fleetVLURL, "/select/logsql/query?"+params.Encode())
 		if json.Unmarshal([]byte(strings.TrimSpace(string(body))), &row) == nil && row.N == "1440" {
+			// A partial range result can stay in Loki's cache after the flush.
+			// Check input visibility independently before asking for any matrix.
+			waitLokiSourceCount(t, fmt.Sprintf(`{app=%q}`, app), "3h", s0.Add(2*time.Hour), 1440) // the first line is at s0 itself
 			return
 		}
 		if time.Now().After(deadline) {
