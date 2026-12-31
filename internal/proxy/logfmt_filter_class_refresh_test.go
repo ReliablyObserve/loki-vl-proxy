@@ -116,3 +116,60 @@ func TestUnstoredLevelProbeRemembersACleanWindow(t *testing.T) {
 		t.Fatalf("no probe outside the class's stored-level attempt: %v", got)
 	}
 }
+
+// The logfmt class's full parse-risk probe that its grace ends gives no verdict, and none is remembered, so it ran
+// again over every request of the window, each waiting for the grace (semantics/logfmt-filter-native-guards). The
+// window length it ran out of time on is now remembered per tenant and selector: a window as long or longer starts no
+// probe, a shorter one still does, and a proxy without the probe cache remembers nothing. A run of the route-parity
+// harness (deterministic probes) never reads the entry. TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki holds the
+// answers to Loki's.
+//
+// conformance: semantics/logfmt-filter-native-guards
+func TestClassLegacyProbeUndecidedSkipsTheProbe(t *testing.T) {
+	var calls int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+	}))
+	t.Cleanup(srv.Close)
+	p := newSlidingTestProxy(t, srv.URL)
+	plan := &orderedJSONMetricPlan{logfmtGuard: &logfmtFilterClass{key: "caller"}}
+	const base = `app:="payment-service"`
+	ctx := context.Background()
+	key := func(ctx context.Context) string {
+		return p.windowProbeKey(ctx, classLegacyUndecidedKeyPrefix+getOrgID(ctx)+":"+base+riskRestriction(ctx))
+	}
+	p.markClassLegacyProbeUndecided(key(ctx), 6*time.Hour)
+	for _, c := range []struct {
+		window time.Duration
+		want   bool
+	}{{6 * time.Hour, true}, {24 * time.Hour, true}, {time.Hour, false}} {
+		if got := p.classLegacyProbeUndecided(ctx, key(ctx), c.window); got != c.want {
+			t.Errorf("window %v: undecided %t, want %t", c.window, got, c.want)
+		}
+	}
+	other := context.WithValue(ctx, orgIDKey, "other")
+	if p.classLegacyProbeUndecided(other, key(other), 24*time.Hour) {
+		t.Error("another tenant reads the entry")
+	}
+	var running sync.WaitGroup
+	end := cache.Now()
+	lp, risky := p.startClassLegacyProbe(ctx, &running, plan, base, nil, nil, nil, nil, false, end.Add(-24*time.Hour), end)
+	running.Wait()
+	mu.Lock()
+	sent := calls
+	mu.Unlock()
+	if lp != nil || risky || sent != 0 {
+		t.Fatalf("a window remembered undecided started the probe (probe %v, risky %t, calls %d)", lp != nil, risky, sent)
+	}
+	if lp.wait() {
+		t.Fatal("no probe is no verdict")
+	}
+	p.parseRiskProbeCacheTTL = 0
+	p.markClassLegacyProbeUndecided(key(other), time.Hour)
+	if p.classLegacyProbeUndecided(other, key(other), 24*time.Hour) {
+		t.Error("a proxy without the probe cache remembered the window")
+	}
+}

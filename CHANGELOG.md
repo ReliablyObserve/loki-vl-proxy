@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`-parse-risk-probe-cache-ttl`), so a moved window checks only its new part and the
   part younger than `-parse-risk-probe-settle`. Answers are unchanged: a row the check
   misses is still found by the stored-level read, which then reads the level from the line.
+  The same requests no longer wait for a line-spelling check that cannot finish in its
+  150 ms grace on every request: once the grace ends one over a window, the check is left
+  out for windows as long for `-parse-risk-probe-cache-ttl` and the guarded count answers
+  at once, as it already did when the check ran out of time.
 
 ## [2.505.0] - 2026-12-30
 

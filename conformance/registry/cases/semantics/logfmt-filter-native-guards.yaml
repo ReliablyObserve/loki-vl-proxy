@@ -64,6 +64,18 @@ why: |
   Drilldown differential reads a refresh row per grid (a window five steps
   later on the proxy that answered the earlier one, its extent cache on)
   against Loki's answer for its own window.
+
+  A line-spelling check (the class's full parse-risk probe) that cannot finish
+  in its 150 ms grace held every request of a large window for the grace, and
+  ran again on the next one, since a verdict that never came is not
+  remembered: on the A/B stack the 24 h volume over a key every line holds
+  (LF5, LF6) took about 155 ms on every request, the Drilldown refresh
+  against the base's 4 ms. The window length the grace ended the check on is
+  remembered for the probe cache TTL and the check is left out for windows as
+  long; the guarded count answers, as it already did when the check ran out
+  of time (TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: lines the parsers
+  read differently, Loki's engine, VictoriaLogs v1.49.0 and v1.56.0). The
+  first request over such a window still waits for the grace.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -97,7 +109,7 @@ gap:
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
+  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
   fixed_by: "#2130"
   clusters: []
   visual: none

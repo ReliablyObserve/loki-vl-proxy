@@ -190,3 +190,142 @@ func TestUnstoredLevelProbeMissMatchesLoki(t *testing.T) {
 		})
 	}
 }
+
+// slowLegacyProbeFront forwards to VictoriaLogs and holds the logfmt class's full parse-risk probe (the regexp read
+// of the key's line spellings) past logfmtLegacyProbeGrace, as a large window does. It counts those probes.
+type slowLegacyProbeFront struct {
+	next   http.Handler
+	marker string
+	mu     sync.Mutex
+	probes int
+}
+
+func (f *slowLegacyProbeFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/select/logsql/query" {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		form, _ := url.ParseQuery(string(body))
+		if q := form.Get("query") + r.URL.Query().Get("query"); strings.Contains(q, f.marker) {
+			f.mu.Lock()
+			f.probes++
+			f.mu.Unlock()
+			select {
+			case <-time.After(logfmtLegacyProbeGrace + 50*time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+		}
+	}
+	f.next.ServeHTTP(w, r)
+}
+
+func (f *slowLegacyProbeFront) take() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := f.probes
+	f.probes = 0
+	return n
+}
+
+// TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: the logfmt class's full parse-risk probe that the grace ends over a
+// window (no verdict: the class's guarded stats answer) is not sent again for a window as long, so a refresh waits
+// for no probe; the answers, over lines the two parsers read differently (a repeated key, a quote that never closes,
+// an empty value), equal Loki's whether the probe ran or not. Loki's engine and VictoriaLogs v1.49.0 and v1.56.0
+// answer; LVP_RUN_ORACLES=1 runs them.
+//
+// conformance: semantics/logfmt-filter-native-guards
+func TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki(t *testing.T) {
+	if os.Getenv("LVP_RUN_ORACLES") != "1" {
+		t.Skip("LVP_RUN_ORACLES=1 runs Loki's engine and VictoriaLogs")
+	}
+	t.Cleanup(querycorpus.PauseRecording())
+	lines := []struct{ line, level string }{
+		{"caller=a.go:1 level=info msg=ok", "info"},
+		{"caller=b.go:2 level=error msg=ok", "error"},
+		{"caller=a.go:1 caller=z.go:9 level=warn msg=dup", "warn"},
+		{`caller="a.go:1 level=error msg=open`, "error"},
+		{"caller= level=info msg=empty", "info"},
+		{"level=debug msg=nocaller", "debug"},
+	}
+	stream := [][2]string{{"app", "ulg"}, {"service_name", "ulg"}}
+	var rows oraclerun.ServeDataSet
+	es := oraclerun.EngineStream{Labels: map[string]string{"app": "ulg", "service_name": "ulg"}}
+	// A line every two minutes over 6.5 h: the 6 h window is longer than logfmtShortWindow, so the probe runs alone
+	// first (logfmtLegacyProbeHeadFor).
+	for i := range 195 {
+		l := lines[i%len(lines)]
+		ts := oracleBase*1e9 - int64(i)*120e9 - 3e8
+		es.Entries = append(es.Entries, oraclerun.EngineEntry{TS: ts, Line: l.line, Metadata: map[string]string{"detected_level": l.level}})
+		rows.Rows = append(rows.Rows, oraclerun.ServeRow{TS: ts, Stream: stream, Fields: [][2]string{{"_msg", l.line}}})
+	}
+	queries := []string{
+		`sum by (detected_level) (count_over_time({app="ulg"} | logfmt | caller="a.go:1" [5m]))`,
+		`sum by (detected_level) (count_over_time({app="ulg"} | logfmt | caller!="" [5m]))`,
+	}
+	form := func(q string) url.Values {
+		return url.Values{"query": {q}, "start": {fmt.Sprint(oracleBase - 6*3600)}, "end": {fmt.Sprint(oracleBase)}, "step": {"300"}}
+	}
+	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{es}}
+	for i, q := range queries {
+		set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: fmt.Sprint(i), Form: form(q).Encode(), QueryTags: drilldownQueryTags})
+	}
+	answers, err := oraclerun.LokiEngine(filepath.Join("..", "..", "test", "oracle", "loki"), []oraclerun.EngineDataSet{set})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loki := make([]string, len(queries))
+	for i := range queries {
+		a := answers[fmt.Sprint(i)]
+		if loki[i] = unstoredLevelMissAnswer(a.Status, a.Body); a.Status != http.StatusOK || !strings.Contains(loki[i], "detected_level=") {
+			t.Fatalf("Loki answers %q with %s", queries[i], loki[i])
+		}
+	}
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+		t.Run(v.version, func(t *testing.T) {
+			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(srv.Stop)
+			front := &slowLegacyProbeFront{next: levelSweepVLFront(v.version, srv.URL), marker: `_msg:~"caller=" (-_msg:~`}
+			backend := httptest.NewServer(front)
+			t.Cleanup(backend.Close)
+			p, err := New(Config{BackendURL: backend.URL, Cache: cache.New(60*time.Second, 10000), LogLevel: "error", BackendMinVersion: "v1.40.0",
+				BackendVersionCheckTimeout: time.Second, LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
+				EmitStructuredMetadata: true, ParseRiskProbeCacheTTL: time.Hour, ParseRiskProbeSettle: 5 * time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.ValidateBackendVersionCompatibility(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+			ask := func(i int) (string, time.Duration) {
+				began := time.Now()
+				res := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+form(queries[i]).Encode(),
+					map[string]string{"X-Scope-OrgID": "0", "X-Query-Tags": drilldownQueryTags})
+				return unstoredLevelMissAnswer(res.Code, res.Body.Bytes()), time.Since(began)
+			}
+			got, took := ask(0)
+			if got != loki[0] {
+				t.Errorf("first request, %s:\n got %s\nLoki %s", queries[0], got, loki[0])
+			}
+			if n := front.take(); n == 0 {
+				t.Fatalf("the first request sent no full parse-risk probe: the check is not on this route")
+			}
+			t.Logf("first request (probe held past the grace): %s", took)
+			for round := range 2 {
+				for i := range queries {
+					got, took := ask(i)
+					if got != loki[i] {
+						t.Errorf("round %d, %s:\n got %s\nLoki %s", round, queries[i], got, loki[i])
+					}
+					if n := front.take(); n != 0 {
+						t.Errorf("round %d, %s sent %d full parse-risk probes, want none (remembered undecided)", round, queries[i], n)
+					}
+					t.Logf("round %d %s: %s", round, queries[i], took)
+				}
+			}
+		})
+	}
+}

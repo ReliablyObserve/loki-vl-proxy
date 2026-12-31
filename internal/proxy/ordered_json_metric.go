@@ -5276,15 +5276,56 @@ func (p *Proxy) strictUnparsedLineKnown(ctx context.Context, plan *orderedJSONMe
 
 // startClassLegacyProbe starts the logfmt class's full parse-risk probe, read as the plan without the class; it is
 // nil for any other plan.
+//
+// It is also nil while the probe is remembered undecided over a window as long (classLegacyProbeUndecided): a probe
+// the grace ends gives no verdict and its window is read by the class's guarded stats, so a probe slower than the
+// grace only delays every request by the grace (and scans the window again each time, since a verdict that never
+// came is not remembered). The class's stats answer such a window whatever its rows hold (a row the parsers read
+// differently is read by the row evaluator), so leaving the probe out changes the cost only.
 func (p *Proxy) startClassLegacyProbe(ctx context.Context, running *sync.WaitGroup, plan *orderedJSONMetricPlan, probeBase string, plain, extracted, extractedKeys []string, stored map[string]string, storedLevel bool, windowStart, end time.Time) (*logfmtLegacyProbe, bool) {
 	if plan.logfmtGuard == nil {
 		return nil, false
 	}
+	window := end.Sub(windowStart)
+	undecidedKey := p.windowProbeKey(ctx, classLegacyUndecidedKeyPrefix+getOrgID(ctx)+":"+probeBase+riskRestriction(ctx))
+	if !deterministicProbes(ctx) && p.classLegacyProbeUndecided(ctx, undecidedKey, window) {
+		return nil, false
+	}
 	classless := *plan
 	classless.logfmtGuard = nil
-	return startLogfmtLegacyProbe(ctx, running, logfmtLegacyProbeHeadFor(end.Sub(windowStart)), func(ctx context.Context) (bool, error) {
-		return p.pushdownParseRisk(ctx, &classless, probeBase, plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, nil)
+	return startLogfmtLegacyProbe(ctx, running, logfmtLegacyProbeHeadFor(window), func(probeCtx context.Context) (bool, error) {
+		risky, err := p.pushdownParseRisk(probeCtx, &classless, probeBase, plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, nil)
+		if err != nil && errors.Is(probeCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			// The grace ended it, not the request.
+			p.markClassLegacyProbeUndecided(undecidedKey, window)
+		}
+		return risky, err
 	})
+}
+
+// classLegacyUndecidedKeyPrefix versions the remembered undecided windows of the class's full parse-risk probe (local
+// cache only).
+const classLegacyUndecidedKeyPrefix = "logfmt-legacy-undecided:v1:"
+
+// classLegacyProbeUndecided reports a full parse-risk probe of the class the grace ended, under key, over a window no
+// longer than window: a probe over this one would take as long or longer. The entry lives for the parse-risk probe
+// cache TTL, so the probe is tried again once it expires.
+func (p *Proxy) classLegacyProbeUndecided(ctx context.Context, key string, window time.Duration) bool {
+	if p.cache == nil {
+		return false
+	}
+	raw, _, ok := p.cacheGetWithTTL(ctx, p.cache, key)
+	if !ok {
+		return false
+	}
+	undecided, err := strconv.ParseInt(string(raw), 10, 64)
+	return err == nil && window >= time.Duration(undecided)
+}
+
+func (p *Proxy) markClassLegacyProbeUndecided(key string, window time.Duration) {
+	if p.cache != nil && p.parseRiskProbeCacheTTL > 0 {
+		p.cache.SetLocalOnlyWithTTL(key, []byte(strconv.FormatInt(int64(window), 10)), p.parseRiskProbeCacheTTL)
+	}
 }
 
 func (lp *logfmtLegacyProbe) cancelProbe() {
