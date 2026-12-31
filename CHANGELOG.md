@@ -27,15 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answer that decide a window's route, since only steps read that way merge with the ones it holds; its answers and
   steps are kept under a key of their own, so no step kept before this change is read.
 
-## [2.507.0] - 2026-12-31
-
-### Fixed
-
-- An aggregation over `max_over_time` (or another per-series range function) after a json
-  extraction list, such as `sum by (app) (max_over_time({app="api"} | json duration_ms | unwrap duration_ms [5m]))`,
-  now reads step buckets on a range longer than the step, as a logfmt list does. It used to read
-  every log line of the window, which was slow and answered 500 over long ranges that Loki answers.
-
 ### Performance
 
 - A refresh of a logs volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
@@ -50,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every request. The count now starts after 10 ms and answers as soon as it is read, as it
   already did when the check ran out of time, and a check the count overtook (or that ran
   out of time) is left out for windows as long for `-parse-risk-probe-cache-ttl`.
+
+## [2.507.0] - 2026-12-31
+
+### Fixed
+
+- An aggregation over `max_over_time` (or another per-series range function) after a json
+  extraction list, such as `sum by (app) (max_over_time({app="api"} | json duration_ms | unwrap duration_ms [5m]))`,
+  now reads step buckets on a range longer than the step, as a logfmt list does. It used to read
+  every log line of the window, which was slow and answered 500 over long ranges that Loki answers.
 
 ## [2.506.0] - 2026-12-30
 
