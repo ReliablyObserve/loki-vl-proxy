@@ -48,6 +48,22 @@ why: |
   with and without the Drilldown tag; lowering on and off; a series limit row
   with Explore's 400 and Drilldown's partial answer; VictoriaLogs v1.49.0 and
   v1.56.0).
+
+  A refresh read its whole window again: before its stats, a request whose
+  rows store their level asks for one row without a stored level, and an
+  unmatched ask reads every row of the window, on every request (on the A/B
+  stack the 24 h Drilldown refresh took 76 ms against the base's 5 ms once it
+  took the class's route; Explore's paid it already, 72-80 ms on both builds). A window found without such
+  a row is remembered like the parse-risk probes' windows, so a moved window
+  asks only its new part and the part younger than the settle horizon
+  (TestUnstoredLevelProbeRemembersACleanWindow). The ask only saves the
+  stored-level read's first attempt: a row it misses is found by that read,
+  which then reads the level from the line. TestUnstoredLevelProbeMissMatchesLoki
+  holds that to Loki's engine on VictoriaLogs v1.49.0 and v1.56.0: a window
+  remembered clean that holds such a row after all answers Loki's counts. The
+  Drilldown differential reads a refresh row per grid (a window five steps
+  later on the proxy that answered the earlier one, its extent cache on)
+  against Loki's answer for its own window.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -81,7 +97,7 @@ gap:
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
+  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
   fixed_by: "#2130"
   clusters: []
   visual: none

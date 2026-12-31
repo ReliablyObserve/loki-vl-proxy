@@ -351,6 +351,14 @@
         ],
         "case": "semantics/json-metric-detected-level-derivation",
         "test": "TestCoveredWindowProbeKeepsScopesApart"
+      },
+      {
+        "family": "unstored level of a logfmt filter volume",
+        "callers": [
+          "ordered_json_metric.go#probeUnstoredLevel"
+        ],
+        "case": "semantics/logfmt-filter-native-guards",
+        "test": "TestUnstoredLevelProbeRemembersACleanWindow"
       }
     ],
     "reviews": [

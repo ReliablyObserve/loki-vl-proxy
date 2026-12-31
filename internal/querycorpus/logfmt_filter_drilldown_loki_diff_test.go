@@ -30,7 +30,9 @@ import (
 //   - A series limit row (logfmtFilterDrilldownLimitQuery): the class's merged answer at Loki's limit, Explore's
 //     400 and Drilldown's partial answer.
 //   - Requests: the hour at step = range, step < range and step > range, each with and without the Drilldown source
-//     tag, with the query plan's lowering on and off.
+//     tag, with the query plan's lowering on and off; and at step = range and step < range (and the limit row) the
+//     same hour read by a proxy that answered the hour five steps earlier first (a dashboard's refresh, with the
+//     extent cache on).
 //
 // Real Loki (the engine oracle) and real VictoriaLogs v1.49.0 and v1.56.0 (the serve oracle) over the same data,
 // through the proxy's real handlers. Every run must be Loki's answer. LVP_RUN_ORACLES=1 records the answers again.
@@ -57,6 +59,13 @@ func TestLogfmtFilterDrilldownMatchesLoki(t *testing.T) {
 				for _, off := range []bool{false, true} {
 					mq.reqs = append(mq.reqs, metricRequest{kind: fmt.Sprintf("%s drilldown=%t lowering=%t", grid.name, drilldown, !off),
 						form: form, drilldown: drilldown, loweringOff: off})
+				}
+				if grid.step <= 60 {
+					// A dashboard's refresh: the window five steps later, read by the proxy that answered the earlier
+					// one, with the extent cache's buckets that left (the harness's probes are per request, so the
+					// remembered unstored-level window is held by TestUnstoredLevelProbeMissMatchesLoki instead).
+					mq.reqs = append(mq.reqs, metricRequest{kind: fmt.Sprintf("%s drilldown=%t moved", grid.name, drilldown),
+						form: form, drilldown: drilldown, prior: movedFrom(t, form, 5)})
 				}
 			}
 		}
@@ -128,6 +137,9 @@ func logfmtFilterDrilldownLimitQuery(t *testing.T) metricQuery {
 			mq.reqs = append(mq.reqs, metricRequest{kind: fmt.Sprintf("limit=2 drilldown=%t lowering=%t", drilldown, !off),
 				form: form, drilldown: drilldown, loweringOff: off, seriesLimit: 2})
 		}
+		// The refresh of a window past the limit: the moved answer is cut (or refused) as the cold one is.
+		mq.reqs = append(mq.reqs, metricRequest{kind: fmt.Sprintf("limit=2 drilldown=%t moved", drilldown),
+			form: form, drilldown: drilldown, seriesLimit: 2, prior: movedFrom(t, form, 5)})
 	}
 	return mq
 }

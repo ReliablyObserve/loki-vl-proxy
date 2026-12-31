@@ -5192,15 +5192,27 @@ func unstoredLevelProbe(base string) string {
 
 // probeUnstoredLevel sends a logfmt-class request that holds one row without a stored level (or with a stored
 // detected_level) straight to the chain: found in a millisecond, where the guarded stored read would count every row
-// first to learn it.
+// first to learn it. A window found without such a row is remembered like the parse-risk probes' windows
+// (coveredWindowProbe), so a refresh of a moved window probes only the part the remembered one does not cover and
+// the part younger than -parse-risk-probe-settle: an unmatched probe reads every row of what it covers, the whole
+// window on every refresh before. The probe only saves the guarded read's first attempt; a row it misses (one written
+// late into a remembered part) is still found by that read (storedLevelSeries), which then takes the chain.
 func (p *Proxy) probeUnstoredLevel(ctx context.Context, plan *orderedJSONMetricPlan, storedLevel bool, base, query string, windowStart, end time.Time) {
 	if plan.logfmtGuard == nil || !storedLevel || p.orderedJSONLevelNeedsChain(ctx, storedLevel, base, query) {
 		return
 	}
-	if unstored, err := p.statsPushdownRiskExists(ctx, unstoredLevelProbe(base), windowStart, end); err == nil && unstored {
+	key := unstoredLevelProbeKeyPrefix + getOrgID(ctx) + ":" + base + riskRestriction(ctx)
+	_, unstored, err := p.coveredWindowProbe(ctx, key, windowStart, end, func(from, to time.Time, acc string) (string, bool, error) {
+		found, err := p.statsPushdownRiskExists(ctx, unstoredLevelProbe(base), from, to)
+		return acc, found, err
+	})
+	if err == nil && unstored {
 		p.markLevelNeedsChain(ctx, base)
 	}
 }
+
+// unstoredLevelProbeKeyPrefix versions the remembered windows of probeUnstoredLevel (local cache only).
+const unstoredLevelProbeKeyPrefix = "unstored-level:v1:"
 
 // logfmtLegacyProbe is the full parse-risk probe a logfmt-class request runs beside its stats.
 type logfmtLegacyProbe struct {

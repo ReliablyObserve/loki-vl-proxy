@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applies as the configured Drilldown limit mode says. Answers cached for these
   Drilldown requests before the fix are not reused.
 
+### Performance
+
+- A refresh of a logs volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
+  `K=~"re"`), in Explore or Logs Drilldown, no longer reads its whole window again to
+  learn whether every row stores its level. A window found to have no row without a
+  stored level is remembered like the parse-risk probes' windows
+  (`-parse-risk-probe-cache-ttl`), so a moved window checks only its new part and the
+  part younger than `-parse-risk-probe-settle`. Answers are unchanged: a row the check
+  misses is still found by the stored-level read, which then reads the level from the line.
+
 ## [2.505.0] - 2026-12-30
 
 ### Fixed
