@@ -76,6 +76,15 @@ type queryStepsRun struct {
 	lazyBody func() []byte
 }
 
+// foldsLeaf reports whether a without's leaf past the line ceiling is read folded in this run (identityLeafFold.streams):
+// outside a missing range of the settled steps, and within one of a nested without whose every evaluator of its route
+// writes each step alike (lower.NestedWithoutStepsExact). A moved window's missing range of a busy service may hold more
+// inner series than the series limit (a series per line under a sum without): read unfolded, the handlers would answer
+// it under their own route, which never merges with the kept steps, and the whole window would be read again.
+func (run *queryStepsRun) foldsLeaf() bool {
+	return run == nil || !run.inner || lower.NestedWithoutStepsExact(resolvedPlan(run.query))
+}
+
 func (run *queryStepsRun) owns(r *http.Request) bool {
 	return run != nil && run.query == r.FormValue("query") && run.start == r.FormValue("start") && run.end == r.FormValue("end")
 }

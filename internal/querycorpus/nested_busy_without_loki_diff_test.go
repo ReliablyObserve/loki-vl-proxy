@@ -186,7 +186,20 @@ func nestedBusyWithoutRows(t *testing.T) []metricQuery {
 			chain.earlier = []url.Values{movedFrom(t, r.form, -3), movedFrom(t, r.form, -2)}
 			chain.prior = movedFrom(t, r.form, -1)
 			chain.clockAfter = 3*step + time.Minute
-			reqs = append(reqs, moved, off, again, back, past, chain)
+			// The same four answers a day later: every step is settled, so each moved window misses only the old edge.
+			aged := chain
+			aged.kind = r.kind + " moved back three times, settled"
+			aged.clockAfter = 0
+			// A settled window moved back by half an hour: the missing range at the old edge is a busy window of its own,
+			// past the line ceiling, and on the rows under a series limit of 500 it holds more inner series than the limit
+			// (as a minute's move of the A/B stack's busy service does). The steps' read folds it with the route's
+			// evaluators, as the whole window, so it merges with the kept steps.
+			wide := r
+			wide.kind += " moved back past the ceiling, settled"
+			wideSteps := int((30*time.Minute + step - 1) / step)
+			wide.earlier = []url.Values{movedFrom(t, r.form, -2*wideSteps)}
+			wide.prior = movedFrom(t, r.form, -wideSteps)
+			reqs = append(reqs, moved, off, again, back, past, chain, aged, wide)
 		}
 		for _, r := range base {
 			if r.instant {

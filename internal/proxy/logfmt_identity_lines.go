@@ -178,7 +178,7 @@ type identityLineLimits struct {
 func (p *Proxy) identityLineLimit(ctx context.Context, spec bareParserMetricCompatSpec) identityLineLimits {
 	lim := identityLineLimits{limit: p.resolvedMaxStatsQuerySeries(ctx)}
 	run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun)
-	if fold := identityLeafFoldOf(ctx); fold != nil && fold.streams && (run == nil || !run.inner) {
+	if fold := identityLeafFoldOf(ctx); fold != nil && fold.streams && run.foldsLeaf() {
 		l := foldLevelOf(fold.agg)
 		lim.level = &l
 		lim.prefold = fold.agg.Op == logqlpkg.VectorSum && (spec.funcName == "count_over_time" || spec.funcName == "bytes_over_time")

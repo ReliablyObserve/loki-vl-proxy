@@ -173,7 +173,7 @@ func (p *Proxy) identityWithoutQueryOf(r *http.Request, query string, instant bo
 	}
 	q.from, q.end, q.step = start.Add(-ra.RangeDuration), end, step
 	run, _ := r.Context().Value(queryStepsRunKey{}).(*queryStepsRun)
-	q.insideStepsRead = run != nil && run.inner
+	q.insideStepsRead = !run.foldsLeaf()
 	return q, true
 }
 
@@ -183,7 +183,8 @@ func (p *Proxy) identityWithoutQueryOf(r *http.Request, query string, instant bo
 // read is named as it arrives (a sum's groups folded at once) and folded level by level as the answer is built, the
 // series limit held on the answer's series, which streams (identityLeafFold.streams). Any other window past the
 // ceiling is the handlers' answer, as before; so is a missing range the settled steps evaluate (queryStepsRun.inner),
-// whose leaf is never read folded (fetchLogfmtIdentityLines).
+// whose leaf is not read folded (fetchLogfmtIdentityLines), unless the query is a nested without whose steps merge
+// across the route's evaluators (queryStepsRun.foldsLeaf).
 func (q identityWithoutQuery) foldable(r *http.Request, instant bool, perSecond float64) bool {
 	fold := identityLeafFoldFor(r, q.tp, instant, perSecond)
 	return !q.insideStepsRead && q.without && !templateKeepsEmpty(q.tp.stages) && fold != nil && len(fold.outer) == len(q.tp.aggs)-1 &&
@@ -476,10 +477,10 @@ const logfmtIdentityWithoutLinesStepsRoute = "logfmt-identity-without-lines"
 // logfmtIdentityWithoutNestedStepsRoute names the steps of a nested without's folded answer whose every step is the same
 // number whichever of this route's evaluators folds it (lower.NestedWithoutStepsExact): the line read past the ceiling
 // (the prefolded groups, folded again by the levels above) and the read within it. A moved window's missing range,
-// a few minutes that fall within the ceiling, is then evaluated apart and merged with the kept steps, as Loki's results
-// cache merges its splits; a missing range the handlers answer (no key witnessed) keeps their route, so it is never
-// merged and the whole window is evaluated. Its answers are keyed apart (nestedIdentityWithoutResponseKeyVersion), so
-// no step an earlier build kept from the handlers' answer is read.
+// within the ceiling or past it (queryStepsRun.foldsLeaf), is then evaluated apart and merged with the kept steps, as
+// Loki's results cache merges its splits; a missing range the handlers answer (no key witnessed) keeps their route, so
+// it is never merged and the whole window is evaluated. Its answers are keyed apart
+// (nestedIdentityWithoutResponseKeyVersion), so no step an earlier build kept from the handlers' answer is read.
 const logfmtIdentityWithoutNestedStepsRoute = "logfmt-identity-without-nested"
 
 // screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines

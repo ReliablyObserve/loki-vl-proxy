@@ -181,3 +181,31 @@ func TestNestedWithoutStepsMergeInLokiOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestQueryStepsRunFoldsLeaf: a missing range of a nested without whose steps merge across the route's evaluators reads
+// its leaf folded past the line ceiling, as the whole window does, so its steps merge with the kept ones; a missing range
+// of any other query keeps its leaf unfolded, and a request the steps did not start folds as before.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestQueryStepsRunFoldsLeaf(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  *queryStepsRun
+		want bool
+	}{
+		{"no steps run", nil, true},
+		{"the whole window", &queryStepsRun{query: `sum without (pod) (count_over_time({app="gs"} | logfmt [1m]))`}, true},
+		{"a missing range of a nested without", &queryStepsRun{inner: true,
+			query: `max by (path) (sum without (pod) (bytes_over_time({app="gs"} | logfmt [1m])))`}, true},
+		{"a missing range of a nested without of a rate", &queryStepsRun{inner: true,
+			query: `max by (path) (sum without (pod) (rate({app="gs"} | logfmt [1m])))`}, true},
+		{"a missing range of a lone without", &queryStepsRun{inner: true,
+			query: `sum without (pod) (count_over_time({app="gs"} | logfmt [1m]))`}, false},
+		{"a missing range of an average of rates", &queryStepsRun{inner: true,
+			query: `avg by (path) (sum without (pod) (rate({app="gs"} | logfmt [1m])))`}, false},
+	} {
+		if got := tc.run.foldsLeaf(); got != tc.want {
+			t.Errorf("%s: foldsLeaf = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
