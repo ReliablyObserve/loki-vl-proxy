@@ -17,17 +17,23 @@ why: |
 
   - caller=`` (empty backquotes): Loki's value is the two backquotes, kept by
     caller!=""; VictoriaLogs reads an empty value, so the native count left
-    the line out (Loki 10, proxy 5 over 5m buckets of a stream holding both);
+    the line out;
   - caller=`a.go:1` asked with caller="a.go:1": Loki's value keeps the
-    backquotes and matches nothing (no series); VictoriaLogs reads a.go:1 and
-    the native count answered 5.
+    backquotes and does not match; VictoriaLogs reads a.go:1 and the native
+    count kept the line.
+
+  Measured with Loki's engine over VictoriaLogs v1.49.0 and v1.56.0 (1m
+  buckets): a stream of caller=``, caller=`a.go:1`, caller=a.go:1 and other
+  lines counted 30 where Loki counts 45 under caller!="" and 30 where Loki
+  counts 15 under caller="a.go:1"; over a stream whose caller values are all
+  backquoted, caller="a.go:1" answered a series where Loki answers none.
 
   Both guards now mark a line that holds an apostrophe or a backquote
   ("['`]"), so the evaluator reads those rows. Confirmed on VictoriaLogs
-  v1.49.0 and v1.56.0. Every other logfmt class that reads values natively
-  already treats a backquote as it treats an apostrophe (the listed logfmt
-  unwrap stats flag `=` followed by either, the listed projection and the
-  grammar probe keep both out of a safe value).
+  v1.49.0 and v1.56.0. The other logfmt routes that read VictoriaLogs'
+  unpack and decide from it were checked for the same apostrophe-only guard:
+  the listed logfmt unwrap stats flag `=` followed by either quote, and the
+  listed projection and the grammar probe keep both out of a safe value.
 request:
   method: GET
   path: /loki/api/v1/query_range

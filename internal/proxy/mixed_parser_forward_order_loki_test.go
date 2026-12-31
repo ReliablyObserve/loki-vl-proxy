@@ -246,6 +246,15 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 		backquote.Entries = append(backquote.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line})
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "forward-order-backquote"}}, Fields: [][2]string{{"_msg", line}}})
 	}
+	// A stream whose only caller values are backquoted: Loki's equality filter on the unquoted text keeps no line, so
+	// it answers no series.
+	backquoteOnly := oraclerun.EngineStream{Labels: map[string]string{"app": "forward-order-backquote-only"}}
+	for i := 0; i < 120; i++ {
+		ts := s0.Add(time.Duration(i) * time.Second)
+		line := []string{"caller=`a.go:1`", `level=info msg=x`, "caller=``"}[i%3]
+		backquoteOnly.Entries = append(backquoteOnly.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line})
+		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "forward-order-backquote-only"}}, Fields: [][2]string{{"_msg", line}}})
+	}
 	queries := []string{
 		`sum(count_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
 		`sum by () (count_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))`,
@@ -268,8 +277,10 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 		`sum(bytes_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))`,
 		`sum(count_over_time({app="forward-order-backquote"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
 		`sum(count_over_time({app="forward-order-backquote"} | json | logfmt | drop __error__, __error_details__ | caller="a.go:1" [1m]))`,
+		`sum(count_over_time({app="forward-order-backquote-only"} | json | logfmt | drop __error__, __error_details__ | caller="a.go:1" [1m]))`,
+		`sum by () (rate({app="forward-order-backquote-only"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
 	}
-	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream, errorKey, parsedErrorKey, streamKey, backquote}}
+	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream, errorKey, parsedErrorKey, streamKey, backquote, backquoteOnly}}
 	for i, q := range queries {
 		set.Requests = append(set.Requests, lokiMetricRequest(fmt.Sprintf("forward-order/%d", i), q, s0.Add(time.Minute).UnixNano(), s0.Add(4*time.Minute).UnixNano(), time.Minute))
 	}
@@ -298,7 +309,15 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 				if want.Status != 200 {
 					reference.Response, _ = json.Marshal(want.Error)
 				}
-				if err := recordedParserDifference(reference, got.Code, got.Body.Bytes()); err != nil {
+				if strings.Contains(queries[i], `caller="a.go:1"`) && strings.Contains(queries[i], "backquote-only") {
+					// Loki's filter keeps no line of the stream: it answers no series, and so must the proxy.
+					if n, err := forwardOrderSeriesCount(want.Body); want.Status != 200 || err != nil || n != 0 {
+						t.Fatalf("%s: Loki %d with %d series (%v), want 200 and none", request.ID, want.Status, n, err)
+					}
+					if n, err := forwardOrderSeriesCount(got.Body.Bytes()); got.Code != 200 || err != nil || n != 0 {
+						t.Errorf("%s %s: proxy %d with %d series (%v), Loki answers none: %s", request.ID, queries[i], got.Code, n, err, got.Body.Bytes())
+					}
+				} else if err := recordedParserDifference(reference, got.Code, got.Body.Bytes()); err != nil {
 					t.Errorf("%s %s: %v", request.ID, queries[i], err)
 				}
 				// The presence class serves each sum of its shape, except over a window whose stored field names
@@ -322,4 +341,21 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 			}
 		})
 	}
+}
+
+// forwardOrderSeriesCount is the number of series of a Loki matrix answer.
+func forwardOrderSeriesCount(body []byte) (int, error) {
+	var answer struct {
+		Status string `json:"status"`
+		Data   struct {
+			Result []json.RawMessage `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil {
+		return 0, err
+	}
+	if answer.Status != "success" {
+		return 0, fmt.Errorf("status %q", answer.Status)
+	}
+	return len(answer.Data.Result), nil
 }
