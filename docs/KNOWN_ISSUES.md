@@ -17,15 +17,15 @@ operational caveats that still matter in the current codebase.
 
 <!-- verified-numbers:start -->
 
-Verified 2026-12-30 on `0aea83cf614b` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.56.0), 25 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
+Verified 2026-12-31 on `220dcd2259cb` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.56.0), 23 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
 
-- Registry: 271 open, 330 fixed, 22 documented, 9 owner-kept, 8 upstream; open by impact: 150 explore-visible, 18 drilldown-visible, 3 grafana-datasource, 37 api-only, 63 edge.
-- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 174 match, 56 differ on equal data, 192 not comparable on that day's data, 217 blocked; v1.56.0: 174 match, 57 differ on equal data, 191 not comparable on that day's data, 217 blocked.
+- Registry: 271 open, 331 fixed, 22 documented, 9 owner-kept, 8 upstream; open by impact: 150 explore-visible, 18 drilldown-visible, 3 grafana-datasource, 37 api-only, 63 edge.
+- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 175 match, 55 differ on equal data, 193 not comparable on that day's data, 217 blocked; v1.56.0: 175 match, 56 differ on equal data, 192 not comparable on that day's data, 217 blocked.
 - Errors: 243 of 248 recorded Loki answers match, 5 known differences, 0 known leaks; 0 of 0 rows answered as recorded by the live Loki.
-- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-30 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 23 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
+- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-31 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 23 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
 - Performance, weekly full run verified 2026-12-28 (Loki 3.7.10): 720 comparable shape x range pairs, 405 faster, 263 on par, 52 slower; 17 rows above 2x Loki.
-- Performance, daily smoke verified 2026-12-30: 389 rows, 12 above 2x Loki, 7 weekly ratchet rows lost.
-- Cache reuse, verified 2026-12-30: registry cases on v1.49.0: 349 repeats served from the cache, 2 not (2 VictoriaLogs calls on the repeats); registry cases on v1.56.0: 350 repeats served from the cache, 2 not (2 VictoriaLogs calls on the repeats); perf smoke: 63 of 389 rows repeat without calling VictoriaLogs.
+- Performance, daily smoke verified 2026-12-31: 394 rows, 17 above 2x Loki, 10 weekly ratchet rows lost.
+- Cache reuse, verified 2026-12-31: registry cases on v1.49.0: 350 repeats served from the cache, 2 not (2 VictoriaLogs calls on the repeats); registry cases on v1.56.0: 351 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 64 of 394 rows repeat without calling VictoriaLogs.
 
 <!-- verified-numbers:end -->
 
@@ -193,6 +193,7 @@ These are not current open issues in this codebase:
 - Alerts, rules and stats answers the proxy cannot pass on (malformed, truncated, an error under 200) fail with Loki's 500 instead of a 200 (#1433).
 - `stddev_over_time` and `stdvar_over_time` over an unwrapped label match Loki when the range is not the step, and `topk`/`bottomk`/`sort`/`sort_desc` around a grouped `stdvar_over_time` answer 200 (#1437).
 - `sum`, `max`, `min` and `avg` over a function taken per series of a label unwrapped after an extraction list (`| logfmt amount, route`) read Loki's series, the stream plus the listed labels, on an instant query and a range up to the step.
+- The same aggregations after a json extraction list of plain keys (`| json amount`) on a range longer than the step read each series' step buckets, as after a logfmt list: no read of every line of the window, and a long range Loki answers no longer passes the buffered response limit (`semantics/unwrap-listed-json-key-long-window`).
 - A `| keep` before `| unwrap` decides the series of `first`, `last`, `quantile`, `stddev`, `stdvar` and the other unwrap range functions, as in Loki (#1445).
 - POST metadata form identities — selectors and bounds in the effective form are included in the cache key with body precedence, without mutating the request form. Upgraded binaries fence earlier ambiguous metadata entries across memory, disk, peers and the outer GET cache. Equivalent forms share metadata entries; the outer GET cache remains path-specific. The [retained main/PR/Loki proof](https://github.com/ReliablyObserve/loki-vl-proxy/pull/949) covers selector isolation and exact reuse, not distributed deletion invalidation.
 - read-path query and label fanout across multiple tenants

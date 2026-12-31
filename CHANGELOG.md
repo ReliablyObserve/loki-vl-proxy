@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   These requests now take the route Explore already used, and their series limit
   applies as the configured Drilldown limit mode says. Answers cached for these
   Drilldown requests before the fix are not reused.
+- An aggregation over `max_over_time` (or another per-series range function) after a json
+  extraction list, such as `sum by (app) (max_over_time({app="api"} | json duration_ms | unwrap duration_ms [5m]))`,
+  now reads step buckets on a range longer than the step, as a logfmt list does. It used to read
+  every log line of the window, which was slow and answered 500 over long ranges that Loki answers.
 
 ### Performance
 
@@ -31,6 +35,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every request. The count now starts after 10 ms and answers as soon as it is read, as it
   already did when the check ran out of time, and a check the count overtook (or that ran
   out of time) is left out for windows as long for `-parse-risk-probe-cache-ttl`.
+
+## [2.506.0] - 2026-12-30
+
+### Security
+
+- The two `go/reflected-xss` code-scanning alerts on the stats layer of `query`, `query_range`, `volume` and
+  `volume_range` (`internal/proxy/query_stats.go`) are closed by restructuring; no answer these routes give changes.
+  The layer passes the handler's answer through and fills `data.stats`. Every writer on these routes already sets a
+  JSON or text type before its status and first write, and the route chain adds `nosniff`, so no answer was sent with
+  a type picked from its bytes (checked by driving the four routes with page-like text in every parameter and a
+  failing backend, and by a probe over the package's tests that found no untyped body). The layer now sets the type in
+  the function that writes the body: Loki's JSON type for an answer it fills, and, as a guard, text for a first write
+  of an implicit 200 that arrives with no type, where net/http would otherwise sniff one from the first bytes. Held by
+  `TestQueryStatsLayer_AnswerBytesUnchanged` (status, headers and body of every answer form, recorded before the
+  change), `TestQueryRoutes_EveryAnswerIsTyped`, `TestQueryStatsLayer_UntypedBodyIsNotSniffedAsHTML` and the fuzz
+  target `FuzzQueryStatsWriterAnswerType`.
 
 ## [2.505.0] - 2026-12-30
 

@@ -1403,7 +1403,8 @@ func (p *Proxy) proxyManualRangeMetricInstant(w http.ResponseWriter, r *http.Req
 // queries with parser stages (kept in the stats query, so parsed by() fields group as
 // in the raw evaluator) instead of queries without them. Per-stream grouping (the
 // _stream sentinel of bare range metrics) is served only without parser stages and
-// when streamBuckets is set.
+// when streamBuckets is set, or after a json extraction list whose series identity the
+// plan names (listedWindowsKey).
 // Returns nil, false, nil when the fast path is not applicable or VL fails, so
 // the caller may use the next path. A non-nil error is the request's answer: a
 // series limit error, or a failed Drilldown top-value call.
@@ -1412,7 +1413,8 @@ func (p *Proxy) collectStatsFastPathHits(ctx context.Context, spec statsCompatSp
 		return nil, false, nil
 	}
 	for _, g := range spec.GroupBy {
-		if g == "_stream" && (!streamBuckets || withParser) {
+		// An extraction list's identity names Loki's series whatever its parser (listedWindowsMarked).
+		if g == "_stream" && (!streamBuckets || withParser && !listedWindowsMarked(ctx)) {
 			return nil, false, nil
 		}
 	}

@@ -446,6 +446,12 @@ func TestListedUnwrapIdentity(t *testing.T) {
 		`stdvar_over_time({app="a"} | logfmt n | unwrap n [5m])`:                  false,
 		`sum(stdvar_over_time({app="a"} | logfmt n | keep n | unwrap n [5m]))`:    false,
 		`sum without (pod) (max_over_time({app="a"} | logfmt n | unwrap n [5m]))`: false,
+		// A json list of a plain key, bare or spelled as its own expression: the one identity.
+		`sum by (app) (max_over_time({app="a"} | json n | unwrap n [5m]))`:       true,
+		`sum by (app) (max_over_time({app="a"} | json n="n" | unwrap n [5m]))`:   true,
+		"sum by (app) (max_over_time({app=\"a\"} | json n=`n` | unwrap n [5m]))": true,
+		// A bracket path is no plain key.
+		`sum by (app) (max_over_time({app="a"} | json n="[\"n\"]" | unwrap n [5m]))`: false,
 	} {
 		p := rangeAggPlan(q)
 		if p == nil {

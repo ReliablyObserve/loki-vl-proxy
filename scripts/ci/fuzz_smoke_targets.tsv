@@ -198,6 +198,7 @@ smoke	internal/translate	FuzzDetectedLevelChainKey	12s	-	detected-level chain me
 smoke	internal/proxy	FuzzPatchStatsTail	12s	-	query stats envelope end over any data object
 smoke	internal/proxy	FuzzPatchStatsTailAnyBytes	12s	-	query stats writer on any bytes
 smoke	internal/proxy	FuzzEntryCounter	12s	-	query stats entry count over split writes
+smoke	internal/proxy	FuzzQueryStatsWriterAnswerType	12s	-	query stats writer never sends an answer as HTML
 smoke	internal/proxy	FuzzEntryCounterLineBytes	12s	-	query stats line bytes over split writes
 smoke	internal/proxy	FuzzLokiRunLinesEstimate	12s	-	query stats limit-filled log lines estimate bounds
 smoke	internal/proxy	FuzzEntryPieces	12s	-	query stats pieces holding a returned log entry
