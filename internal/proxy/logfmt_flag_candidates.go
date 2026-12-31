@@ -512,6 +512,7 @@ func (p *Proxy) askUnflagged(r *http.Request, text string, instant bool, endNs i
 	if handlerText, err := p.requestTextUnderBudget(nested, text, p.limits()); err == nil && handlerText != text {
 		setRequestQuery(nested, handlerText) // the text a client's query is read as (lowercaseQueryKeywords)
 	}
+	nested = besideStepsRequest(nested)
 	if instant {
 		p.handleQuery(child, nested)
 	} else {

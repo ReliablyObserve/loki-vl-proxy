@@ -299,7 +299,7 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 			}
 		}
 	}
-	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
+	handlers, beside := identityWithoutHandlersRequest(r, query)
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, hedge && !p.flagScreenAskAfter)
 	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
 	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
@@ -336,6 +336,7 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 			}
 		}
 		p.recordLogfmtIdentityLine("wrapped_without_past", started)
+		beside.armOn(r) // the handlers' answer is the query's: its steps are kept as this request's
 		return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed, nil
 	}
 	stop()
@@ -526,6 +527,21 @@ func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant 
 // identityWithoutHandlersKey marks the handlers' answer of a without aggregation asked beside its line count
 // (serveLogfmtIdentityWithout): the handlers answer it, not the identity's operand.
 type identityWithoutHandlersKey struct{}
+
+// identityWithoutHandlersRequest is r as the handlers' answer is asked beside the window's line count. Of a nested without
+// whose steps merge across the route's evaluators (lower.NestedWithoutStepsExact) it carries a run of its own (beside),
+// which askUnflagged gives the handlers' request: the settled steps are neither read nor kept for that answer, which the
+// count drops for a window whose lines name labels (the handlers group by the stream alone). Kept under the query's key,
+// its steps would answer a later window of those steps, or refuse its merge; the route keeps them only when it writes
+// that answer (queryStepsRun.armOn). Any other query's handlers' answer reads and keeps its steps as before.
+func identityWithoutHandlersRequest(r *http.Request, query string) (*http.Request, *queryStepsRun) {
+	ctx := context.WithValue(context.WithValue(r.Context(), identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil))
+	if !lower.NestedWithoutStepsExact(resolvedPlan(query)) {
+		return r.WithContext(ctx), nil
+	}
+	beside := &queryStepsRun{}
+	return r.WithContext(context.WithValue(ctx, besideStepsRunKey{}, beside)), beside
+}
 
 // identityWithoutMemo is how long a range function's verdict over a window length is kept: past the folded operands'
 // ceiling or within it.

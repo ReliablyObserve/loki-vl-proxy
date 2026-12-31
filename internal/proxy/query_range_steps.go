@@ -85,6 +85,34 @@ func (run *queryStepsRun) foldsLeaf() bool {
 	return run == nil || !run.inner || lower.NestedWithoutStepsExact(resolvedPlan(run.query))
 }
 
+// besideStepsRunKey holds the run askUnflagged gives the handlers' answer asked beside a nested without's line count
+// (identityWithoutHandlersRequest).
+type besideStepsRunKey struct{}
+
+// besideStepsRequest is r with the run besideStepsRunKey holds as its own, when there is one: the handlers' request
+// then answers without the settled steps (no read, no keep) and arms that run instead.
+func besideStepsRequest(r *http.Request) *http.Request {
+	run, _ := r.Context().Value(besideStepsRunKey{}).(*queryStepsRun)
+	if run == nil {
+		return r
+	}
+	run.query, run.start, run.end = r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
+	ctx := context.WithValue(context.WithValue(r.Context(), besideStepsRunKey{}, (*queryStepsRun)(nil)), queryStepsRunKey{}, run)
+	return r.WithContext(ctx)
+}
+
+// armOn arms the steps run of r with run's route when run's answer was evaluated per step: the answer the run's
+// request evaluated is written as r's, and kept as r's steps.
+func (run *queryStepsRun) armOn(r *http.Request) {
+	if run == nil || !run.evaluatedPerStep() {
+		return
+	}
+	run.mu.Lock()
+	route, readAt := run.route, run.oldestRead
+	run.mu.Unlock()
+	armCompleteQuerySteps(r, route, readAt)
+}
+
 func (run *queryStepsRun) owns(r *http.Request) bool {
 	return run != nil && run.query == r.FormValue("query") && run.start == r.FormValue("start") && run.end == r.FormValue("end")
 }

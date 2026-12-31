@@ -728,6 +728,14 @@
         ],
         "case": "semantics/logfmt-without-parsed-labels-dropped",
         "test": "TestLogfmtIdentityWithoutKeepsFoldedSteps"
+      },
+      {
+        "family": "the handlers' answer of a nested without asked beside its line count, kept as the request's steps only when the route writes it (identityWithoutHandlersRequest)",
+        "callers": [
+          "query_range_steps.go#armOn"
+        ],
+        "case": "semantics/logfmt-identity-without-busy-nested-range",
+        "test": "TestNestedWithoutBesideAnswerKeepsNoSteps"
       }
     ],
     "reviews": [
