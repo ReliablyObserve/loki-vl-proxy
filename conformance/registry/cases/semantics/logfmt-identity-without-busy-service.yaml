@@ -43,8 +43,9 @@ why: |
   - The verdict that a window length of a query is past the ceiling, or within it, is one byte kept 10 minutes and
     pushed to the key's peer owners, so a replica that never saw the query does not count the window again. It chooses
     the route alone. The key holds the ceiling and the scope; a verdict no count gave (a failed leaf) stays local.
-  - Every other shape past the ceiling (a nested aggregation, an instant query, a Logs Drilldown request) is the
-    handlers' answer as before: semantics/logfmt-identity-without-busy-nested.
+  - An aggregation over such a without aggregation folds its answer again (semantics/logfmt-identity-without-busy-nested-range).
+    Every other shape past the ceiling (an instant query, a Logs Drilldown request) is the handlers' answer as before:
+    semantics/logfmt-identity-without-busy-nested.
 
   TestFleet_IdentityFoldHoursReachPeers waits for both backends to count all 7,200 input lines. The Loki
   count covers the two hours independently of the parser and the grouping. Each of the five windows must

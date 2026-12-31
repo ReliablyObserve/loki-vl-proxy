@@ -496,6 +496,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `semantics/unwrap-first-last-range-longer-than-step` — first_over_time and last_over_time with unwrap on query_range answer Loki's window for a range longer than the step (fixed) | #1454 | 0 | 0 |
 | `semantics/unwrap-first-last-range-timestamps` — first_over_time and last_over_time with unwrap answer Loki's query_range timestamps for a range up to the step (fixed) | #1059 | 0 | 0 |
 | `semantics/unwrap-first-last-under-aggregation` — first_over_time and last_over_time with unwrap under an aggregation answer 200 with Loki's series, and Loki's values at an instant (fixed) | #728 | 0 | 0 |
+| `semantics/unwrap-listed-json-key-long-window` — an aggregation over a range function after a json list of plain keys reads every row of a range longer than the step and refuses a long o... | #2590 | 0 | 0 |
 | `semantics/unwrap-listed-plain-key-long-window` — a range function over a plain key one logfmt list extracts answers long windows Loki answers (fixed) | #2300 | 0 | 0 |
 | `semantics/unwrap-over-time-range-windows` — sum, avg, max and min over time with unwrap answer Loki's window on query_range for a range longer than the step (fixed) | #885 | 0 | 0 |
 | `semantics/unwrap-over-time-short-range-windows` — sum, avg, max and min over time with unwrap and a range shorter than the step answer Loki's window on query_range (fixed) | #885 | 0 | 0 |

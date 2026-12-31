@@ -191,7 +191,7 @@ func (h *identityFoldHours) addStored(c *logfmtIdentityLineCollector) error {
 					key, touched = string(series.metric), true
 					var held bool
 					if s, held = c.prefolded[key]; !held {
-						if err := c.holdLimit(nil); err != nil {
+						if err := c.holdLimit(c.heldGroupLabels(key)); err != nil {
 							return err
 						}
 						if c.prefolded == nil {

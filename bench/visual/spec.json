@@ -2255,6 +2255,15 @@
    ]
   },
   {
+   "id": "explore-logfmt-without-busy-nested-max",
+   "kind": "explore",
+   "query": "max by (provider) (sum without (pod) (bytes_rate({app=\"payment-service\"} | logfmt [$__auto])))",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/logfmt-identity-without-busy-nested-range", "loki_api_v1_query_range"],
+   "fixes": ["semantics/logfmt-identity-without-busy-nested-range"]
+  },
+  {
    "id": "explore-unwrap-parser-stdvar-by-group",
    "kind": "explore",
    "query": "sum by (app) (stdvar_over_time({app=\"api-gateway\"} | json | unwrap duration_ms [$__auto]))",

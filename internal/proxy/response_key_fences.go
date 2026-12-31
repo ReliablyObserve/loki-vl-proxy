@@ -135,6 +135,8 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	if site == responseKeyCompatQueryRange || site == responseKeyInnerQueryRange {
 		// Only the range handler's answers of a ranking over a binary operation changed.
 		b.add(rankOverBinaryResponseKeyVersion(query, ranked || words.stddev))
+		// The range answers of levels over a busy logfmt identity without, and their settled steps.
+		b.add(nestedIdentityWithoutResponseKeyVersion(query, logfmtWord))
 	}
 	if site == responseKeyCompatQuery {
 		// An instant ranking over a binary operand that holds a label_replace applies it once now.

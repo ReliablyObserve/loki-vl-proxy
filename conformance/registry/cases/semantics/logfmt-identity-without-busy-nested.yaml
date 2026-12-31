@@ -1,5 +1,5 @@
 id: semantics/logfmt-identity-without-busy-nested
-title: "An aggregation over a `without` aggregation of a bare `| logfmt` range function, an instant query of one, or a Logs Drilldown request of one, on a window of more than 2,000 distinct lines keeps the stream labels alone where Loki keeps the parsed keys (open)"
+title: "An instant query or a Logs Drilldown request of a `without` aggregation of a bare `| logfmt` range function, or of an aggregation over one, on a window of more than 2,000 distinct lines keeps the stream labels alone where Loki keeps the parsed keys (open)"
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
@@ -9,30 +9,24 @@ why: |
   `| logfmt` count, rate or byte count past the identity route's 2,000-line ceiling with Loki's series: a key witness
   count, then the leaf's lines named as they arrive and folded into the aggregation's groups. The shapes it does not
   take past the ceiling are the handlers' answer as on main, the stream labels alone:
-  - an aggregation over the without aggregation, for example
-    `max by (level) (sum without (pod) (rate({app="payment-service"} | logfmt [5m])))`: on the A/B stack (1h, step 5 s)
-    the 3 series and labels equal Loki's and the values of all 3 differ (Loki takes the maximum over the parsed series,
-    the handlers over the stream series); the branch answer equals main's byte for byte;
-  - an instant query (`/loki/api/v1/query`) of such a window;
+  - an instant query (`/loki/api/v1/query`) of such a window, for example
+    `max by (level) (sum without (pod) (rate({app="payment-service"} | logfmt [5m])))` (the range request of an
+    aggregation over the without aggregation is Loki's: semantics/logfmt-identity-without-busy-nested-range);
   - a Logs Drilldown request of one (the identity leaf fold is off for Drilldown answers);
   - a missing range the settled steps evaluate (queryStepsRun.inner) after a stored answer within the ceiling.
 
   Options:
   1. What runs now: the handlers' answer past the ceiling for these shapes; the witness is not asked for them.
-  2. What else could: carry the outer aggregations as further fold levels of the leaf's named lines (the sum's groups
-     are known as the lines are named; an outer `by` or `max` folds them again before the answer is built); for an
-     instant query, the same line read with one bucket; for a stored-steps refresh, decline the step merge when the
+  2. What else could: for an instant query, the line read of the range requests with one bucket, and the outer
+     levels folded over its answer as the range requests fold them; for a stored-steps refresh, decline the step merge when the
      missing range is past the ceiling and witnessed, so the whole window takes the leaf's read.
-  3. How to measure: the busy differential (internal/querycorpus) with the nested and instant rows added, then the A/B
+  3. How to measure: the busy differentials (internal/querycorpus) with instant rows past the ceiling added, then the A/B
      stack at 1h/6h/24h cold, repeat and refresh against Loki and main, VictoriaLogs calls and bytes, peak RSS.
 request:
   method: GET
-  path: /loki/api/v1/query_range
+  path: /loki/api/v1/query
   params:
     query: 'max by (level) (sum without (pod) (rate({app="payment-service"} | logfmt [5m])))'
-    start: 'now-1h'
-    end: 'now'
-    step: '5'
   headers:
     X-Scope-OrgID: "0"
 compare:
@@ -44,8 +38,8 @@ gap:
   status: open
   impact: explore-visible
   effort: L
-  area: 'internal/proxy logfmt_identity_without.go (foldable: one aggregation, range requests outside Drilldown)'
+  area: 'internal/proxy logfmt_identity_without.go (foldable: range requests outside Drilldown)'
   loki: 'folds the outer aggregation over the parsed series'
   proxy: 'folds it over the stream series past 2,000 distinct lines in the window'
-  planned_test: 'TestLogfmtWithoutBusyMatchesLoki (internal/querycorpus) once the nested and instant rows are added'
+  planned_test: 'TestLogfmtWithoutBusyMatchesLoki and TestNestedBusyWithoutMatchesLoki (internal/querycorpus) once instant rows past the ceiling are added'
   clusters: []

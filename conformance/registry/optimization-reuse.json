@@ -736,6 +736,14 @@
         ],
         "case": "semantics/logfmt-without-parsed-labels-dropped",
         "test": "TestLogfmtIdentityWithoutKeepsFoldedSteps"
+      },
+      {
+        "family": "the handlers' answer of a nested without asked beside its line count, kept as the request's steps only when the route writes it (identityWithoutHandlersRequest)",
+        "callers": [
+          "query_range_steps.go#armOn"
+        ],
+        "case": "semantics/logfmt-identity-without-busy-nested-range",
+        "test": "TestNestedWithoutMissingStepsReadKeptRoute"
       }
     ],
     "reviews": [
@@ -962,6 +970,14 @@
         ],
         "case": "semantics/series-level-aggregation-bounded-memory",
         "test": "TestMatrixFoldSinkMatchesFoldedMatrix"
+      },
+      {
+        "family": "a busy sum's prefolded groups written as runs, folded again by the levels above it",
+        "callers": [
+          "logfmt_identity_fold_runs.go#writeIdentityFoldRunsFolded"
+        ],
+        "case": "semantics/logfmt-identity-without-busy-nested-range",
+        "test": "TestLogfmtIdentityNestedFoldRunsAnswerAsHeldGroups"
       },
       {
         "family": "listed window chunks",

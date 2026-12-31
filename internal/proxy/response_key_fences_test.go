@@ -42,7 +42,12 @@ func oldCompatQueryFences(r *http.Request, query string) string {
 }
 
 func oldCompatQueryRangeFences(r *http.Request, query string) string {
-	return oldCompatQueryFences(r, query) + listedWindowsResponseKeyVersion(r, query) + logfmtPresenceResponseKeyVersion(r, query) + rankOverBinaryFence(query)
+	return oldCompatQueryFences(r, query) + listedWindowsResponseKeyVersion(r, query) + logfmtPresenceResponseKeyVersion(r, query) + rankOverBinaryFence(query) + nestedIdentityWithoutFence(query)
+}
+
+// nestedIdentityWithoutFence follows the ranking fence on the range sites (semantics/logfmt-identity-without-busy-nested-range).
+func nestedIdentityWithoutFence(query string) string {
+	return nestedIdentityWithoutResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 }
 
 // unpackFence is the fence of a metric query over an unpack, last before the rune fence on every key.
@@ -100,6 +105,7 @@ func oldInnerQueryRangeFences(r *http.Request, query string) string {
 	key.WriteString(unwrapListConversionResponseKeyVersion(query, spelledOtherwise(query)))
 	key.WriteString(streamLevelSeriesResponseKeyVersion(query))
 	key.WriteString(rankOverBinaryFence(query))
+	key.WriteString(nestedIdentityWithoutFence(query))
 	key.WriteString(emptyWithoutOperandResponseKeyVersion(query))
 	key.WriteString(listedWindowsResponseKeyVersion(r, query))
 	key.WriteString(countVarianceResponseKeyVersion(query))
