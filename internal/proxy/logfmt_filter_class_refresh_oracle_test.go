@@ -227,10 +227,10 @@ func (f *slowLegacyProbeFront) take() int {
 	return n
 }
 
-// TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: the logfmt class's full parse-risk probe that the grace ends over a
-// window (no verdict: the class's guarded stats answer) is not sent again for a window as long, so a refresh waits
-// for no probe; the answers, over lines the two parsers read differently (a repeated key, a quote that never closes,
-// an empty value), equal Loki's whether the probe ran or not. Loki's engine and VictoriaLogs v1.49.0 and v1.56.0
+// TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: the logfmt class's full parse-risk probe slower than the stats of
+// its window holds no request back (the stats answer, as when the probe's grace ends), and it is not sent again for a
+// window as long; the answers, over lines the two parsers read differently (a repeated key, a quote that never
+// closes, an empty value), equal Loki's whether the probe ran or not. Loki's engine and VictoriaLogs v1.49.0 and v1.56.0
 // answer; LVP_RUN_ORACLES=1 runs them.
 //
 // conformance: semantics/logfmt-filter-native-guards
@@ -251,7 +251,7 @@ func TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki(t *testing.T) {
 	var rows oraclerun.ServeDataSet
 	es := oraclerun.EngineStream{Labels: map[string]string{"app": "ulg", "service_name": "ulg"}}
 	// A line every two minutes over 6.5 h: the 6 h window is longer than logfmtShortWindow, so the probe runs alone
-	// first (logfmtLegacyProbeHeadFor).
+	// first for its head (logfmtLegacyProbeHeadFor), then races the stats.
 	for i := range 195 {
 		l := lines[i%len(lines)]
 		ts := oracleBase*1e9 - int64(i)*120e9 - 3e8
@@ -312,6 +312,9 @@ func TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki(t *testing.T) {
 			}
 			if n := front.take(); n == 0 {
 				t.Fatalf("the first request sent no full parse-risk probe: the check is not on this route")
+			}
+			if took >= logfmtLegacyProbeGrace {
+				t.Errorf("the first request took %s: it waited for the held probe", took)
 			}
 			t.Logf("first request (probe held past the grace): %s", took)
 			for round := range 2 {

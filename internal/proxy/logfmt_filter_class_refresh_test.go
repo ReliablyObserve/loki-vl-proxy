@@ -173,3 +173,39 @@ func TestClassLegacyProbeUndecidedSkipsTheProbe(t *testing.T) {
 		t.Error("a proxy without the probe cache remembered the window")
 	}
 }
+
+// The logfmt class's full parse-risk probe races the stats: stats that answer first win (no verdict, the probe is
+// cancelled and remembered undecided), a risky verdict that comes first sends the request to the row evaluator, and a
+// verdict already in when the stats are read is read first.
+//
+// conformance: semantics/logfmt-filter-native-guards
+func TestLogfmtLegacyProbeWaitBeside(t *testing.T) {
+	newProbe := func() (*logfmtLegacyProbe, *bool, *bool) {
+		cancelled, overtaken := false, false
+		lp := &logfmtLegacyProbe{done: make(chan orderedJSONRiskResult, 1), cancel: func() { cancelled = true }}
+		lp.overtaken = func() { overtaken = true }
+		return lp, &cancelled, &overtaken
+	}
+	stats := make(chan orderedJSONStatsResult, 1)
+	lp, cancelled, overtaken := newProbe()
+	stats <- orderedJSONStatsResult{}
+	if lp.waitBeside(stats) || !*cancelled || !*overtaken || len(stats) != 1 {
+		t.Fatalf("stats first: the probe is cancelled and overtaken, the stats kept (cancelled %t, overtaken %t, stats %d)", *cancelled, *overtaken, len(stats))
+	}
+	<-stats
+	lp, cancelled, overtaken = newProbe()
+	lp.done <- orderedJSONRiskResult{risky: true}
+	stats <- orderedJSONStatsResult{}
+	if !lp.waitBeside(stats) || !*cancelled || *overtaken {
+		t.Fatalf("a verdict already in is read first (cancelled %t, overtaken %t)", *cancelled, *overtaken)
+	}
+	<-stats
+	lp, _, overtaken = newProbe()
+	go func() { lp.done <- orderedJSONRiskResult{risky: true} }()
+	if !lp.waitBeside(stats) || *overtaken {
+		t.Fatal("a risky verdict before the stats is the answer's route")
+	}
+	if (*logfmtLegacyProbe)(nil).waitBeside(stats) {
+		t.Fatal("no probe is no verdict")
+	}
+}
