@@ -108,14 +108,14 @@ compare:
     Real Loki 3.7.10: TestCompat_Issue1937ShapesLikeLoki (shapes i-ne and i-re).
 gap:
   status: fixed
-  note: 'Reported in issue #2118.'
+  note: 'Reported in issue #2118. First fixed for Explore in #2130; #2595 fixes Logs Drilldown.'
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
   planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestLogfmtLegacyProbeWaitBeside, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
-  fixed_by: "#2130"
+  fixed_by: "#2595"
   clusters: []
   visual: none
   visual_reason: 'the answer is the same series and values; the visual proof is the real-Grafana timing table in the pull request'
