@@ -81,7 +81,13 @@ why: |
   remembered for the probe cache TTL and left out for windows as long
   (TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: lines the parsers read
   differently, Loki's engine, VictoriaLogs v1.49.0 and v1.56.0, Drilldown
-  and Explore).
+  and Explore). Every line spelling the check finds (28 of them: separators,
+  quotes, escapes, repeated keys, values outside printable ASCII, a key's
+  other spellings) is answered as Loki answers it by a Drilldown request that
+  sends no check (TestLogfmtDrilldownProbeSpellingsMatchLoki, the same
+  engines). It found one the guards missed: a value in backquotes, which
+  VictoriaLogs unquotes and Loki does not; the quote guard now marks a line
+  holding a backquote as it marks one holding an apostrophe.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -115,7 +121,7 @@ gap:
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestClassLegacyProbeLeavesDrilldownOut, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
+  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestClassLegacyProbeLeavesDrilldownOut, TestLogfmtDrilldownProbeSpellingsMatchLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
   fixed_by: "#2595"
   clusters: []
   visual: none

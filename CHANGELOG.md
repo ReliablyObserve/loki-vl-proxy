@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `K=~"re"`) now matches Loki on lines VictoriaLogs reads differently. A quoted value
   that never closes, such as `caller="a.go:1 level=error`, no longer counts the line
   under the level after the quote, and a repeated key no longer reads its last value.
-  These requests now take the route Explore already used, and their series limit
+  A value in backquotes, such as ``caller=`a.go:1` ``, is read with its backquotes, as
+  Loki reads it, in Explore as well. These requests now take the route Explore already used, and their series limit
   applies as the configured Drilldown limit mode says. Answers cached for these
   Drilldown requests before the fix are not reused.
 - An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
