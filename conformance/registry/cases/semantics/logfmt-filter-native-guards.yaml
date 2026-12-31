@@ -81,7 +81,7 @@ gap:
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestCompat_Issue1937ShapesLikeLoki'
+  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
   fixed_by: "#2130"
   clusters: []
   visual: none
