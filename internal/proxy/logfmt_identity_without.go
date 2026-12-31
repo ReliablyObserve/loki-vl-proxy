@@ -86,16 +86,29 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		}
 		return child
 	}
-	status, outcome, witnessed, lead := p.decideIdentityWithout(w, r, query, instant, q, memo, foldable, started, answerOn)
-	switch outcome {
-	case sumByScreenServed:
-		return status, true
-	case sumByScreenDeclined:
-		return 0, false
-	}
 	var res *bufferedResponseWriter
-	if lead != nil {
-		res = lead.wait()
+	witnessed := false
+	if run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun); foldable && run.missingOf(logfmtIdentityWithoutNestedStepsRoute) {
+		// A missing range of a nested without whose kept steps this route evaluated: only this route's steps merge
+		// with them, and every evaluator of it writes each step alike, so the range is read folded at once, without
+		// the count of its lines and the handlers' answer beside it. Any answer but a 200 is decided as before.
+		if held := answerOn(r, 0, true); held.code == http.StatusOK {
+			res, witnessed = held, true
+			p.recordLogfmtIdentityLine("wrapped_without_kept_route", time.Time{})
+		}
+	}
+	if res == nil {
+		status, outcome, decided, lead := p.decideIdentityWithout(w, r, query, instant, q, memo, foldable, started, answerOn)
+		switch outcome {
+		case sumByScreenServed:
+			return status, true
+		case sumByScreenDeclined:
+			return 0, false
+		}
+		witnessed = decided
+		if lead != nil {
+			res = lead.wait()
+		}
 	}
 	if res == nil {
 		res = answerOn(r, 0, witnessed)

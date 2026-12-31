@@ -735,7 +735,7 @@
           "query_range_steps.go#armOn"
         ],
         "case": "semantics/logfmt-identity-without-busy-nested-range",
-        "test": "TestNestedWithoutBesideAnswerKeepsNoSteps"
+        "test": "TestNestedWithoutMissingStepsReadKeptRoute"
       }
     ],
     "reviews": [

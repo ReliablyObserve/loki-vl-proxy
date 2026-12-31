@@ -16,8 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max` or `avg` above it folds that answer again as it is built, as Loki does. The series limit counts the answer's
   own series, as Loki counts them, not the inner aggregation's. A moved window of such a query whose levels add no
   fractions (counts, sums of counts, `max`, `min`) reuses the steps it already folded and evaluates only the steps it
-  misses, folded the same way when those steps alone pass 2,000 distinct lines or hold more inner series than the
-  series limit; its answers and steps are kept under a key of their own, so no step kept before this change is read.
+  misses. Those steps are read folded at once, beside their own bound count, without the witness and the handlers'
+  answer that decide a window's route, since only steps read that way merge with the ones it holds; its answers and
+  steps are kept under a key of their own, so no step kept before this change is read.
 
 ## [2.506.0] - 2026-12-30
 

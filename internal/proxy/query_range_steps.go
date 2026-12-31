@@ -64,8 +64,11 @@ type queryStepsRun struct {
 	root              bool
 	rows              bool // root, answered by the row evaluator (queryStepsGrid.rows)
 	inner             bool // a missing range evaluated for the steps cache
-	mu                sync.Mutex
-	armed, perStep    bool
+	// kept is, in a missing range, the route of the window's kept steps ("" for none or several): the range's steps
+	// merge with them only when evaluated by that route.
+	kept           string
+	mu             sync.Mutex
+	armed, perStep bool
 	// route names the evaluator's route (a window of another length may take
 	// another, whose float sums can differ in their last bits): steps of
 	// different routes are never merged. oldestRead is the oldest read of the
@@ -83,6 +86,11 @@ type queryStepsRun struct {
 // it under their own route, which never merges with the kept steps, and the whole window would be read again.
 func (run *queryStepsRun) foldsLeaf() bool {
 	return run == nil || !run.inner || lower.NestedWithoutStepsExact(resolvedPlan(run.query))
+}
+
+// missingOf reports whether run evaluates a missing range of a window whose kept steps route evaluated.
+func (run *queryStepsRun) missingOf(route string) bool {
+	return run != nil && run.inner && route != "" && run.kept == route
 }
 
 // besideStepsRunKey holds the run askUnflagged gives the handlers' answer asked beside a nested without's line count
@@ -519,7 +527,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	// verdict of that window length (identityWithoutMemoKey), so the later one reads the verdict the earlier kept
 	// instead of counting its lines again beside it, and the reads a refresh sends do not depend on which ends first.
 	serial := lower.NestedWithoutStepsExact(resolvedPlan(logqlQuery)) // the plan's choice of that route
-	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header(), serial)
+	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header(), serial, queryStepsChunksRoute(chunks))
 	if failed != nil && grid.root {
 		// A conversion error names a line from the original window.
 		return whole("fallback", "root_gap_error")
@@ -654,7 +662,7 @@ func (p *Proxy) logQueryStepsDecision(ctx context.Context, outcome string, grid 
 // than the one heavy slot its whole window would; with serial every range goes
 // one after another. It returns their steps, or the first answer that failed,
 // or complete false when one cannot be merged.
-func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gaps [][2]int64, base http.Header, serial bool) (fragments []*statsExtentFragment, failed *bufferedResponseWriter, complete bool) {
+func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gaps [][2]int64, base http.Header, serial bool, kept string) (fragments []*statsExtentFragment, failed *bufferedResponseWriter, complete bool) {
 	fragments = make([]*statsExtentFragment, 0, len(gaps))
 	answers := make([]*bufferedResponseWriter, len(gaps))
 	runs := make([]*queryStepsRun, len(gaps))
@@ -664,7 +672,7 @@ func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gap
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				answers[i], runs[i] = p.evaluateQuerySteps(r, grid, gap, base)
+				answers[i], runs[i] = p.evaluateQuerySteps(r, grid, gap, base, kept)
 			}()
 		}
 		wg.Wait()
@@ -672,7 +680,7 @@ func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gap
 	for i, gap := range gaps {
 		answer, run := answers[i], runs[i]
 		if answer == nil {
-			answer, run = p.evaluateQuerySteps(r, grid, gap, base)
+			answer, run = p.evaluateQuerySteps(r, grid, gap, base, kept)
 		}
 		if answer.code != http.StatusOK {
 			return nil, answer, false
@@ -780,7 +788,7 @@ func (p *Proxy) recordQueryStepsRequest(r *http.Request, logqlQuery string, code
 // handler, with the run that followed the evaluation. The answer starts with
 // the headers base holds (the real writer's, set by the middleware before the
 // handler ran), so a step carries the same headers as a window evaluated whole.
-func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]int64, base http.Header) (*bufferedResponseWriter, *queryStepsRun) {
+func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]int64, base http.Header, kept string) (*bufferedResponseWriter, *queryStepsRun) {
 	child := r.Clone(r.Context())
 	_ = child.ParseForm()
 	form := url.Values{}
@@ -792,7 +800,7 @@ func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]
 	form.Set("end", end)
 	child.Form = form
 	child.URL.RawQuery = form.Encode()
-	run := &queryStepsRun{root: grid.root, rows: grid.rows, parentSpan: time.Duration(grid.at(grid.last) - grid.at(grid.first)), query: form.Get("query"), start: start, end: end, inner: true}
+	run := &queryStepsRun{root: grid.root, rows: grid.rows, parentSpan: time.Duration(grid.at(grid.last) - grid.at(grid.first)), query: form.Get("query"), start: start, end: end, inner: true, kept: kept}
 	child = child.WithContext(context.WithValue(child.Context(), queryStepsRunKey{}, run))
 	out := &bufferedResponseWriter{header: base.Clone()}
 	if out.header == nil {
