@@ -1671,27 +1671,22 @@ func (p *Proxy) orderedJSONStatsBucketsWithReason(ctx context.Context, plan *ord
 	return p.orderedJSONStatsBuckets(ctx, plan, start, end, step, false, instant)
 }
 
-// logfmtLegacyProbeGrace is the longest the full parse-risk probe of the logfmt filter class runs: a probe it ends
-// gives no verdict, and the class counts the rows itself.
+// logfmtLegacyProbeGrace is how long the logfmt filter class waits for the full parse-risk probe before it counts the
+// rows itself.
 const logfmtLegacyProbeGrace = 150 * time.Millisecond
 
 // logfmtShortWindow is the longest window whose stats start at once, beside the full parse-risk probe.
 const logfmtShortWindow = 2 * time.Hour
 
-// logfmtLegacyProbeHead is how long a long window's probe runs alone before its stats start.
-const logfmtLegacyProbeHead = 10 * time.Millisecond
-
 // logfmtLegacyProbeHeadFor is how long the full parse-risk probe runs alone before the stats start. A short window's
-// stats are cheap, so they start at once. A long window's stats are the heavy call, so they wait logfmtLegacyProbeHead
-// for the probe: a window whose first lines already read differently is found within it and never pays for them.
-// The probe then races the stats (logfmtLegacyProbe.waitBeside): stats that answer first leave it undecided, so a
-// clean window waits for no probe slower than its stats, which a whole-window grace wait before the stats did (150
-// ms on every request of a large window).
+// stats are cheap, so they start at once: a clean window then pays nothing for the probe. A long window's stats are
+// the heavy call, so the probe decides first (a risky window never pays for them); a window it does not decide within
+// logfmtLegacyProbeGrace is read by the stats.
 func logfmtLegacyProbeHeadFor(window time.Duration) time.Duration {
 	if window <= logfmtShortWindow {
 		return 0
 	}
-	return logfmtLegacyProbeHead
+	return logfmtLegacyProbeGrace
 }
 
 // orderedJSONRiskResult is the verdict of one check that runs beside the
@@ -1866,7 +1861,7 @@ func (p *Proxy) orderedJSONStatsBucketsWith(ctx context.Context, plan *orderedJS
 		// Every check and the stats reach VictoriaLogs before a verdict cancels them.
 		running.Wait()
 	}
-	if legacy.verdict(ctx, statsDone) {
+	if legacy.wait() {
 		cancelStats()
 		return nil, false, true, nil
 	}
@@ -5223,12 +5218,6 @@ const unstoredLevelProbeKeyPrefix = "unstored-level:v1:"
 type logfmtLegacyProbe struct {
 	done   chan orderedJSONRiskResult
 	cancel context.CancelFunc
-	// overtaken, when set, runs when the stats answer before the probe decides.
-	overtaken func()
-	// race is set for a window longer than logfmtShortWindow: its stats answer without waiting for the probe
-	// (waitBeside). A shorter window's probe is cheap and its verdict is waited for (wait), so a window whose lines
-	// read differently keeps the row evaluator's route on every request.
-	race bool
 }
 
 // startLogfmtLegacyProbe runs probe under logfmtLegacyProbeGrace and gives it head to decide before the caller starts
@@ -5274,43 +5263,6 @@ func (lp *logfmtLegacyProbe) wait() bool {
 	return r.err == nil && r.risky
 }
 
-// verdict is the probe's verdict once the stats run: waitBeside for a long window (race), else wait, as for a run of
-// the route-parity harness, which reads every check (deterministicProbes).
-func (lp *logfmtLegacyProbe) verdict(ctx context.Context, stats chan orderedJSONStatsResult) bool {
-	if lp == nil || !lp.race || deterministicProbes(ctx) {
-		return lp.wait()
-	}
-	return lp.waitBeside(stats)
-}
-
-// waitBeside is the probe's verdict if it comes before the stats in stats answer: stats that answer first leave
-// the probe undecided (no verdict, as when its grace ends), cancel it and run overtaken. stats keeps its answer. A
-// verdict that comes later could only send the request to the row evaluator, whose answer equals the guarded
-// stats' (both are Loki's), so the stats' answer is not held back for it.
-func (lp *logfmtLegacyProbe) waitBeside(stats chan orderedJSONStatsResult) bool {
-	if lp == nil {
-		return false
-	}
-	select {
-	case r := <-lp.done:
-		lp.cancel()
-		return r.err == nil && r.risky
-	default:
-	}
-	select {
-	case r := <-lp.done:
-		lp.cancel()
-		return r.err == nil && r.risky
-	case answer := <-stats:
-		stats <- answer
-		lp.cancel()
-		if lp.overtaken != nil {
-			lp.overtaken()
-		}
-		return false
-	}
-}
-
 // strictUnparsedLineKnown reports a strict split whose window holds a line Loki's parser rejects, found there before:
 // it decides the answer (the row evaluator's) before any check or the stats start.
 func (p *Proxy) strictUnparsedLineKnown(ctx context.Context, plan *orderedJSONMetricPlan, probeBase string, start, end time.Time, step time.Duration) bool {
@@ -5325,12 +5277,18 @@ func (p *Proxy) strictUnparsedLineKnown(ctx context.Context, plan *orderedJSONMe
 // startClassLegacyProbe starts the logfmt class's full parse-risk probe, read as the plan without the class; it is
 // nil for any other plan.
 //
+// It is nil for a Logs Drilldown request: the probe keeps the route Explore's requests took before the class (the row
+// evaluator for a window whose lines the two parsers read differently), and a Drilldown request had no such route,
+// only the bare native count. Its route is the class's alone, decided by the rows the guarded stats mark, whichever
+// call answers first; waiting for the probe only added its scan of the whole window to a clean one.
+//
 // It is also nil while the probe is remembered undecided over a window as long (classLegacyProbeUndecided): a probe
-// the grace ends, or the stats overtake, gives no verdict and its window is read by the class's guarded stats, so
-// running it again only scans the window again (a verdict that never came is not remembered). The class's stats answer such a window whatever its rows hold (a row the parsers read
-// differently is read by the row evaluator), so leaving the probe out changes the cost only.
+// the grace ends gives no verdict and its window is read by the class's guarded stats, so running it again only scans
+// the window again (a verdict that never came is not remembered). The class's stats answer such a window whatever its
+// rows hold (a row the parsers read differently is read by the row evaluator), so leaving the probe out changes the
+// cost only.
 func (p *Proxy) startClassLegacyProbe(ctx context.Context, running *sync.WaitGroup, plan *orderedJSONMetricPlan, probeBase string, plain, extracted, extractedKeys []string, stored map[string]string, storedLevel bool, windowStart, end time.Time) (*logfmtLegacyProbe, bool) {
-	if plan.logfmtGuard == nil {
+	if plan.logfmtGuard == nil || requestKeepsPartialSeries(ctx) {
 		return nil, false
 	}
 	window := end.Sub(windowStart)
@@ -5348,10 +5306,6 @@ func (p *Proxy) startClassLegacyProbe(ctx context.Context, running *sync.WaitGro
 		}
 		return risky, err
 	})
-	// Stats that answer before the probe decides leave it undecided too: over a window as long, it would only race
-	// them again.
-	lp.overtaken = func() { p.markClassLegacyProbeUndecided(undecidedKey, window) }
-	lp.race = window > logfmtShortWindow
 	return lp, risky
 }
 

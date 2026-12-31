@@ -71,16 +71,17 @@ why: |
   since a verdict that never came is not remembered: on the A/B stack the
   24 h volume over a key every line holds (LF5, LF6) took about 155 ms on
   every request, the Drilldown refresh against the base's 4 ms, and the 6 h
-  cold one 125-173 ms against the base's 49-68 ms. The check now runs alone
-  for 10 ms (a window whose first lines read differently is still found
-  there and never pays for the stats), then races the stats: stats that
-  answer first are the answer, as they already were when the check ran out
-  of time, since a later verdict could only send the request to the row
-  evaluator, whose answer is the same. A check the stats overtook, or that
-  ran out of time, is remembered for the probe cache TTL and left out for
-  windows as long (TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: lines the
-  parsers read differently, Loki's engine, VictoriaLogs v1.49.0 and v1.56.0;
-  TestLogfmtLegacyProbeWaitBeside).
+  cold one 125-173 ms against the base's 49-68 ms. A Drilldown request now
+  sends no such check: the check keeps the route Explore's requests took
+  before the class (the row evaluator for a window whose lines read
+  differently), which a Drilldown request never had, and its route is the
+  class's alone, decided by the rows the guarded stats mark, whichever call
+  answers first (TestClassLegacyProbeLeavesDrilldownOut). An Explore request
+  still waits for the check, as before; one that ran out of time is
+  remembered for the probe cache TTL and left out for windows as long
+  (TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: lines the parsers read
+  differently, Loki's engine, VictoriaLogs v1.49.0 and v1.56.0, Drilldown
+  and Explore).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -114,7 +115,7 @@ gap:
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestLogfmtLegacyProbeWaitBeside, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
+  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestClassLegacyProbeLeavesDrilldownOut, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
   fixed_by: "#2595"
   clusters: []
   visual: none

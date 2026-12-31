@@ -174,58 +174,41 @@ func TestClassLegacyProbeUndecidedSkipsTheProbe(t *testing.T) {
 	}
 }
 
-// The logfmt class's full parse-risk probe races the stats: stats that answer first win (no verdict, the probe is
-// cancelled and remembered undecided), a risky verdict that comes first sends the request to the row evaluator, and a
-// verdict already in when the stats are read is read first.
+// A Logs Drilldown request of the logfmt class starts no full parse-risk probe: its route is the class's alone,
+// decided by the rows the guarded stats mark, so it is the same whichever call answers first. An Explore request
+// of the same plan still starts it, as before the class (semantics/logfmt-filter-native-guards).
 //
 // conformance: semantics/logfmt-filter-native-guards
-func TestLogfmtLegacyProbeWaitBeside(t *testing.T) {
-	newProbe := func() (*logfmtLegacyProbe, *bool, *bool) {
-		cancelled, overtaken := false, false
-		lp := &logfmtLegacyProbe{done: make(chan orderedJSONRiskResult, 1), cancel: func() { cancelled = true }}
-		lp.overtaken = func() { overtaken = true }
-		return lp, &cancelled, &overtaken
+func TestClassLegacyProbeLeavesDrilldownOut(t *testing.T) {
+	var calls int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+	}))
+	t.Cleanup(srv.Close)
+	p := newSlidingTestProxy(t, srv.URL)
+	plan := &orderedJSONMetricPlan{logfmtGuard: &logfmtFilterClass{key: "caller"}}
+	const base = `app:="payment-service"`
+	end := cache.Now()
+	start := func(ctx context.Context) (*logfmtLegacyProbe, int) {
+		var running sync.WaitGroup
+		mu.Lock()
+		calls = 0
+		mu.Unlock()
+		lp, _ := p.startClassLegacyProbe(ctx, &running, plan, base, nil, nil, nil, nil, false, end.Add(-time.Hour), end)
+		running.Wait()
+		lp.cancelProbe()
+		mu.Lock()
+		defer mu.Unlock()
+		return lp, calls
 	}
-	stats := make(chan orderedJSONStatsResult, 1)
-	lp, cancelled, overtaken := newProbe()
-	stats <- orderedJSONStatsResult{}
-	if lp.waitBeside(stats) || !*cancelled || !*overtaken || len(stats) != 1 {
-		t.Fatalf("stats first: the probe is cancelled and overtaken, the stats kept (cancelled %t, overtaken %t, stats %d)", *cancelled, *overtaken, len(stats))
+	drilldown := context.WithValue(context.Background(), seriesLimitScopeKey{}, &seriesLimitScope{drilldown: true})
+	if lp, sent := start(drilldown); lp != nil || sent != 0 {
+		t.Fatalf("a Drilldown request started the probe (probe %v, calls %d)", lp != nil, sent)
 	}
-	<-stats
-	lp, cancelled, overtaken = newProbe()
-	lp.done <- orderedJSONRiskResult{risky: true}
-	stats <- orderedJSONStatsResult{}
-	if !lp.waitBeside(stats) || !*cancelled || *overtaken {
-		t.Fatalf("a verdict already in is read first (cancelled %t, overtaken %t)", *cancelled, *overtaken)
-	}
-	<-stats
-	lp, _, overtaken = newProbe()
-	go func() { lp.done <- orderedJSONRiskResult{risky: true} }()
-	if !lp.waitBeside(stats) || *overtaken {
-		t.Fatal("a risky verdict before the stats is the answer's route")
-	}
-	if (*logfmtLegacyProbe)(nil).waitBeside(stats) {
-		t.Fatal("no probe is no verdict")
-	}
-	// A short window's probe (no race) is waited for even when its stats answer first: its verdict keeps the row
-	// evaluator's route for a window whose lines read differently.
-	ctx := context.Background()
-	lp, _, overtaken = newProbe()
-	stats <- orderedJSONStatsResult{}
-	go func() { time.Sleep(20 * time.Millisecond); lp.done <- orderedJSONRiskResult{risky: true} }()
-	if !lp.verdict(ctx, stats) || *overtaken || len(stats) != 1 {
-		t.Fatalf("a short window waits for its probe's verdict (overtaken %t, stats %d)", *overtaken, len(stats))
-	}
-	<-stats
-	lp, _, overtaken = newProbe()
-	lp.race = true
-	stats <- orderedJSONStatsResult{}
-	if lp.verdict(ctx, stats) || !*overtaken {
-		t.Fatal("a long window's stats that answer first are the answer")
-	}
-	<-stats
-	if (*logfmtLegacyProbe)(nil).verdict(ctx, stats) {
-		t.Fatal("no probe is no verdict")
+	if lp, _ := start(context.Background()); lp == nil {
+		t.Fatal("an Explore request started no probe")
 	}
 }

@@ -36,11 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`-parse-risk-probe-cache-ttl`), so a moved window checks only its new part and the
   part younger than `-parse-risk-probe-settle`. Answers are unchanged: a row the check
   misses is still found by the stored-level read, which then reads the level from the line.
-  The same requests no longer wait for a line-spelling check slower than their count: on a
-  window longer than two hours the count waited up to 150 ms for it before it started, on
-  every request. The count now starts after 10 ms and answers as soon as it is read, as it
-  already did when the check ran out of time, and a check the count overtook (or that ran
-  out of time) is left out for windows as long for `-parse-risk-probe-cache-ttl`.
+  A Logs Drilldown request of this shape sends no line-spelling check: its count marks the
+  lines the two parsers read differently itself, so it never waits for the check. An Explore
+  request whose check runs out of time (150 ms) no longer runs it again on every request: it
+  is left out for windows as long for `-parse-risk-probe-cache-ttl`.
 
 ## [2.507.0] - 2026-12-31
 

@@ -227,11 +227,11 @@ func (f *slowLegacyProbeFront) take() int {
 	return n
 }
 
-// TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: the logfmt class's full parse-risk probe slower than the stats of
-// its window holds no request back (the stats answer, as when the probe's grace ends), and it is not sent again for a
-// window as long; the answers, over lines the two parsers read differently (a repeated key, a quote that never
-// closes, an empty value), equal Loki's whether the probe ran or not. Loki's engine and VictoriaLogs v1.49.0 and v1.56.0
-// answer; LVP_RUN_ORACLES=1 runs them.
+// TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: a Logs Drilldown request of the logfmt class sends no full
+// parse-risk probe; an Explore request sends it, and one its grace ends is not sent again for a window as long. The
+// answers, over lines the two parsers read differently (a repeated key, a quote that never closes, an empty value),
+// equal Loki's whether the probe ran or not. Loki's engine and VictoriaLogs v1.49.0 and v1.56.0 answer;
+// LVP_RUN_ORACLES=1 runs them.
 //
 // conformance: semantics/logfmt-filter-native-guards
 func TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki(t *testing.T) {
@@ -250,8 +250,8 @@ func TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki(t *testing.T) {
 	stream := [][2]string{{"app", "ulg"}, {"service_name", "ulg"}}
 	var rows oraclerun.ServeDataSet
 	es := oraclerun.EngineStream{Labels: map[string]string{"app": "ulg", "service_name": "ulg"}}
-	// A line every two minutes over 6.5 h: the 6 h window is longer than logfmtShortWindow, so the probe runs alone
-	// first for its head (logfmtLegacyProbeHeadFor), then races the stats.
+	// A line every two minutes over 6.5 h: the 6 h window is longer than logfmtShortWindow, so Explore's probe runs
+	// alone first for its head (logfmtLegacyProbeHeadFor), held past its grace by slowLegacyProbeFront.
 	for i := range 195 {
 		l := lines[i%len(lines)]
 		ts := oracleBase*1e9 - int64(i)*120e9 - 3e8
@@ -267,7 +267,7 @@ func TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki(t *testing.T) {
 	}
 	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{es}}
 	for i, q := range queries {
-		set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: fmt.Sprint(i), Form: form(q).Encode(), QueryTags: drilldownQueryTags})
+		set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: fmt.Sprint(i), Form: form(q).Encode()})
 	}
 	answers, err := oraclerun.LokiEngine(filepath.Join("..", "..", "test", "oracle", "loki"), []oraclerun.EngineDataSet{set})
 	if err != nil {
@@ -300,26 +300,37 @@ func TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-			ask := func(i int) (string, time.Duration) {
+			ask := func(i int, drilldown bool) (string, time.Duration) {
 				began := time.Now()
-				res := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+form(queries[i]).Encode(),
-					map[string]string{"X-Scope-OrgID": "0", "X-Query-Tags": drilldownQueryTags})
+				headers := map[string]string{"X-Scope-OrgID": "0"}
+				if drilldown {
+					headers["X-Query-Tags"] = drilldownQueryTags
+				}
+				res := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+form(queries[i]).Encode(), headers)
 				return unstoredLevelMissAnswer(res.Code, res.Body.Bytes()), time.Since(began)
 			}
-			got, took := ask(0)
+			// Drilldown first, on a proxy that remembers nothing: no probe, Loki's answers.
+			for i := range queries {
+				got, took := ask(i, true)
+				if got != loki[i] {
+					t.Errorf("Drilldown, %s:\n got %s\nLoki %s", queries[i], got, loki[i])
+				}
+				if n := front.take(); n != 0 {
+					t.Errorf("Drilldown, %s sent %d full parse-risk probes, want none", queries[i], n)
+				}
+				t.Logf("Drilldown %s: %s", queries[i], took)
+			}
+			got, took := ask(0, false)
 			if got != loki[0] {
-				t.Errorf("first request, %s:\n got %s\nLoki %s", queries[0], got, loki[0])
+				t.Errorf("first Explore request, %s:\n got %s\nLoki %s", queries[0], got, loki[0])
 			}
 			if n := front.take(); n == 0 {
-				t.Fatalf("the first request sent no full parse-risk probe: the check is not on this route")
+				t.Fatalf("the first Explore request sent no full parse-risk probe: the check is not on this route")
 			}
-			if took >= logfmtLegacyProbeGrace {
-				t.Errorf("the first request took %s: it waited for the held probe", took)
-			}
-			t.Logf("first request (probe held past the grace): %s", took)
+			t.Logf("first Explore request (probe held past the grace): %s", took)
 			for round := range 2 {
 				for i := range queries {
-					got, took := ask(i)
+					got, took := ask(i, false)
 					if got != loki[i] {
 						t.Errorf("round %d, %s:\n got %s\nLoki %s", round, queries[i], got, loki[i])
 					}

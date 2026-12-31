@@ -113,10 +113,10 @@ func TestLogfmtLegacyProbeHeadFor(t *testing.T) {
 	for window, want := range map[time.Duration]time.Duration{
 		time.Hour:        0,
 		2 * time.Hour:    0,
-		6 * time.Hour:    logfmtLegacyProbeHead,
-		24 * time.Hour:   logfmtLegacyProbeHead,
+		6 * time.Hour:    logfmtLegacyProbeGrace,
+		24 * time.Hour:   logfmtLegacyProbeGrace,
 		90 * time.Minute: 0,
-		3*time.Hour + 1:  logfmtLegacyProbeHead,
+		3*time.Hour + 1:  logfmtLegacyProbeGrace,
 	} {
 		if got := logfmtLegacyProbeHeadFor(window); got != want {
 			t.Errorf("window %v: head %v, want %v", window, got, want)
