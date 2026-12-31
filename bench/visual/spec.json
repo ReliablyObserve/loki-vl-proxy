@@ -1850,6 +1850,22 @@
    ]
   },
   {
+   "id": "explore-unwrap-json-list-max-by-stream",
+   "kind": "explore",
+   "query": "sum by (service_name) (max_over_time({service_name=\"api-gateway\"} | json duration_ms | unwrap duration_ms [5m]))",
+   "ranges": [
+    "6h",
+    "1h"
+   ],
+   "covers": [
+    "semantics/unwrap-listed-json-key-long-window",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-listed-json-key-long-window"
+   ]
+  },
+  {
    "id": "explore-stddev-by-app",
    "kind": "explore",
    "query": "stddev by (service_name) (count_over_time({service_name=~\"api-gateway|payment-service\"}[$__auto]))",
