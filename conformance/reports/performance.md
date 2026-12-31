@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-36 of 192 items are locked; 15 carry an effort exception.
+36 of 193 items are locked; 15 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -451,6 +451,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/unwrap-first-last-range-timestamps` | 2 × 3 ranges | 6 same | worst 0.70s / 0.01s (24h) | 1.41s / 0.01s | same | not locked |
 | `semantics/unwrap-first-last-under-aggregation` | 4 × 3 ranges | 12 same | worst 2.01s / 0.01s (24h) | 1.48s / 0.02s | same; 1 slower than Loki cold | not locked |
 | `semantics/unwrap-gate-parsefloat-divergences` | 12 × 5 ranges | 42 same | worst 1.79s / 0.01s (24h) | 6.26s / 0.07s | same; 1 slower than Loki cold | not locked; exception |
+| `semantics/unwrap-listed-json-key-long-window` | — | not measured | | | | not locked |
 | `semantics/unwrap-listed-plain-key-long-window` | 1 × 3 ranges | 3 same | worst 0.89s / 0.03s (24h) | 0.48s / 0.06s | same; 2 slower than Loki cold | not locked; exception |
 | `semantics/unwrap-rate-counter-one-sample-series` | 1 × 4 ranges | 4 same | worst 0.29s / 0.01s (24h) | 1.72s † / 0.02s | same | not locked |
 | `semantics/unwrap-rate-ungrouped-sum-per-stream` | 9 × 5 ranges | 2 faster, 2 fixed, 23 same | worst 2.41s / 0.01s (24h) | 6.18s / 0.07s | same | not locked |

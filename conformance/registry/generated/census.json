@@ -2031,6 +2031,10 @@
     "semantics/unwrap-json-extraction-list-parser-error | query",
     "semantics/unwrap-list-key-shared-with-stream-label | compare:observed",
     "semantics/unwrap-list-key-shared-with-stream-label | gap:open",
+    "semantics/unwrap-listed-json-key-long-window | compare:observed",
+    "semantics/unwrap-listed-json-key-long-window | gap:fixed",
+    "semantics/unwrap-listed-json-key-long-window | perf",
+    "semantics/unwrap-listed-json-key-long-window | query",
     "semantics/unwrap-listed-plain-key-long-window | compare:observed",
     "semantics/unwrap-listed-plain-key-long-window | gap:fixed",
     "semantics/unwrap-listed-plain-key-long-window | perf",
@@ -4444,6 +4448,7 @@
     "internal/querycorpus/ip_line_filter_precedence_test.go | semantics/ip-line-filter-ipv4-like-loki",
     "internal/querycorpus/json_line_errors_test.go | semantics/json-error-labels-on-log-rows",
     "internal/querycorpus/json_line_fields_loki_diff_test.go | profiles/json-line-stored-without-line",
+    "internal/querycorpus/json_list_long_window_loki_diff_test.go | semantics/unwrap-listed-json-key-long-window",
     "internal/querycorpus/json_number_filter_instant_loki_diff_test.go | semantics/json-number-filter-instant-sum",
     "internal/querycorpus/json_number_filter_instant_loki_diff_test.go | semantics/parsed-empty-key-before-listing-outside-sums",
     "internal/querycorpus/json_number_filter_instant_loki_diff_test.go | semantics/parsed-empty-key-before-stream-label-listing",
@@ -5672,17 +5677,17 @@
       "any": 66,
       "api": 135,
       "drilldown": 91,
-      "explore": 440,
+      "explore": 441,
       "grafana-datasource": 5,
       "operator": 34
     },
     "claiming_tests": {
-      "go": 1357,
+      "go": 1358,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 25,
-      "explore": 209,
+      "explore": 210,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -5699,10 +5704,10 @@
       "pipeline_error": 19,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 192,
+    "shape_covers_distinct": 193,
     "shapes_path_only": 12,
     "unwired_items": 207,
-    "wired_items": 727
+    "wired_items": 728
   },
   "gates": [
     "A/B shape selection",
@@ -5894,6 +5899,7 @@
     "explore-unwrap-first-last-per-line",
     "explore-unwrap-first-last-range-longer-than-step",
     "explore-unwrap-first-last-under-sum",
+    "explore-unwrap-json-list-max-by-stream",
     "explore-unwrap-json-list-sum",
     "explore-unwrap-keep-series-identity",
     "explore-unwrap-max-over-time-end-sample",
@@ -6845,6 +6851,7 @@
     "unwrap-gate/G7 duration() of a unit string",
     "unwrap-gate/G8 bytes() of a number",
     "unwrap-gate/G9 json duration_ms max_over_time",
+    "unwrap-listed-json-long-window/JL1 sum by stream over max of a json list",
     "unwrap-root-sum-series-lists/RS2 json extraction-list",
     "unwrap-root-sum-series-lists/RS3 logfmt extraction-list",
     "unwrap-root-sum-series-operands/RS4 json parsed-filter",

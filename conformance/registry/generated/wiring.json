@@ -4340,6 +4340,9 @@
       "internal/querycorpus/grammar_sweep_test.go",
       "test/e2e-compat/logql_whitespace_test.go"
     ],
+    "semantics/unwrap-listed-json-key-long-window": [
+      "internal/querycorpus/json_list_long_window_loki_diff_test.go"
+    ],
     "semantics/unwrap-listed-plain-key-long-window": [
       "internal/proxy/unwrap_conversion_error_test.go"
     ],
@@ -4912,7 +4915,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1050,
+  "registry_items": 1051,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -8905,6 +8908,9 @@
     "internal/querycorpus/json_line_fields_loki_diff_test.go": [
       "profiles/json-line-stored-without-line"
     ],
+    "internal/querycorpus/json_list_long_window_loki_diff_test.go": [
+      "semantics/unwrap-listed-json-key-long-window"
+    ],
     "internal/querycorpus/json_number_filter_instant_loki_diff_test.go": [
       "semantics/json-number-filter-instant-sum",
       "semantics/parsed-empty-key-before-listing-outside-sums",
@@ -11092,7 +11098,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1360,
+  "tests_with_markers": 1361,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11303,5 +11309,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 727
+  "wired_items": 728
 }
