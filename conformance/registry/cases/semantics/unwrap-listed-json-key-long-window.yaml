@@ -1,5 +1,5 @@
 id: semantics/unwrap-listed-json-key-long-window
-title: an aggregation over a range function after a json list of plain keys reads every row of a range longer than the step and refuses a long one Loki answers (open, fix in review)
+title: an aggregation over a range function after a json list of plain keys reads every row of a range longer than the step and refuses a long one Loki answers
 proves:
   - loki_api_v1_query_range
 consumer: explore
@@ -19,7 +19,7 @@ why: |
   stream's grouping, so no bucket read answered and the evaluator read every
   row of the window, buffered in one response.
 
-  Fix (local): a range request of an extraction list's identity on a range
+  Fix: a range request of an extraction list's identity on a range
   longer than the step is marked where the plan's verdict is read
   (dynamicIdentityWindows, listedWindowsKey), and the bucket read takes the
   stream's grouping for it after a json list too. A logfmt list, a parser of
@@ -40,7 +40,8 @@ compare:
   expect: |
     200 with Loki's series and values.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2590"
   impact: explore-visible
   effort: S
   area: 'internal/proxy/unwrap_dynamic_identity.go dynamicIdentityWindows (listedWindowsKey), range_metric_compat.go collectStatsFastPathHits'
