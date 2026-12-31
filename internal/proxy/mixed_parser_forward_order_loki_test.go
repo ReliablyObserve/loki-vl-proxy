@@ -93,6 +93,7 @@ var mixedForwardOrderLines = []string{
 line" caller=v`, `x="a` + "\n" + `b caller=v`,
 	`caller=x\`, `\caller=x`, `caller\=x`, `{"caller":"x"}\`, `{"a":"\"","caller":"x"}`, `a="\\" caller=x`, `a="\\\"" caller=x`,
 	`caller=x\" y`, `a="b\" caller=x "`, `a="b\\" caller=x`, `caller="x`, `caller="x\"`, `caller="`, `caller=""x`, `caller='x'`, `caller=x{`, "caller=x\ty", "a=1\tcaller=x",
+	"caller=``", "caller=`a.go:1`", "caller=`a b`", "caller=`x` y=1", "msg=`a b` caller=x", "caller=a`b", "caller=`x", "caller=\"`x`\"", `{"caller":"` + "`x`" + `"}`,
 }
 
 // mixedForwardOrderPipelines are the pipelines of the table: the labels after both parsers, and the presence and
@@ -236,6 +237,15 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 		streamKey.Entries = append(streamKey.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line})
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "forward-order-stream-key"}, {"caller", "s"}}, Fields: [][2]string{{"_msg", line}}})
 	}
+	// A stream of backquoted logfmt values: VictoriaLogs' unpack strips the backquotes, Loki's logfmt keeps them, so
+	// caller=`` holds a value in Loki and caller=`a.go:1` is not caller="a.go:1".
+	backquote := oraclerun.EngineStream{Labels: map[string]string{"app": "forward-order-backquote"}}
+	for i := 0; i < 120; i++ {
+		ts := s0.Add(time.Duration(i) * time.Second)
+		line := []string{"caller=``", "caller=`a.go:1`", `caller=a.go:1`, `level=info msg=x`}[i%4]
+		backquote.Entries = append(backquote.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line})
+		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "forward-order-backquote"}}, Fields: [][2]string{{"_msg", line}}})
+	}
 	queries := []string{
 		`sum(count_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
 		`sum by () (count_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))`,
@@ -256,8 +266,10 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 		`sum(bytes_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
 		`sum by () (bytes_rate({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | caller="card" [1m]))`,
 		`sum(bytes_over_time({app="forward-order"} | json | logfmt | drop __error__, __error_details__ | k8s_pod_name!="" [1m]))`,
+		`sum(count_over_time({app="forward-order-backquote"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
+		`sum(count_over_time({app="forward-order-backquote"} | json | logfmt | drop __error__, __error_details__ | caller="a.go:1" [1m]))`,
 	}
-	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream, errorKey, parsedErrorKey, streamKey}}
+	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{stream, errorKey, parsedErrorKey, streamKey, backquote}}
 	for i, q := range queries {
 		set.Requests = append(set.Requests, lokiMetricRequest(fmt.Sprintf("forward-order/%d", i), q, s0.Add(time.Minute).UnixNano(), s0.Add(4*time.Minute).UnixNano(), time.Minute))
 	}

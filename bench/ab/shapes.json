@@ -5031,6 +5031,7 @@
      "name": "MU1 ungrouped count, json, logfmt, presence filter",
      "query": "sum(count_over_time({app=\"payment-service\",env=\"production\"} | json | logfmt | drop __error__, __error_details__ | method!=\"\" [5m]))",
      "covers": [
+      "semantics/logfmt-backquoted-value-native-guards",
       "semantics/ungrouped-mixed-parser-sum-filter",
       "quality/presence-guard-regexp-parse-cost",
       "parser-json",
@@ -5042,6 +5043,7 @@
      "name": "MU2 ungrouped rate, json, logfmt, equality filter",
      "query": "sum by () (rate({app=\"payment-service\",env=\"production\"} | json | logfmt | drop __error__, __error_details__ | method=\"card\" [5m]))",
      "covers": [
+      "semantics/logfmt-backquoted-value-native-guards",
       "semantics/ungrouped-mixed-parser-sum-filter",
       "loki_api_v1_query_range"
      ]
@@ -5344,6 +5346,7 @@
      "name": "LF1 count by detected_level, logfmt, presence filter",
      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method!=\"\" [5m]))",
      "covers": [
+      "semantics/logfmt-backquoted-value-native-guards",
       "semantics/logfmt-filter-native-guards",
       "loki_api_v1_query_range"
      ]
@@ -5352,6 +5355,7 @@
      "name": "LF2 count by detected_level, logfmt, equality filter",
      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method=\"card\" [5m]))",
      "covers": [
+      "semantics/logfmt-backquoted-value-native-guards",
       "semantics/logfmt-filter-native-guards",
       "loki_api_v1_query_range"
      ]
@@ -5360,6 +5364,7 @@
      "name": "LF3 count by detected_level, logfmt, regexp filter",
      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method=~\"ca.*\" [5m]))",
      "covers": [
+      "semantics/logfmt-backquoted-value-native-guards",
       "semantics/logfmt-filter-native-guards",
       "loki_api_v1_query_range"
      ]

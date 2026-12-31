@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sum(count_over_time({...} | json | logfmt | drop __error__, __error_details__ | K!="" [5m]))`, its `K="v"` and rate
+  forms, and `sum by (detected_level) (count_over_time({...} | logfmt | K!="" [1m]))` with `K="v"` or `K=~"re"` now
+  count a logfmt value in backquotes as Loki does. VictoriaLogs strips the backquotes, Loki keeps them as the value,
+  and the native counts marked only a line holding an apostrophe for the exact read: `` caller=`` `` was left out of
+  `caller!=""` (5 where Loki counts 10) and `` caller=`a.go:1` `` was counted under `caller="a.go:1"`, where Loki
+  answers no series. A line holding a backquote is now read by the exact evaluator, like one holding an apostrophe
+  (registry `semantics/logfmt-backquoted-value-native-guards`).
 - An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
   `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
   range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the

@@ -46,7 +46,7 @@ var presenceGuardTargets = map[string][]string{
 	"alias word":     {`k8s.pod.name=x`, `{"k8s":{"pod_name":"x"}}`, `{"k8s.pod":{"name":"y"},"k8s_pod_name":"x"}`},
 	"empty value":    {"a=1\tcaller=x", `x="a"b caller=v`, `{"caller":"","x":"y"}`, `{"x":"caller=b"}`},
 	"value text":     {`caller=x=y`, `caller=x"y`, `{"caller":[1]}`, "caller=x\ty"},
-	"single quote":   {`caller='x'`},
+	"single quote":   {`caller='x'`, "caller=``", "caller=`a.go:1`"},
 	"duplicate word": {`caller=x caller=y`, `{"caller":"a","caller":"b"}`},
 	"JSON hazard":    {`{"x":NaN,"caller":"a"}`, `{"x":+1,"caller":"a"}`, `{"x":.5,"caller":"a"}`},
 	"open quote":     {`x="x caller=v`, `a="b\" caller=x`, `x="a" y="b caller=v`, "x=\"a\nb caller=v", `x=" caller=v`},
