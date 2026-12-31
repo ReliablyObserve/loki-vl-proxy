@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-36 of 193 items are locked; 15 carry an effort exception.
+36 of 194 items are locked; 15 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -391,6 +391,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/logfmt-duplicate-key-first-wins` | 1 × 3 ranges | 3 same | worst 0.03s / 0.01s (24h) | 0.02s † / 0.01s | same | locked 2026-12-25; exception |
 | `semantics/logfmt-filter-native-guards` | 3 × 3 ranges | 9 same | worst 0.12s / 0.04s (24h) | 0.28s † / 0.01s | same | not locked; exception |
 | `semantics/logfmt-flags-bare-metric-identity` | 2 × 3 ranges | 6 same | worst 0.00s / 0.00s (1h) | 0.01s † / 0.00s | same | not locked |
+| `semantics/logfmt-identity-without-busy-nested-range` | — | not measured | | | | not locked |
 | `semantics/logfmt-identity-without-busy-service` | — | not measured | | | | not locked; exception |
 | `semantics/logfmt-strict-parser-error-not-raised` | 2 × 3 ranges | 6 same | worst 0.03s / 0.01s (24h) | 0.02s † / 0.01s | same | not locked |
 | `semantics/logfmt-unterminated-quote-ends-line` | 1 × 2 ranges | 2 same | worst 0.07s / 0.03s (3h) | 0.02s † / 0.01s | same | locked 2026-12-21 |

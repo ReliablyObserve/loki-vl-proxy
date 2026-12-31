@@ -3078,6 +3078,14 @@
       "internal/proxy/ordered_json_step_order_test.go",
       "internal/querycorpus/logfmt_identity_flags_loki_diff_test.go"
     ],
+    "semantics/logfmt-identity-without-busy-nested-range": [
+      "internal/proxy/logfmt_identity_fold_hours_test.go",
+      "internal/proxy/logfmt_identity_without_witness_test.go",
+      "internal/proxy/matrix_fold_sink_test.go",
+      "internal/proxy/query_range_steps_order_test.go",
+      "internal/querycorpus/nested_busy_without_loki_diff_test.go",
+      "internal/queryplan/lower/logfmt_identity_screen_test.go"
+    ],
     "semantics/logfmt-identity-without-busy-service": [
       "internal/proxy/label_order_key_test.go",
       "internal/proxy/logfmt_identity_empty_slice_test.go",
@@ -4915,7 +4923,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1051,
+  "registry_items": 1052,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6780,6 +6788,7 @@
     ],
     "internal/proxy/logfmt_identity_fold_hours_test.go": [
       "peer-cache-fleet-recovery",
+      "semantics/logfmt-identity-without-busy-nested-range",
       "semantics/logfmt-identity-without-busy-service"
     ],
     "internal/proxy/logfmt_identity_leaf_fold_test.go": [
@@ -6814,6 +6823,7 @@
       "semantics/logfmt-without-parsed-labels-dropped"
     ],
     "internal/proxy/logfmt_identity_without_witness_test.go": [
+      "semantics/logfmt-identity-without-busy-nested-range",
       "semantics/logfmt-identity-without-busy-service"
     ],
     "internal/proxy/logfmt_identity_wrapped_test.go": [
@@ -6905,6 +6915,7 @@
     "internal/proxy/matrix_fold_sink_test.go": [
       "loki_api_v1_query_range",
       "semantics/aggregation-over-binary-dropped",
+      "semantics/logfmt-identity-without-busy-nested-range",
       "semantics/non-sum-vector-aggregation-unreduced",
       "semantics/series-level-aggregation-bounded-memory"
     ],
@@ -7691,6 +7702,7 @@
       "quality/query-range-settled-steps"
     ],
     "internal/proxy/query_range_steps_order_test.go": [
+      "semantics/logfmt-identity-without-busy-nested-range",
       "semantics/metric-series-order-label-prefix"
     ],
     "internal/proxy/query_range_steps_oversize_test.go": [
@@ -9025,6 +9037,9 @@
       "semantics/min-max-over-time-loki-digits",
       "semantics/min-max-over-time-loki-digits-stats-route"
     ],
+    "internal/querycorpus/nested_busy_without_loki_diff_test.go": [
+      "semantics/logfmt-identity-without-busy-nested-range"
+    ],
     "internal/querycorpus/numeric_equality_vlcost_test.go": [
       "semantics/label-filter-numeric-equality"
     ],
@@ -9459,6 +9474,7 @@
       "semantics/logfmt-duplicate-key-first-wins"
     ],
     "internal/queryplan/lower/logfmt_identity_screen_test.go": [
+      "semantics/logfmt-identity-without-busy-nested-range",
       "semantics/logfmt-unterminated-quote-ends-line",
       "semantics/logfmt-without-parsed-labels-dropped",
       "semantics/ungrouped-logfmt-count-drops-parsed-labels"
@@ -11098,7 +11114,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1361,
+  "tests_with_markers": 1362,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11309,5 +11325,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 728
+  "wired_items": 729
 }
