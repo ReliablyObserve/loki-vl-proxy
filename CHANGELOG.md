@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   misses. Those steps are read folded at once, beside their own bound count, without the witness and the handlers'
   answer that decide a window's route, since only steps read that way merge with the ones it holds; its answers and
   steps are kept under a key of their own, so no step kept before this change is read.
+
+## [2.507.0] - 2026-12-31
+
+### Fixed
+
 - An aggregation over `max_over_time` (or another per-series range function) after a json
   extraction list, such as `sum by (app) (max_over_time({app="api"} | json duration_ms | unwrap duration_ms [5m]))`,
   now reads step buckets on a range longer than the step, as a logfmt list does. It used to read
