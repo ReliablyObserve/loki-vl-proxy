@@ -658,8 +658,8 @@
     }
   },
   "route_parity": {
-    "rows": 3083,
-    "runs": 32650,
+    "rows": 3084,
+    "runs": 32660,
     "profiles": [
       "instant",
       "step=range",
@@ -705,7 +705,7 @@
       "LogSelect label format function": 50,
       "LogSelect line format function": 140,
       "LogSelect route translator text": 10,
-      "LogSelect route working parser probe": 80,
+      "LogSelect route working parser probe": 90,
       "LogSelect unpack line": 40,
       "RangeAgg LogSelect level filter unwrap": 20,
       "RangeAgg LogSelect line format function": 10,
@@ -767,15 +767,15 @@
       "VectorLit": 20
     },
     "statuses": {
-      "200": 31793,
-      "400": 849,
+      "200": 31801,
+      "400": 851,
       "500": 8
     },
     "routes": {
       "24h chunk/BinOp": "42f453be214c696a",
       "24h chunk/BinOp (loki profile)": "a828f15e42609143",
       "24h chunk/LabelReplace": "c0ab14ba2b4be91f",
-      "24h chunk/LogSelect": "409a6fe3254775f6",
+      "24h chunk/LogSelect": "a75574f6139fbe5d",
       "24h chunk/RangeAgg": "175e41852bb7b773",
       "24h chunk/RangeAgg (loki profile)": "9540c74c31976300",
       "24h chunk/Rank": "4f66ed670a8f76b9",
@@ -785,7 +785,7 @@
       "instant/BinOp": "fed567d82a29042b",
       "instant/BinOp (loki profile)": "f5c32376c1775304",
       "instant/LabelReplace": "b9d1872f64fe772b",
-      "instant/LogSelect": "c2f44d1005fe77c5",
+      "instant/LogSelect": "fd51953b7443ff12",
       "instant/RangeAgg": "0c30c109dbe9c2e2",
       "instant/RangeAgg (loki profile)": "02be19240d9189cd",
       "instant/Rank": "724ba4721c016e71",
@@ -795,7 +795,7 @@
       "step\u003crange/BinOp": "003b15cf60505a35",
       "step\u003crange/BinOp (loki profile)": "a828f15e42609143",
       "step\u003crange/LabelReplace": "332d70f194b56cdd",
-      "step\u003crange/LogSelect": "409a6fe3254775f6",
+      "step\u003crange/LogSelect": "a75574f6139fbe5d",
       "step\u003crange/RangeAgg": "759eda0d9ace72e7",
       "step\u003crange/RangeAgg (loki profile)": "6c2dbceb72699f35",
       "step\u003crange/Rank": "1731ed88a2a2d6c7",
@@ -805,7 +805,7 @@
       "step=range/BinOp": "e74b3ebafd238ec8",
       "step=range/BinOp (loki profile)": "a828f15e42609143",
       "step=range/LabelReplace": "4a07914f046e47b4",
-      "step=range/LogSelect": "409a6fe3254775f6",
+      "step=range/LogSelect": "a75574f6139fbe5d",
       "step=range/RangeAgg": "c5ad8d1d783760a2",
       "step=range/RangeAgg (loki profile)": "6c2dbceb72699f35",
       "step=range/Rank": "d86b0660acebaaf8",
@@ -815,7 +815,7 @@
       "step\u003erange/BinOp": "91a533644211ba67",
       "step\u003erange/BinOp (loki profile)": "cdbcf3c591219732",
       "step\u003erange/LabelReplace": "dbcf74372a5cd2e5",
-      "step\u003erange/LogSelect": "409a6fe3254775f6",
+      "step\u003erange/LogSelect": "a75574f6139fbe5d",
       "step\u003erange/RangeAgg": "eed8f3a4bd9772f5",
       "step\u003erange/RangeAgg (loki profile)": "22b912d2811e6780",
       "step\u003erange/Rank": "4bec41286246d69a",
@@ -827,7 +827,7 @@
       "24h chunk/BinOp": "55cfb1f99904e229",
       "24h chunk/BinOp (loki profile)": "ae13dcaba6d9529e",
       "24h chunk/LabelReplace": "2adb8534d37cce4e",
-      "24h chunk/LogSelect": "9389d1c468361f07",
+      "24h chunk/LogSelect": "a282d7913f5e5d5c",
       "24h chunk/RangeAgg": "fac7c99e523fde8d",
       "24h chunk/RangeAgg (loki profile)": "d080a8f4bc4e2ad2",
       "24h chunk/Rank": "d17b49c4d8ed6583",
@@ -837,7 +837,7 @@
       "instant/BinOp": "281668c0eae935c9",
       "instant/BinOp (loki profile)": "ffe4cd7987d08240",
       "instant/LabelReplace": "5dbe6b97d3a358ab",
-      "instant/LogSelect": "ddd70e693e7c51e3",
+      "instant/LogSelect": "f97fe90f192b5a30",
       "instant/RangeAgg": "d75d02176012eb5d",
       "instant/RangeAgg (loki profile)": "795b22d7db055902",
       "instant/Rank": "0e00ec693e47423e",
@@ -847,7 +847,7 @@
       "step\u003crange/BinOp": "110db3ccd7b07e03",
       "step\u003crange/BinOp (loki profile)": "03d7a7a52b32621c",
       "step\u003crange/LabelReplace": "4f3dd513d8a2377c",
-      "step\u003crange/LogSelect": "37694fe764d414ab",
+      "step\u003crange/LogSelect": "f7819cd3dca87dd0",
       "step\u003crange/RangeAgg": "b1ca264afd0c9513",
       "step\u003crange/RangeAgg (loki profile)": "963960403f262366",
       "step\u003crange/Rank": "63fcf75d5a81ff17",
@@ -857,7 +857,7 @@
       "step=range/BinOp": "61939bfd2b350c80",
       "step=range/BinOp (loki profile)": "ad589f48b804c9e5",
       "step=range/LabelReplace": "b405ac922128658f",
-      "step=range/LogSelect": "37694fe764d414ab",
+      "step=range/LogSelect": "f7819cd3dca87dd0",
       "step=range/RangeAgg": "9074eccdf24512df",
       "step=range/RangeAgg (loki profile)": "4765a22de4d6ebcd",
       "step=range/Rank": "ae40c44137f6460d",
@@ -867,7 +867,7 @@
       "step\u003erange/BinOp": "8ac157306afb5259",
       "step\u003erange/BinOp (loki profile)": "b6a6edb91aac3f19",
       "step\u003erange/LabelReplace": "3be46ddf024a051a",
-      "step\u003erange/LogSelect": "37694fe764d414ab",
+      "step\u003erange/LogSelect": "f7819cd3dca87dd0",
       "step\u003erange/RangeAgg": "32d561b2b2493906",
       "step\u003erange/RangeAgg (loki profile)": "9f8dc94d6c547e9c",
       "step\u003erange/Rank": "f2951f7eb09c5160",
@@ -895,8 +895,8 @@
         "repeat_runs": 0
       },
       "24h chunk/LogSelect": {
-        "runs": 750,
-        "cold": 766,
+        "runs": 752,
+        "cold": 770,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -955,7 +955,7 @@
         "repeat_runs": 0
       },
       "instant/LogSelect": {
-        "runs": 750,
+        "runs": 752,
         "cold": 0,
         "repeat": 0,
         "repeat_runs": 0
@@ -1015,8 +1015,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/LogSelect": {
-        "runs": 750,
-        "cold": 766,
+        "runs": 752,
+        "cold": 770,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1075,8 +1075,8 @@
         "repeat_runs": 0
       },
       "step=range/LogSelect": {
-        "runs": 750,
-        "cold": 766,
+        "runs": 752,
+        "cold": 770,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1135,8 +1135,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/LogSelect": {
-        "runs": 750,
-        "cold": 766,
+        "runs": 752,
+        "cold": 770,
         "repeat": 0,
         "repeat_runs": 0
       },
