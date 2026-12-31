@@ -44,6 +44,9 @@ func logfmtIdentityLineSeriesRead(ctx context.Context, namer *rootNamer, stage *
 // folded into its groups after the read; r is nil when they hold the whole window.
 func logfmtIdentityLineSeriesReadHeld(ctx context.Context, namer *rootNamer, stage *logqlpkg.ParserStage, rowLevels logRowLevels, r io.Reader, grid logfmtIdentityGrid, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit, maxBytes int, level *foldLevel, prefold bool, held *identityFoldHours) (map[string]manualSeriesSamples, error) {
 	c := newLogfmtIdentityLineCollector(ctx, namer, stage, rowLevels, grid, fetchStart, bucket, bytesFunc, limit)
+	if fold := identityLeafFoldOf(ctx); fold != nil && level != nil {
+		c.answerBy = fold.outer // the levels above level: the limit is held on the answer's series
+	}
 	if prefold {
 		c.prefold = level
 		if fold := identityLeafFoldOf(ctx); fold != nil && !requestKeepsPartialSeries(ctx) {

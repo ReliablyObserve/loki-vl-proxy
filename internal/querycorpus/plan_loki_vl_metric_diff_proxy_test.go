@@ -377,6 +377,9 @@ type metricHandlerRun struct {
 	// count of cache reads the request answered from what the prior left (query_steps_cache and the stats extent
 	// cache's hits), read from its metrics.
 	priorStatus, reuse int
+	// stepsReused is the count of the request's answers the settled steps gave (query_steps_cache hit or partial),
+	// read from the proxy's metrics after the prior.
+	stepsReused int
 }
 
 // runMetricHandler serves a request from a fresh proxy of the profile (every cache cold) in front of front.
@@ -416,7 +419,11 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 	synctest.Test(t, func(t *testing.T) {
 		// Every fixture window is historical. Keep the clock after its last input,
 		// while elapsed time and bounded probe deadlines stay deterministic.
-		time.Sleep(time.Until(metricEnd.Add(24 * time.Hour)))
+		after := 24 * time.Hour
+		if mr.clockAfter > 0 {
+			after = mr.clockAfter
+		}
+		time.Sleep(time.Until(metricEnd.Add(after)))
 		result = runMetricHandlerAtClock(t, prof, mr, front)
 	})
 	return result
@@ -494,17 +501,28 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	req := newRequest()
 	if len(front.streamNames) > 0 {
 		warmStreamLabelNames(t, mux, newRequest())
+	} else if mr.prior != nil && mr.clockAfter > 0 && len(mr.earlier) == 0 {
+		// A dashboard near the present asks a proxy that has listed the tenant's stream label names already (they
+		// are part of the steps' key, queryStepsBaseKey): the prior's window is asked once before, as the earlier
+		// refresh of the same panel was.
+		warmStreamLabelNames(t, mux, newRequestOf(mr.prior))
+		p.WaitOffRequestPathStores()
 	}
 	front.mu.Lock()
 	front.sent, front.missing = nil, nil
 	front.mu.Unlock()
-	priorStatus, reusedBefore := 0, 0
+	priorStatus, reusedBefore, stepsBefore := 0, 0, 0
+	for _, e := range mr.earlier {
+		mux.ServeHTTP(httptest.NewRecorder(), newRequestOf(e))
+		p.WaitOffRequestPathStores()
+	}
 	if mr.prior != nil {
 		prior := httptest.NewRecorder()
 		mux.ServeHTTP(prior, newRequestOf(mr.prior))
 		priorStatus = prior.Code
 		p.WaitOffRequestPathStores()
 		reusedBefore = cacheReuseCount(mux)
+		stepsBefore = queryStepsReuseCount(mux)
 		front.mu.Lock()
 		front.sent = nil // the prior's missing answers stay: a replay without them is not the recorded run
 		front.mu.Unlock()
@@ -517,15 +535,16 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		mux.ServeHTTP(m, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 		conversionFirst = strings.Contains(m.Body.String(), `loki_vl_proxy_internal_operation_total{operation="bare_root_conversion_first",outcome="error"} 1`)
 	}
-	reuse := 0
+	reuse, stepsReused := 0, 0
 	if mr.prior != nil {
 		reuse = cacheReuseCount(mux) - reusedBefore
+		stepsReused = queryStepsReuseCount(mux) - stepsBefore
 	}
 	closeRun()
 	front.mu.Lock()
 	defer front.mu.Unlock()
 	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), header: rec.Header(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing),
-		conversionFirst: conversionFirst, priorStatus: priorStatus, reuse: reuse}
+		conversionFirst: conversionFirst, priorStatus: priorStatus, reuse: reuse, stepsReused: stepsReused}
 }
 
 // cacheReuseCount is the proxy's count, so far, of reads answered from its caches across requests: the settled steps'
@@ -543,6 +562,26 @@ func cacheReuseCount(mux http.Handler) int {
 			continue
 		}
 		if !strings.Contains(line, `outcome="hit`) && !strings.Contains(line, `outcome="partial`) {
+			continue
+		}
+		if v, err := strconv.ParseFloat(line[strings.LastIndexByte(line, ' ')+1:], 64); err == nil {
+			n += int(v)
+		}
+	}
+	return n
+}
+
+// queryStepsReuseCount is the proxy's count, so far, of answers the settled steps gave whole or in part
+// (query_steps_cache hit or partial).
+func queryStepsReuseCount(mux http.Handler) int {
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	n := 0
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "loki_vl_proxy_internal_operation_total{") || !strings.Contains(line, `operation="query_steps_cache"`) {
+			continue
+		}
+		if !strings.Contains(line, `outcome="hit"`) && !strings.Contains(line, `outcome="partial"`) {
 			continue
 		}
 		if v, err := strconv.ParseFloat(line[strings.LastIndexByte(line, ' ')+1:], 64); err == nil {
