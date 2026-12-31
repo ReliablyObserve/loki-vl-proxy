@@ -40,7 +40,7 @@ compare:
     Loki's series (one per path, and `{}` for lines with no path), values and order.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#2593"
   impact: explore-visible
   effort: M
   area: 'internal/proxy/logfmt_identity_without.go (foldable), logfmt_identity_leaf_fold.go (nestedFoldLevels), logfmt_identity_lines.go (holdAnswerLimit), logfmt_identity_fold_runs.go, matrix_fold_sink.go, range_metric_compat.go (hitsSeriesLabels)'
