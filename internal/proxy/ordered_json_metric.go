@@ -5225,6 +5225,10 @@ type logfmtLegacyProbe struct {
 	cancel context.CancelFunc
 	// overtaken, when set, runs when the stats answer before the probe decides.
 	overtaken func()
+	// race is set for a window longer than logfmtShortWindow: its stats answer without waiting for the probe
+	// (waitBeside). A shorter window's probe is cheap and its verdict is waited for (wait), so a window whose lines
+	// read differently keeps the row evaluator's route on every request.
+	race bool
 }
 
 // startLogfmtLegacyProbe runs probe under logfmtLegacyProbeGrace and gives it head to decide before the caller starts
@@ -5270,10 +5274,10 @@ func (lp *logfmtLegacyProbe) wait() bool {
 	return r.err == nil && r.risky
 }
 
-// verdict is the probe's verdict once the stats run: waitBeside, or wait for a run of the route-parity harness,
-// which reads every check (deterministicProbes).
+// verdict is the probe's verdict once the stats run: waitBeside for a long window (race), else wait, as for a run of
+// the route-parity harness, which reads every check (deterministicProbes).
 func (lp *logfmtLegacyProbe) verdict(ctx context.Context, stats chan orderedJSONStatsResult) bool {
-	if deterministicProbes(ctx) {
+	if lp == nil || !lp.race || deterministicProbes(ctx) {
 		return lp.wait()
 	}
 	return lp.waitBeside(stats)
@@ -5347,6 +5351,7 @@ func (p *Proxy) startClassLegacyProbe(ctx context.Context, running *sync.WaitGro
 	// Stats that answer before the probe decides leave it undecided too: over a window as long, it would only race
 	// them again.
 	lp.overtaken = func() { p.markClassLegacyProbeUndecided(undecidedKey, window) }
+	lp.race = window > logfmtShortWindow
 	return lp, risky
 }
 

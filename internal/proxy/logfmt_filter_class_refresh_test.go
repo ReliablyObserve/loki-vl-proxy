@@ -208,4 +208,24 @@ func TestLogfmtLegacyProbeWaitBeside(t *testing.T) {
 	if (*logfmtLegacyProbe)(nil).waitBeside(stats) {
 		t.Fatal("no probe is no verdict")
 	}
+	// A short window's probe (no race) is waited for even when its stats answer first: its verdict keeps the row
+	// evaluator's route for a window whose lines read differently.
+	ctx := context.Background()
+	lp, _, overtaken = newProbe()
+	stats <- orderedJSONStatsResult{}
+	go func() { time.Sleep(20 * time.Millisecond); lp.done <- orderedJSONRiskResult{risky: true} }()
+	if !lp.verdict(ctx, stats) || *overtaken || len(stats) != 1 {
+		t.Fatalf("a short window waits for its probe's verdict (overtaken %t, stats %d)", *overtaken, len(stats))
+	}
+	<-stats
+	lp, _, overtaken = newProbe()
+	lp.race = true
+	stats <- orderedJSONStatsResult{}
+	if lp.verdict(ctx, stats) || !*overtaken {
+		t.Fatal("a long window's stats that answer first are the answer")
+	}
+	<-stats
+	if (*logfmtLegacyProbe)(nil).verdict(ctx, stats) {
+		t.Fatal("no probe is no verdict")
+	}
 }
