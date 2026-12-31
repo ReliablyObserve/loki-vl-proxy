@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An aggregation over `max_over_time` (or another per-series range function) after a json
+  extraction list, such as `sum by (app) (max_over_time({app="api"} | json duration_ms | unwrap duration_ms [5m]))`,
+  now reads step buckets on a range longer than the step, as a logfmt list does. It used to read
+  every log line of the window, which was slow and answered 500 over long ranges that Loki answers.
 - A `sum`, `count`, `max` or `min without (...)` over `count_over_time`, `bytes_over_time`, `rate` or `bytes_rate` with
   a range equal to the step returns one series per label set when streams differ only in `service_name`, which the
   proxy derives from `app` for a stream that has none. It returned two series with the same labels whose values added
