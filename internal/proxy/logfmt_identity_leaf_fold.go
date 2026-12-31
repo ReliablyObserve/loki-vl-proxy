@@ -152,9 +152,11 @@ func (p *Proxy) serveFoldedIdentityLeaf(w http.ResponseWriter, r *http.Request, 
 		levels := fold.nestedFoldLevels()
 		fold.pending = func(stream *answerStream, check func(series int) error) ([]byte, error) {
 			if len(levels) > 1 {
-				// The levels above the sum fold its groups again (its own level leaves them as they are): the series limit
-				// is held on the answer's series.
-				nested := &matrixFold{levels: levels, streamCheck: check}
+				// The levels above the sum fold its groups again: the series limit is held on the answer's series. Its own
+				// level leaves each group as it is (one series a group, a sum of one), so the groups are folded into the
+				// next level as they are written, only the labels the sum drops dropped first: what the fold holds is
+				// that level's groups, not a copy of each of the sum's (a group per line under a sum without).
+				nested := &matrixFold{levels: levels[1:], drops: &levels[0], streamCheck: check}
 				if runs != nil {
 					return writeIdentityFoldRunsFolded(fn, runs, start, end, step, window, maxBytes, nested, stream)
 				}

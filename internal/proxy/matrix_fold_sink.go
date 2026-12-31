@@ -45,6 +45,9 @@ type matrixFold struct {
 	chunkRows bool
 	// divide, when not 0, divides every value of the first level's groups, before any level above it (identityLeafFold).
 	divide float64
+	// drops, when set, is a level each series was already folded by (each its own group): the labels it drops are
+	// dropped from a series before the first level folds it.
+	drops *foldLevel
 	// folded is set by a builder that applied every level: the caller must not
 	// fold the body again (a second `count` of a folded count answers 1).
 	folded bool
@@ -82,6 +85,27 @@ type matrixFoldSink struct {
 	// partial: a row of series folded before it reached a deviation, which cannot take one (never sent: the folded
 	// reads apply to the levels' merges only, streamSeriesFold and withSeriesFold).
 	partial bool
+	// drops is matrixFold.drops.
+	drops *foldLevel
+}
+
+// kept is metric without the labels drops drops (metric itself when it drops none).
+func (s *matrixFoldSink) kept(metric map[string]string) map[string]string {
+	if s.drops == nil {
+		return metric
+	}
+	for name := range metric {
+		if !s.drops.keeps(name) {
+			kept := make(map[string]string, len(metric))
+			for name, value := range metric {
+				if s.drops.keeps(name) {
+					kept[name] = value
+				}
+			}
+			return kept
+		}
+	}
+	return metric
 }
 
 // newMatrixFoldSink returns the sink of fold, or nil when there is none.
@@ -92,7 +116,7 @@ func newMatrixFoldSink(fold *matrixFold) *matrixFoldSink {
 	if fold.deviation != "" {
 		return &matrixFoldSink{dev: newStddevGroups(fold.grouping)}
 	}
-	return &matrixFoldSink{acc: newFoldAccumulator(fold.levels[0], false)}
+	return &matrixFoldSink{acc: newFoldAccumulator(fold.levels[0], false), drops: fold.drops}
 }
 
 // add folds one series; a series without a point is not in the matrix.
@@ -102,7 +126,7 @@ func (s *matrixFoldSink) add(metric map[string]string, points []typedPoint) {
 	case s.dev != nil:
 		s.dev.addSeries(metric, points)
 	default:
-		s.acc.add(metric, points)
+		s.acc.add(s.kept(metric), points)
 	}
 }
 
@@ -114,7 +138,7 @@ func (s *matrixFoldSink) addPartial(metric map[string]string, points []typedPoin
 	case s.dev != nil:
 		s.partial = true
 	default:
-		s.acc.addPartial(metric, points, weights)
+		s.acc.addPartial(s.kept(metric), points, weights)
 	}
 }
 
