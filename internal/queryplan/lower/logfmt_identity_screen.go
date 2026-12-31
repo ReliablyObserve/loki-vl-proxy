@@ -368,6 +368,63 @@ func WithoutOverLogfmtIdentity(p *queryplan.Plan) bool {
 	return ok && !parser.Strict && !parser.KeepEmpty
 }
 
+// NestedWithoutOverLogfmtIdentity reports WithoutOverLogfmtIdentity's shape with at least one aggregation above the
+// innermost `without` (`max by (path) (sum without (pod) (count_over_time(... | logfmt [1m])))`). Each level above
+// folds the series of the level below it at each step alone, so a step of the answer is a function of its own window's
+// lines: its settled steps are kept and merged under a route of their own, apart from a lone without's.
+func NestedWithoutOverLogfmtIdentity(p *queryplan.Plan) bool {
+	if !WithoutOverLogfmtIdentity(p) {
+		return false
+	}
+	root, ok := p.Root.(*queryplan.VectorAgg)
+	if !ok {
+		return false
+	}
+	_, nested := root.In.(*queryplan.VectorAgg)
+	return nested
+}
+
+// NestedWithoutStepsExact reports a NestedWithoutOverLogfmtIdentity shape whose every step is the same number whichever
+// evaluator folds it: each level keeps whole numbers (a count, or a sum, max or min of counts or byte counts) or picks
+// one of its operand's values (max, min), so no sum of fractions depends on the order of its terms (the innermost sum
+// over a rate adds whole counts and divides once). The identity
+// route's evaluators within and past the line ceiling then answer a step alike, and the steps of either merge; a sum
+// or avg over a rate's fractions, or over an avg, keeps its steps per evaluator.
+func NestedWithoutStepsExact(p *queryplan.Plan) bool {
+	if !NestedWithoutOverLogfmtIdentity(p) {
+		return false
+	}
+	var levels []*queryplan.VectorAgg
+	n := p.Root
+	for {
+		v, ok := n.(*queryplan.VectorAgg)
+		if !ok {
+			break
+		}
+		levels = append(levels, v)
+		n = v.In
+	}
+	ra := n.(*queryplan.RangeAgg)
+	whole := ra.Op == logql.RangeCountOverTime || ra.Op == logql.RangeBytesOverTime
+	for i := len(levels) - 1; i >= 0; i-- {
+		switch levels[i].Op {
+		case logql.VectorCount:
+			whole = true
+		case logql.VectorMax, logql.VectorMin:
+		case logql.VectorSum:
+			if !whole && i != len(levels)-1 {
+				return false // a sum of fractions above the innermost level
+			}
+		case logql.VectorAvg:
+			if !whole {
+				return false // an average of fractions
+			}
+			whole = false
+		}
+	}
+	return true
+}
+
 // SumByOverLogfmtIdentity reports vector aggregations (sum, avg, min, max, count) at the root whose innermost one is a
 // `sum by` with labels over a range function of RootLogfmtIdentity's shape. Its stats read groups by the named labels
 // (VictoriaLogs' unpack_logfmt reads them), which is Loki's series for every line the two readers read alike: the

@@ -86,16 +86,29 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		}
 		return child
 	}
-	status, outcome, witnessed, lead := p.decideIdentityWithout(w, r, query, instant, q, memo, foldable, started, answerOn)
-	switch outcome {
-	case sumByScreenServed:
-		return status, true
-	case sumByScreenDeclined:
-		return 0, false
-	}
 	var res *bufferedResponseWriter
-	if lead != nil {
-		res = lead.wait()
+	witnessed := false
+	if run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun); foldable && run.missingOf(logfmtIdentityWithoutNestedStepsRoute) {
+		// A missing range of a nested without whose kept steps this route evaluated: only this route's steps merge
+		// with them, and every evaluator of it writes each step alike, so the range is read folded at once, without
+		// the count of its lines and the handlers' answer beside it. Any answer but a 200 is decided as before.
+		if held := answerOn(r, 0, true); held.code == http.StatusOK {
+			res, witnessed = held, true
+			p.recordLogfmtIdentityLine("wrapped_without_kept_route", time.Time{})
+		}
+	}
+	if res == nil {
+		status, outcome, decided, lead := p.decideIdentityWithout(w, r, query, instant, q, memo, foldable, started, answerOn)
+		switch outcome {
+		case sumByScreenServed:
+			return status, true
+		case sumByScreenDeclined:
+			return 0, false
+		}
+		witnessed = decided
+		if lead != nil {
+			res = lead.wait()
+		}
 	}
 	if res == nil {
 		res = answerOn(r, 0, witnessed)
@@ -118,7 +131,12 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		// Each step of the folded answer is a function of its own window's lines, so the steps are kept for a moved
 		// or refreshed window (query_range_steps.go).
 		route := logfmtIdentityWithoutStepsRoute
-		if res.foldLines {
+		switch {
+		case lower.NestedWithoutStepsExact(resolvedPlan(query)): // the whole query's levels (q.plan is the leaf's)
+			// Levels over the without whose steps every evaluator of this route answers alike: the steps of a busy
+			// window's line read and of a short missing range within the ceiling merge (identityWithoutNestedSteps).
+			route = logfmtIdentityWithoutNestedStepsRoute
+		case res.foldLines:
 			route = logfmtIdentityWithoutLinesStepsRoute
 		}
 		armCompleteQuerySteps(r, route, started.UnixNano())
@@ -168,18 +186,21 @@ func (p *Proxy) identityWithoutQueryOf(r *http.Request, query string, instant bo
 	}
 	q.from, q.end, q.step = start.Add(-ra.RangeDuration), end, step
 	run, _ := r.Context().Value(queryStepsRunKey{}).(*queryStepsRun)
-	q.insideStepsRead = run != nil && run.inner
+	q.insideStepsRead = !run.foldsLeaf()
 	return q, true
 }
 
 // foldable reports the shape the identity route answers past the line ceiling, for a window holding a line the parser
-// may name a label from (witnessed): one without aggregation (sum, count, min, max, avg) over a count, a rate or their
-// byte forms, whose leaf's line read is named as it arrives (a sum's groups folded at once, the series limit held on
-// them) and whose answer streams (identityLeafFold.streams). Any other window past the ceiling is the handlers'
-// answer, as before; so is a missing range the settled steps evaluate (queryStepsRun.inner), whose leaf is never read
-// folded (fetchLogfmtIdentityLines).
+// may name a label from (witnessed): a without aggregation (sum, count, min, max, avg) over a count, a rate or their
+// byte forms, and any levels of those over it (semantics/logfmt-identity-without-busy-nested-range), whose leaf's line
+// read is named as it arrives (a sum's groups folded at once) and folded level by level as the answer is built, the
+// series limit held on the answer's series, which streams (identityLeafFold.streams). Any other window past the
+// ceiling is the handlers' answer, as before; so is a missing range the settled steps evaluate (queryStepsRun.inner),
+// whose leaf is not read folded (fetchLogfmtIdentityLines), unless the query is a nested without whose steps merge
+// across the route's evaluators (queryStepsRun.foldsLeaf).
 func (q identityWithoutQuery) foldable(r *http.Request, instant bool, perSecond float64) bool {
-	return !q.insideStepsRead && q.without && len(q.tp.aggs) == 1 && !templateKeepsEmpty(q.tp.stages) && identityLeafFoldFor(r, q.tp, instant, perSecond) != nil &&
+	fold := identityLeafFoldFor(r, q.tp, instant, perSecond)
+	return !q.insideStepsRead && q.without && !templateKeepsEmpty(q.tp.stages) && fold != nil && len(fold.outer) == len(q.tp.aggs)-1 &&
 		slices.Contains([]logqlpkg.RangeOp{logqlpkg.RangeRate, logqlpkg.RangeBytesRate, logqlpkg.RangeCountOverTime, logqlpkg.RangeBytesOverTime}, q.ra.Op)
 }
 
@@ -291,7 +312,7 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 			}
 		}
 	}
-	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
+	handlers, beside := identityWithoutHandlersRequest(r, query)
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, hedge && !p.flagScreenAskAfter)
 	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
 	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
@@ -328,6 +349,7 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 			}
 		}
 		p.recordLogfmtIdentityLine("wrapped_without_past", started)
+		beside.armOn(r) // the handlers' answer is the query's: its steps are kept as this request's
 		return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed, nil
 	}
 	stop()
@@ -466,6 +488,15 @@ const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
 // apart to merge with these (serveQueryRangeSteps); the window's kept buckets serve it (identity_fold_hours).
 const logfmtIdentityWithoutLinesStepsRoute = "logfmt-identity-without-lines"
 
+// logfmtIdentityWithoutNestedStepsRoute names the steps of a nested without's folded answer whose every step is the same
+// number whichever of this route's evaluators folds it (lower.NestedWithoutStepsExact): the line read past the ceiling
+// (the prefolded groups, folded again by the levels above) and the read within it. A moved window's missing range,
+// within the ceiling or past it (queryStepsRun.foldsLeaf), is then evaluated apart and merged with the kept steps, as
+// Loki's results cache merges its splits; a missing range the handlers answer (no key witnessed) keeps their route, so
+// it is never merged and the whole window is evaluated. Its answers are keyed apart
+// (nestedIdentityWithoutResponseKeyVersion), so no step an earlier build kept from the handlers' answer is read.
+const logfmtIdentityWithoutNestedStepsRoute = "logfmt-identity-without-nested"
+
 // screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
 // whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates) and the lines that write a grouping
 // label's key twice in any spelling (lower.LogfmtAlikeKeyCandidates, groups), the lines Loki's reader and
@@ -509,6 +540,21 @@ func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant 
 // identityWithoutHandlersKey marks the handlers' answer of a without aggregation asked beside its line count
 // (serveLogfmtIdentityWithout): the handlers answer it, not the identity's operand.
 type identityWithoutHandlersKey struct{}
+
+// identityWithoutHandlersRequest is r as the handlers' answer is asked beside the window's line count. Of a nested without
+// whose steps merge across the route's evaluators (lower.NestedWithoutStepsExact) it carries a run of its own (beside),
+// which askUnflagged gives the handlers' request: the settled steps are neither read nor kept for that answer, which the
+// count drops for a window whose lines name labels (the handlers group by the stream alone). Kept under the query's key,
+// its steps would answer a later window of those steps, or refuse its merge; the route keeps them only when it writes
+// that answer (queryStepsRun.armOn). Any other query's handlers' answer reads and keeps its steps as before.
+func identityWithoutHandlersRequest(r *http.Request, query string) (*http.Request, *queryStepsRun) {
+	ctx := context.WithValue(context.WithValue(r.Context(), identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil))
+	if !lower.NestedWithoutStepsExact(resolvedPlan(query)) {
+		return r.WithContext(ctx), nil
+	}
+	beside := &queryStepsRun{}
+	return r.WithContext(context.WithValue(ctx, besideStepsRunKey{}, beside)), beside
+}
 
 // identityWithoutMemo is how long a range function's verdict over a window length is kept: past the folded operands'
 // ceiling or within it.
@@ -678,4 +724,32 @@ func alikeKeyCandidates(base logsql.FilterExpr, groups []string, firstWins bool)
 		return alike, true
 	}
 	return logsql.AnyOf{base, alike}, true
+}
+
+// nestedIdentityWithoutResponseVersion fences the range answers and settled steps kept before the levels over a busy
+// logfmt identity without were folded as Loki folds them: past the line ceiling an earlier build answered such a query
+// with the handlers' stats read, whose series drop the keys the lines name, and kept its steps under the same key
+// (semantics/logfmt-identity-without-busy-nested-range). A build that reads none of them never merges or serves them.
+const nestedIdentityWithoutResponseVersion = "@nested-identity-without-v1:"
+
+// nestedIdentityWithoutResponseKeyVersion is the fence of a range query of lower.NestedWithoutOverLogfmtIdentity's
+// shape, read from the query's shared plan after a text screen (the logfmt word and a without clause), so no other
+// query's key changes. A query its validation rejects is answered with its error, so the fence stays off for it.
+func nestedIdentityWithoutResponseKeyVersion(query string, logfmtWord bool) string {
+	if !logfmtWord || indexFoldFrom(query, 0, "without") < 0 {
+		return ""
+	}
+	if v := cachedQueryValidation(query); v.msg != "" && !v.tree {
+		return ""
+	}
+	resolved := fenceVariablesResolved(query)
+	if resolved != query {
+		if v := cachedQueryValidation(resolved); v.msg != "" && !v.tree {
+			return ""
+		}
+	}
+	if lower.NestedWithoutOverLogfmtIdentity(resolvedPlan(dynamicQuery(resolved))) {
+		return nestedIdentityWithoutResponseVersion
+	}
+	return ""
 }

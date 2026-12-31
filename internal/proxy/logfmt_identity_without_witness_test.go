@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -253,4 +254,161 @@ func withoutTestLine(distinct int64) func(k int64) string {
 		return func(k int64) string { return fmt.Sprintf("id%d path", k%distinct) }
 	}
 	return func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%distinct) }
+}
+
+// The handlers' answer of a nested without asked beside the line count of a moved window's missing step, which the count
+// drops for a window past the ceiling whose lines name labels (the handlers group by the stream alone), keeps no settled
+// steps under the query's key: a window of that one step asked next is answered with the labels its lines name, as on a
+// proxy that never saw the moved window. The count is slow here, so the handlers' answer is complete before it is dropped.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestNestedWithoutBesideAnswerKeepsNoSteps(t *testing.T) {
+	const q = `max by (path) (sum without (app) (count_over_time({app="a"} | logfmt [1m])))`
+	distinct := int64(identityWithoutLineCeiling + 5)
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	ask := func(mux http.Handler, from, to time.Time) string {
+		t.Helper()
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(from.UnixNano())}, "end": {fmt.Sprint(to.UnixNano())}, "step": {"60"}}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s..%s: %d %.300s", from, to, rec.Code, rec.Body.String())
+		}
+		return withoutResultOf(t, rec.Body.String())
+	}
+	proxy := func() (*Proxy, http.Handler) {
+		srv, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/p%d", k%distinct, k%3) },
+			distinct, time.Minute, 300*time.Millisecond)
+		t.Cleanup(srv.Close)
+		p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+			LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100,
+			QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeTestProxy(p) })
+		mux := http.NewServeMux()
+		p.RegisterRoutes(mux)
+		return p, mux
+	}
+	kept, mux := proxy()
+	// The first answer lists the tenant's stream label names (part of the steps' key); each window after it is moved
+	// back a minute, so its missing step is one minute at the old edge.
+	for i := 0; i < 4; i++ {
+		at := end.Add(-time.Duration(i) * time.Minute)
+		ask(mux, at.Add(-time.Hour), at)
+		kept.WaitOffRequestPathStores()
+	}
+	for i := 1; i < 4; i++ {
+		edge := end.Add(-time.Hour - time.Duration(i)*time.Minute)
+		_, fresh := proxy()
+		if got, want := ask(mux, edge, edge), ask(fresh, edge, edge); got != want || !strings.Contains(want, `"path":"/p`) {
+			t.Errorf("the step at the old edge of window %d:\n%.400s\nasked of a fresh proxy:\n%.400s", i, got, want)
+		}
+	}
+}
+
+// A moved window of a nested without whose kept steps the identity route evaluated reads only its missing steps' lines,
+// folded, beside their bound: no witness of them and no handlers' answer beside them, within the line ceiling or past
+// it, whether its lines name keys or not; its answer is a fresh proxy's. A window past the ceiling whose lines name no
+// key is the handlers' answer: its steps are kept under their route (queryStepsRun.armOn), and its moved window,
+// whose missing steps that route does not evaluate, is decided as before, a fresh proxy's answer too.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestNestedWithoutMissingStepsReadKeptRoute(t *testing.T) {
+	const q = `max by (path) (sum without (app) (count_over_time({app="a"} | logfmt [1m])))`
+	keyed := func(distinct int64) func(int64) string {
+		return func(k int64) string { return fmt.Sprintf("id=%d path=/p%d", k%distinct, k%3) }
+	}
+	keyless := func(distinct int64) func(int64) string {
+		return func(k int64) string { return fmt.Sprintf("line %d of path /p%d", k%distinct, k%3) }
+	}
+	busy := int64(identityWithoutLineCeiling + 5)
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	// A row a bucket, a step a bucket: a moved window's missing steps are its old edge, of move's length and the
+	// range's, past the ceiling when they hold more distinct lines than it (the backend counts every window's distinct
+	// lines as distinct). keyed: the lines name a path; kept: the identity route's steps are kept.
+	for name, c := range map[string]struct {
+		bucket, move, window time.Duration
+		line                 func(int64) string
+		distinct             int64
+		keyed, kept          bool
+	}{
+		"within the ceiling":               {time.Minute, time.Minute, time.Hour, keyed(busy), busy, true, true},
+		"past the ceiling":                 {time.Second, 35 * time.Minute, time.Hour, keyed(busy), busy, true, true},
+		"within the ceiling, no key named": {time.Minute, time.Minute, time.Hour, keyless(50), 50, false, true},
+		"past the ceiling, no key named":   {time.Second, time.Minute, 8 * time.Minute, keyless(busy), busy, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ask := func(mux http.Handler, from, to time.Time) string {
+				t.Helper()
+				params := url.Values{"query": {q}, "start": {fmt.Sprint(from.UnixNano())}, "end": {fmt.Sprint(to.UnixNano())},
+					"step": {fmt.Sprint(c.bucket.Seconds())}}
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s..%s: %d %.300s", from, to, rec.Code, rec.Body.String())
+				}
+				return withoutResultOf(t, rec.Body.String())
+			}
+			proxy := func() (*Proxy, http.Handler, func() []string) {
+				srv, calls := flaggedWindowBackend(t, c.line, c.distinct, c.bucket, 0)
+				t.Cleanup(srv.Close)
+				p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100,
+					QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { closeTestProxy(p) })
+				mux := http.NewServeMux()
+				p.RegisterRoutes(mux)
+				return p, mux, calls
+			}
+			kept, mux, calls := proxy()
+			for i := 0; i < 2; i++ { // the second answer is the first with the tenant's stream label names known
+				ask(mux, end.Add(-c.window), end)
+				kept.WaitOffRequestPathStores()
+				// The first answer's steps are kept, whichever route wrote it: past the ceiling, in a window too short
+				// for its newest slice to be counted first, the handlers' answer asked beside the count (armOn); the
+				// next, from the route's verdict, is the handlers' alone.
+				if i == 0 && queryStepsStored(t, kept) == 0 {
+					t.Fatal("the window's steps were not kept")
+				}
+			}
+			for i := 1; i < 4; i++ {
+				at := end.Add(-time.Duration(i) * c.move)
+				before := len(calls())
+				got := ask(mux, at.Add(-c.window), at)
+				kept.WaitOffRequestPathStores()
+				sent := calls()[before:]
+				_, fresh, _ := proxy()
+				if want := ask(fresh, at.Add(-c.window), at); got != want || strings.Contains(want, `"path":"/p1"`) != c.keyed {
+					t.Fatalf("window moved back %d times:\n%.400s\nasked of a fresh proxy:\n%.400s", i, got, want)
+				}
+				kinds := map[string]int{}
+				for _, c := range sent {
+					kinds[strings.Fields(c)[0]]++
+				}
+				if c.kept && (len(sent) != 2 || kinds["line"] != 1 || kinds["bound"] != 1) {
+					t.Errorf("window moved back %d times sent %v, want its missing steps' line read beside their bound", i, sent)
+				}
+			}
+		})
+	}
+}
+
+// queryStepsStored is the count of the settled steps p kept (query_steps_cache, outcome stored), read from its metrics.
+func queryStepsStored(t *testing.T, p *Proxy) int {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	p.metrics.Handler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	const name = `loki_vl_proxy_internal_operation_total{operation="query_steps_cache",outcome="stored"} `
+	for _, l := range strings.Split(rec.Body.String(), "\n") {
+		if v, ok := strings.CutPrefix(l, name); ok {
+			n, _ := strconv.Atoi(v)
+			return n
+		}
+	}
+	return 0
 }
