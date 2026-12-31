@@ -412,6 +412,8 @@ func fenceWants(query string) map[string]bool {
 		want["count-stdvar-series"] = lower.WritesCountVarianceSeries(plan)
 		// A single without level over a range aggregation whose VictoriaLogs groups the answer combines.
 		_, want["without-pushed-merge"] = lower.PushedFoldMerge(plan.Root)
+		// Levels over a busy logfmt identity without (semantics/logfmt-identity-without-busy-nested-range).
+		want["nested-identity-without"] = lower.NestedWithoutOverLogfmtIdentity(plan)
 		// A listed logfmt read the row evaluator answers (Loki's parser over the list: keys sanitized, invalid UTF-8 empty).
 		want["unwrap-list-row"] = lower.ListedLogfmtRowRead(plan)
 		// A numeric, duration or bytes equality after a json or logfmt parser, which the plan compares as a number.
@@ -439,6 +441,7 @@ func fenceWants(query string) map[string]bool {
 				if _, ok := lower.PushedFoldMerge(plan.Root); ok {
 					want["without-pushed-merge"] = true
 				}
+				want["nested-identity-without"] = want["nested-identity-without"] || lower.NestedWithoutOverLogfmtIdentity(plan)
 			}
 		}
 	}
@@ -735,6 +738,9 @@ func TestResponseKeyFencesKeepTheirOldKeys(t *testing.T) {
 		if emptyWithoutOverFires(q) {
 			t.Errorf("%q: the binary empty without fence fires and the parsed tree holds no such operand", q)
 		}
+		if nestedIdentityWithoutOverFires(q) {
+			t.Errorf("%q: the nested identity without fence fires and the parsed tree holds no such levels", q)
+		}
 		if labelReplaceRankingOverFires(q) {
 			t.Errorf("%q: the label_replace ranking fence fires and the parsed tree holds no label_replace around a ranking", q)
 		}
@@ -776,6 +782,9 @@ func FuzzResponseKeyFencesMatchParsedTree(f *testing.F) {
 		if emptyWithoutOverFires(query) {
 			t.Fatalf("%+q: the binary empty without fence fires and the parsed tree holds no such operand", query)
 		}
+		if nestedIdentityWithoutOverFires(query) {
+			t.Fatalf("%+q: the nested identity without fence fires and the parsed tree holds no such levels", query)
+		}
 		if labelReplaceRankingOverFires(query) {
 			t.Fatalf("%+q: the label_replace ranking fence fires and the parsed tree holds no label_replace around a ranking", query)
 		}
@@ -788,6 +797,12 @@ func FuzzResponseKeyFencesMatchParsedTree(f *testing.F) {
 func labelReplaceRankingOverFires(query string) bool {
 	want := fenceWants(query)
 	return want != nil && strings.Contains(rankOverBinaryFence(query), labelReplaceRankingResponseVersion) && !want["label-replace-ranking"]
+}
+
+// nestedIdentityWithoutOverFires reports a query whose key carries the nested identity without fence while its parsed
+// tree holds no levels over a logfmt identity without: the fence is new, and must fire nowhere else.
+func nestedIdentityWithoutOverFires(query string) bool {
+	return fenceFires("nested-identity-without", query) && !fenceWants(query)["nested-identity-without"]
 }
 
 // emptyWithoutOverFires reports a query whose key carries the binary empty without fence while its parsed tree holds
@@ -938,6 +953,9 @@ func fenceFires(name, query string) bool {
 				return pushedFoldMergeResponseVersion
 			}
 			return ""
+		},
+		"nested-identity-without": func() string {
+			return nestedIdentityWithoutResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 		},
 		"unpack-metric":            func() string { return unpackMetricResponseKeyVersion(query, spelledOtherwise(query)) },
 		"two-parser-metric":        func() string { return twoParserFence(query) },
@@ -1176,6 +1194,13 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"unwrap-conversion-blank", `max_over_time({a="b"} | unwrap BYTES(n) [5m])`, false},
 		{"unwrap-conversion-blank", `max_over_time({a="b"} | unwrap n [5m])`, false},
 		{"unwrap-dynamic-identity", `sum by (x) (avg_over_time({a="b"} | unwrap n [5m]))`, false},
+		{"nested-identity-without", `max by (path) (sum without (pod) (count_over_time({a="b"} | logfmt [1m])))`, true},
+		{"nested-identity-without", `MAX BY (path) (SUM WITHOUT (pod) (COUNT_OVER_TIME({a="b"} | LOGFMT [1m])))`, true},
+		{"nested-identity-without", "count(sum without (pod) (bytes_rate({a=\"b\"} | # c\n logfmt [1m])))", true},
+		{"nested-identity-without", `sum without (pod) (count_over_time({a="b"} | logfmt [1m]))`, false},
+		{"nested-identity-without", `max by (path) (sum without (pod) (count_over_time({a="b"} | json [1m])))`, false},
+		{"nested-identity-without", `topk(1, sum without (pod) (count_over_time({a="b"} | logfmt [1m])))`, false},
+		{"nested-identity-without", `max by (path) (sum by (path, pod) (count_over_time({a="b"} | logfmt [1m])))`, false},
 		{"binary-empty-without", `sum without () (count_over_time({a="b"}[5m])) / 2`, true},
 		{"binary-empty-without", `SUM WITHOUT () (count_over_time({a="b"}[5m])) / 2`, true},
 		// U+0130 lower cases to the i of without: Loki reads the word as without (recorded Loki answers,

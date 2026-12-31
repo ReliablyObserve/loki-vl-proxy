@@ -1,0 +1,57 @@
+id: semantics/logfmt-identity-without-busy-nested-range
+title: "An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count keeps Loki's series on a range request whose window holds more than 2,000 distinct lines"
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Loki folds `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))` level by level: the
+  inner `without` groups the series by the stream labels and every key the parser extracts less pod and tx, and
+  `max by (path)` takes the largest of those groups per path. On a window of more than 2,000 distinct lines (the
+  identity route's line ceiling, identityWithoutLineCeiling) the proxy left any aggregation over the `without` to the
+  handlers, whose stats read groups by the stream alone: one `{}` series holding the total of every line (90 where Loki
+  answers 3 per path, and `{}` for the lines with no path).
+
+  What runs now past the ceiling, for a window holding a line the parser may name a key from (the witness count of
+  semantics/logfmt-identity-without-busy-service): the inner `sum`, `count`, `min`, `max` or `avg` without over
+  `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate` is read as for a lone `without` aggregation (its leaf's
+  distinct lines named as they arrive, a sum's groups folded at once), and each `sum`, `count`, `min`, `max` or `avg`
+  level above it folds those groups again as the answer is built (the matrix fold's further levels, innermost first;
+  a rate's single division comes before them, so a count above it counts series). The series limit is held on the
+  answer's own series as the lines are named (the labels every level keeps), not on the inner `without`'s groups,
+  which Loki does not count; the folded groups are read with the labels of their label-order keys. The answer
+  streams past the buffered bound, as a lone `without` aggregation's does. A window
+  with no such line keeps the handlers' answer, which is exact there (the stream labels are the only labels). Another
+  aggregation above the `without` (topk, sort, stddev), an instant query, a Logs Drilldown request and a missing range
+  the settled steps evaluate stay with semantics/logfmt-identity-without-busy-nested.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [data.result]
+  expect: |
+    Loki's series (one per path, and `{}` for lines with no path), values and order.
+gap:
+  status: fixed
+  fixed_by: "#2593"
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/logfmt_identity_without.go (foldable), logfmt_identity_leaf_fold.go (nestedFoldLevels), logfmt_identity_lines.go (holdAnswerLimit), logfmt_identity_fold_runs.go, matrix_fold_sink.go, range_metric_compat.go (hitsSeriesLabels)'
+  loki: 'folds each level over the series of the level below it, the parsed keys included'
+  proxy: 'the same past 2,000 distinct lines for a range request outside Logs Drilldown'
+  planned_test: 'TestNestedBusyWithoutMatchesLoki (internal/querycorpus, recorded Loki engine and VictoriaLogs v1.49/v1.56 answers, lowering on and off, moved windows, a small buffered bound, a series limit between the two levels and one below the answer''s own series), TestLogfmtIdentityNestedFoldRunsAnswerAsHeldGroups and TestMatrixFoldSinkReadsLabelOrderKeys (internal/proxy: groups written as runs, the limit on the answer''s series)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

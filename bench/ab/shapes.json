@@ -324,6 +324,22 @@
       "semantics/logfmt-identity-without-busy-service",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "LI9 max by over sum without, bare logfmt, a series per line",
+     "query": "max by (provider) (sum without (pod) (bytes_rate({app=\"payment-service\"} | logfmt [5m])))",
+     "covers": [
+      "semantics/logfmt-identity-without-busy-nested-range",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LI10 count by over sum without, bare logfmt, a series per line",
+     "query": "count by (currency) (sum without (pod) (count_over_time({app=\"payment-service\"} | logfmt [5m])))",
+     "covers": [
+      "semantics/logfmt-identity-without-busy-nested-range",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },

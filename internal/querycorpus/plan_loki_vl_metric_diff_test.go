@@ -132,6 +132,12 @@ type metricRequest struct {
 	// with the extent cache on, as deployed, for a request no prior turns it on for. alsoStoreOrders records the calls
 	// of those runs (storeOrder) beside the request's own, against the same Loki answer.
 	storesHeld, extentCache, alsoStoreOrders bool
+	// clockAfter is how long after metricEnd the proxy's clock stands while it serves the request and its prior (0: a
+	// day, every step settled); within the steps' freshness the last steps of the window are not settled yet.
+	clockAfter time.Duration
+	// earlier are windows the same proxy answers before prior, in order (a panel refreshed several times), on a
+	// proxy whose stream label names are listed by the first of them.
+	earlier []url.Values
 }
 
 // storeOrders is how many ways storeOrder runs a request.
@@ -610,6 +616,12 @@ func (mq metricQuery) inputsHash() string {
 		b.WriteString("\x00" + r.kind + "\x00" + r.form.Encode())
 		if r.prior != nil {
 			b.WriteString("\x00prior\x00" + r.prior.Encode())
+		}
+		if r.clockAfter > 0 {
+			b.WriteString("\x00clock\x00" + r.clockAfter.String())
+		}
+		for _, e := range r.earlier {
+			b.WriteString("\x00earlier\x00" + e.Encode())
 		}
 	}
 	if len(mq.streamNames) > 0 {

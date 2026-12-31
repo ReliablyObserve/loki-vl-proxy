@@ -162,24 +162,84 @@ func foldWalk(ranges []rune) int {
 // conformance: semantics/logfmt-without-parsed-labels-dropped
 func TestWithoutOverLogfmtIdentity(t *testing.T) {
 	for q, want := range map[string]bool{
-		`sum without (pod) (count_over_time({app="a"} | logfmt [5m]))`:                      true,
-		`sum without (pod, level) (rate({app="a"} | logfmt [5m]))`:                          true,
-		`count without (pod) (bytes_over_time({app="a"} | logfmt [5m]))`:                    true,
-		`max without () (bytes_rate({app="a"} | logfmt [5m]))`:                              true,
-		`sum by (path) (avg without (pod) (count_over_time({app="a"} | logfmt [5m])))`:      true,
-		`sum by (path) (count_over_time({app="a"} | logfmt [5m]))`:                          false,
-		`max without (pod) (sum by (pod, path) (count_over_time({app="a"} | logfmt [5m])))`: false,
-		`sum(count_over_time({app="a"} | logfmt [5m]))`:                                     false,
-		`sum without (pod) (count_over_time({app="a"} | logfmt --strict [5m]))`:             false,
-		`sum without (pod) (count_over_time({app="a"} | logfmt path [5m]))`:                 false,
-		`sum without (pod) (count_over_time({app="a"} | logfmt | path="/x" [5m]))`:          false,
-		`sum without (pod) (count_over_time({app="a"} | json [5m]))`:                        false,
-		`stddev without (pod) (count_over_time({app="a"} | logfmt [5m]))`:                   false,
-		`topk(2, sum without (pod) (count_over_time({app="a"} | logfmt [5m])))`:             false,
-		`sum without (pod) (sum_over_time({app="a"} | logfmt | unwrap n [5m]))`:             false,
-		`count_over_time({app="a"} | logfmt [5m])`:                                          false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt [5m]))`:                 true,
+		`sum without (pod, level) (rate({app="a"} | logfmt [5m]))`:                     true,
+		`count without (pod) (bytes_over_time({app="a"} | logfmt [5m]))`:               true,
+		`max without () (bytes_rate({app="a"} | logfmt [5m]))`:                         true,
+		`sum by (path) (avg without (pod) (count_over_time({app="a"} | logfmt [5m])))`: true,
+		// Levels over the without: each folds the series of the level below it (semantics/logfmt-identity-without-busy-nested-range).
+		`max by (path) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:          true,
+		`count by (path) (sum without (pod, tx) (bytes_rate({app="a"} | logfmt [1m])))`:             true,
+		`max without (user) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:     true,
+		`max(sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:                     true,
+		`min by (path) (avg by (path, user) (sum without (pod) (rate({app="a"} | logfmt [1m]))))`:   true,
+		`stddev by (path) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:       false,
+		`topk(1, max by (path) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m]))))`: false,
+		`max by (path) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m]))) / 2`:      false,
+		`sum by (path) (count_over_time({app="a"} | logfmt [5m]))`:                                  false,
+		`max without (pod) (sum by (pod, path) (count_over_time({app="a"} | logfmt [5m])))`:         false,
+		`sum(count_over_time({app="a"} | logfmt [5m]))`:                                             false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt --strict [5m]))`:                     false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt path [5m]))`:                         false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt | path="/x" [5m]))`:                  false,
+		`sum without (pod) (count_over_time({app="a"} | json [5m]))`:                                false,
+		`stddev without (pod) (count_over_time({app="a"} | logfmt [5m]))`:                           false,
+		`topk(2, sum without (pod) (count_over_time({app="a"} | logfmt [5m])))`:                     false,
+		`sum without (pod) (sum_over_time({app="a"} | logfmt | unwrap n [5m]))`:                     false,
+		`count_over_time({app="a"} | logfmt [5m])`:                                                  false,
 	} {
 		if got := WithoutOverLogfmtIdentity(planOf(t, q)); got != want {
+			t.Errorf("%s: %v, want %v", q, got, want)
+		}
+	}
+}
+
+// TestNestedWithoutOverLogfmtIdentity: the nested shapes (a level above the innermost without) are the ones whose
+// folded steps are kept under their own route and response key fence; a lone without and the shapes the identity's
+// without does not take are not.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestNestedWithoutOverLogfmtIdentity(t *testing.T) {
+	for q, want := range map[string]bool{
+		`max by (path) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:          true,
+		`count by (path) (sum without (pod, tx) (bytes_rate({app="a"} | logfmt [1m])))`:             true,
+		`max without (user) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:     true,
+		`max(sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:                     true,
+		`min by (path) (avg by (path, user) (sum without (pod) (rate({app="a"} | logfmt [1m]))))`:   true,
+		`sum by (path) (avg without (pod) (count_over_time({app="a"} | logfmt [5m])))`:              true,
+		`sum without (pod) (count_over_time({app="a"} | logfmt [5m]))`:                              false,
+		`max without () (bytes_rate({app="a"} | logfmt [5m]))`:                                      false,
+		`stddev by (path) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:       false,
+		`topk(1, max by (path) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m]))))`: false,
+		`max without (pod) (sum by (pod, path) (count_over_time({app="a"} | logfmt [5m])))`:         false,
+		`max by (path) (sum without (pod) (count_over_time({app="a"} | json [1m])))`:                false,
+	} {
+		if got := NestedWithoutOverLogfmtIdentity(planOf(t, q)); got != want {
+			t.Errorf("%s: %v, want %v", q, got, want)
+		}
+	}
+}
+
+// TestNestedWithoutStepsExact: the nested shapes whose steps are whole numbers or picked values merge across the
+// identity route's evaluators; a sum or avg over fractions does not.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestNestedWithoutStepsExact(t *testing.T) {
+	for q, want := range map[string]bool{
+		`max by (path) (sum without (pod, tx) (count_over_time({app="a"} | logfmt [1m])))`:        true,
+		`max by (provider) (sum without (pod) (bytes_rate({app="a"} | logfmt [5m])))`:             true,
+		`count by (currency) (sum without (pod) (count_over_time({app="a"} | logfmt [5m])))`:      true,
+		`count by (path) (sum without (pod, tx) (bytes_rate({app="a"} | logfmt [1m])))`:           true,
+		`sum by (path) (sum without (pod) (bytes_over_time({app="a"} | logfmt [1m])))`:            true,
+		`avg by (path) (sum without (pod) (count_over_time({app="a"} | logfmt [1m])))`:            true,
+		`sum by (path) (count without (pod) (rate({app="a"} | logfmt [1m])))`:                     true,
+		`sum by (path) (sum without (pod) (rate({app="a"} | logfmt [1m])))`:                       false,
+		`avg by (path) (max without (pod) (bytes_rate({app="a"} | logfmt [1m])))`:                 false,
+		`sum by (path) (avg without (pod) (count_over_time({app="a"} | logfmt [5m])))`:            false,
+		`min by (path) (avg by (path, user) (sum without (pod) (rate({app="a"} | logfmt [1m]))))`: false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt [5m]))`:                            false,
+	} {
+		if got := NestedWithoutStepsExact(planOf(t, q)); got != want {
 			t.Errorf("%s: %v, want %v", q, got, want)
 		}
 	}

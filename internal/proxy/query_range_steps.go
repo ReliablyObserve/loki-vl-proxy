@@ -64,8 +64,11 @@ type queryStepsRun struct {
 	root              bool
 	rows              bool // root, answered by the row evaluator (queryStepsGrid.rows)
 	inner             bool // a missing range evaluated for the steps cache
-	mu                sync.Mutex
-	armed, perStep    bool
+	// kept is, in a missing range, the route of the window's kept steps ("" for none or several): the range's steps
+	// merge with them only when evaluated by that route.
+	kept           string
+	mu             sync.Mutex
+	armed, perStep bool
 	// route names the evaluator's route (a window of another length may take
 	// another, whose float sums can differ in their last bits): steps of
 	// different routes are never merged. oldestRead is the oldest read of the
@@ -74,6 +77,48 @@ type queryStepsRun struct {
 	oldestRead int64
 	// lazyBody, when set, encodes the answer that was not written (identityLeafFold), for the steps to keep.
 	lazyBody func() []byte
+}
+
+// foldsLeaf reports whether a without's leaf past the line ceiling is read folded in this run (identityLeafFold.streams):
+// outside a missing range of the settled steps, and within one of a nested without whose every evaluator of its route
+// writes each step alike (lower.NestedWithoutStepsExact). A moved window's missing range of a busy service may hold more
+// inner series than the series limit (a series per line under a sum without): read unfolded, the handlers would answer
+// it under their own route, which never merges with the kept steps, and the whole window would be read again.
+func (run *queryStepsRun) foldsLeaf() bool {
+	return run == nil || !run.inner || lower.NestedWithoutStepsExact(resolvedPlan(run.query))
+}
+
+// missingOf reports whether run evaluates a missing range of a window whose kept steps route evaluated.
+func (run *queryStepsRun) missingOf(route string) bool {
+	return run != nil && run.inner && route != "" && run.kept == route
+}
+
+// besideStepsRunKey holds the run askUnflagged gives the handlers' answer asked beside a nested without's line count
+// (identityWithoutHandlersRequest).
+type besideStepsRunKey struct{}
+
+// besideStepsRequest is r with the run besideStepsRunKey holds as its own, when there is one: the handlers' request
+// then answers without the settled steps (no read, no keep) and arms that run instead.
+func besideStepsRequest(r *http.Request) *http.Request {
+	run, _ := r.Context().Value(besideStepsRunKey{}).(*queryStepsRun)
+	if run == nil {
+		return r
+	}
+	run.query, run.start, run.end = r.FormValue("query"), r.FormValue("start"), r.FormValue("end")
+	ctx := context.WithValue(context.WithValue(r.Context(), besideStepsRunKey{}, (*queryStepsRun)(nil)), queryStepsRunKey{}, run)
+	return r.WithContext(ctx)
+}
+
+// armOn arms the steps run of r with run's route when run's answer was evaluated per step: the answer the run's
+// request evaluated is written as r's, and kept as r's steps.
+func (run *queryStepsRun) armOn(r *http.Request) {
+	if run == nil || !run.evaluatedPerStep() {
+		return
+	}
+	run.mu.Lock()
+	route, readAt := run.route, run.oldestRead
+	run.mu.Unlock()
+	armCompleteQuerySteps(r, route, readAt)
 }
 
 func (run *queryStepsRun) owns(r *http.Request) bool {
@@ -478,7 +523,11 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 		p.logQueryStepsDecision(r.Context(), "gap_oversize", grid, gaps, 0)
 		return whole("fallback", "root_gap_oversize")
 	}
-	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header())
+	// A nested without's missing ranges are evaluated one after another: ranges of one length share the route's
+	// verdict of that window length (identityWithoutMemoKey), so the later one reads the verdict the earlier kept
+	// instead of counting its lines again beside it, and the reads a refresh sends do not depend on which ends first.
+	serial := lower.NestedWithoutStepsExact(resolvedPlan(logqlQuery)) // the plan's choice of that route
+	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header(), serial, queryStepsChunksRoute(chunks))
 	if failed != nil && grid.root {
 		// A conversion error names a line from the original window.
 		return whole("fallback", "root_gap_error")
@@ -610,19 +659,20 @@ func (p *Proxy) logQueryStepsDecision(ctx context.Context, outcome string, grid 
 // would). A moved window misses two (its old edge and the fresh steps), so
 // ranges shorter than -backend-heavy-query-min-range are evaluated at the same
 // time; a heavy one goes one after another, so the request never holds more
-// than the one heavy slot its whole window would. It returns their steps, or
-// the first answer that failed, or complete false when one cannot be merged.
-func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gaps [][2]int64, base http.Header) (fragments []*statsExtentFragment, failed *bufferedResponseWriter, complete bool) {
+// than the one heavy slot its whole window would; with serial every range goes
+// one after another. It returns their steps, or the first answer that failed,
+// or complete false when one cannot be merged.
+func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gaps [][2]int64, base http.Header, serial bool, kept string) (fragments []*statsExtentFragment, failed *bufferedResponseWriter, complete bool) {
 	fragments = make([]*statsExtentFragment, 0, len(gaps))
 	answers := make([]*bufferedResponseWriter, len(gaps))
 	runs := make([]*queryStepsRun, len(gaps))
-	if len(gaps) > 1 && p.queryStepsGapsLight(r, grid, gaps) {
+	if len(gaps) > 1 && !serial && p.queryStepsGapsLight(r, grid, gaps) {
 		var wg sync.WaitGroup
 		for i, gap := range gaps {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				answers[i], runs[i] = p.evaluateQuerySteps(r, grid, gap, base)
+				answers[i], runs[i] = p.evaluateQuerySteps(r, grid, gap, base, kept)
 			}()
 		}
 		wg.Wait()
@@ -630,7 +680,7 @@ func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gap
 	for i, gap := range gaps {
 		answer, run := answers[i], runs[i]
 		if answer == nil {
-			answer, run = p.evaluateQuerySteps(r, grid, gap, base)
+			answer, run = p.evaluateQuerySteps(r, grid, gap, base, kept)
 		}
 		if answer.code != http.StatusOK {
 			return nil, answer, false
@@ -738,7 +788,7 @@ func (p *Proxy) recordQueryStepsRequest(r *http.Request, logqlQuery string, code
 // handler, with the run that followed the evaluation. The answer starts with
 // the headers base holds (the real writer's, set by the middleware before the
 // handler ran), so a step carries the same headers as a window evaluated whole.
-func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]int64, base http.Header) (*bufferedResponseWriter, *queryStepsRun) {
+func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]int64, base http.Header, kept string) (*bufferedResponseWriter, *queryStepsRun) {
 	child := r.Clone(r.Context())
 	_ = child.ParseForm()
 	form := url.Values{}
@@ -750,7 +800,7 @@ func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]
 	form.Set("end", end)
 	child.Form = form
 	child.URL.RawQuery = form.Encode()
-	run := &queryStepsRun{root: grid.root, rows: grid.rows, parentSpan: time.Duration(grid.at(grid.last) - grid.at(grid.first)), query: form.Get("query"), start: start, end: end, inner: true}
+	run := &queryStepsRun{root: grid.root, rows: grid.rows, parentSpan: time.Duration(grid.at(grid.last) - grid.at(grid.first)), query: form.Get("query"), start: start, end: end, inner: true, kept: kept}
 	child = child.WithContext(context.WithValue(child.Context(), queryStepsRunKey{}, run))
 	out := &bufferedResponseWriter{header: base.Clone()}
 	if out.header == nil {
@@ -977,9 +1027,15 @@ func (p *Proxy) renderQueryStepsHeld(ctx context.Context, key string, pieces, fr
 	if limit := p.requestQueryLimits(ctx).MaxQuerySeries; limit > 0 && len(order) > limit {
 		return nil, 0, false // Loki's series limit applies to the whole window
 	}
-	if names[2] == mixedRawStepsRoute {
+	switch names[2] {
+	case mixedRawStepsRoute:
 		ok = orderMixedQuerySteps(order)
-	} else {
+	case logfmtIdentityWithoutNestedStepsRoute:
+		// Its evaluators write Loki's matrix whatever window they fold, so the merged series stand in Prometheus'
+		// label order, not in an order learned from the answers: a few series may stand alike in the label, fold and
+		// key text orders, which then disagree on the merged window (a series of a moved window's fresh steps).
+		order = orderQueryStepsPrometheus(order, keys)
+	default:
 		order, ok = p.orderQuerySteps(ctx, key, order, keys, fresh)
 	}
 	if !ok {
@@ -1237,6 +1293,21 @@ func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsE
 		sorted = candidate
 	}
 	return sorted, true
+}
+
+// orderQueryStepsPrometheus puts the merged series in Prometheus' label order (compareQueryStepsLabels), Loki's order of
+// a matrix; keys are the series' keys, in the order of order.
+func orderQueryStepsPrometheus(order []*statsExtentSeries, keys []queryStepsSeriesKeys) []*statsExtentSeries {
+	at := make([]int, len(order))
+	for i := range at {
+		at[i] = i
+	}
+	slices.SortStableFunc(at, func(a, b int) int { return compareQueryStepsLabels(keys[a].prom, keys[b].prom) })
+	out := make([]*statsExtentSeries, len(order))
+	for i, j := range at {
+		out[i] = order[j]
+	}
+	return out
 }
 
 // queryStepsStrictlyOrdered reports whether each series of s comes before the next one by compare, no two alike.

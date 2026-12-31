@@ -154,8 +154,8 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	if err != nil {
 		return nil, true, true, held, err
 	}
-	if lim.level != nil && !lim.prefold {
-		return series, true, true, held, nil // the limit was held on the aggregation's groups
+	if lim.level != nil && (!lim.prefold || len(lim.answerBy) > 0) {
+		return series, true, true, held, nil // the limit was held on the aggregation's groups, or the answer's series
 	}
 	series, err = capBucketSeriesForRequest(ctx, series, lim.limit)
 	return series, true, true, held, err
@@ -170,16 +170,20 @@ type identityLineLimits struct {
 	limit   int
 	level   *foldLevel
 	prefold bool
+	// answerBy are the levels folded above level (identityLeafFold.outer): the limit is then held on the answer's
+	// series, the groups that remain after every level, not on level's groups (Loki counts the query's own series).
+	answerBy []foldLevel
 }
 
 func (p *Proxy) identityLineLimit(ctx context.Context, spec bareParserMetricCompatSpec) identityLineLimits {
 	lim := identityLineLimits{limit: p.resolvedMaxStatsQuerySeries(ctx)}
 	run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun)
-	if fold := identityLeafFoldOf(ctx); fold != nil && fold.streams && (run == nil || !run.inner) {
+	if fold := identityLeafFoldOf(ctx); fold != nil && fold.streams && run.foldsLeaf() {
 		l := foldLevelOf(fold.agg)
 		lim.level = &l
 		lim.prefold = fold.agg.Op == logqlpkg.VectorSum && (spec.funcName == "count_over_time" || spec.funcName == "bytes_over_time")
 		lim.limit = p.requestQueryLimits(ctx).MaxQuerySeries
+		lim.answerBy = fold.outer
 	}
 	return lim
 }
@@ -449,7 +453,11 @@ type logfmtIdentityLineCollector struct {
 	prefold *foldLevel
 	// groupsBy, when set, is the level of an aggregation whose series are folded later: the series limit is held on
 	// its groups (groups, the kept labels' keys seen), not on the series named.
-	groupsBy    *foldLevel
+	groupsBy *foldLevel
+	// answerBy, when set, are the levels folded above the first (identityLeafFold.outer): the series limit is held on
+	// the answer's series (groups, the keys of the labels every level keeps), as Loki holds it, not on the first
+	// level's groups or the series named.
+	answerBy    []foldLevel
 	groups      map[string]struct{}
 	groupLabels map[string]string
 	// within, when set, is the times of the buckets the read is named for: a span of a window whose other buckets are
@@ -631,6 +639,9 @@ func (c *logfmtIdentityLineCollector) sampleIndex(s *manualSeriesSamples, ts int
 
 // holdLimit holds the series limit before a new series is kept: on the series named, or on the groups of groupsBy.
 func (c *logfmtIdentityLineCollector) holdLimit(labels map[string]string) error {
+	if len(c.answerBy) > 0 {
+		return c.holdAnswerLimit(labels)
+	}
 	if c.seen != nil {
 		d := maphash.Bytes(c.seenSeed, c.orderKey)
 		if _, ok := c.seen[d]; ok {
@@ -663,6 +674,51 @@ func (c *logfmtIdentityLineCollector) holdLimit(labels map[string]string) error 
 	}
 	c.groups[group] = struct{}{}
 	return nil
+}
+
+// holdAnswerLimit holds the series limit on the answer's series: a group is the labels the first level (prefold or
+// groupsBy) and every level of answerBy keep.
+func (c *logfmtIdentityLineCollector) holdAnswerLimit(labels map[string]string) error {
+	if c.groupLabels == nil {
+		c.groupLabels, c.groups = make(map[string]string, len(labels)), make(map[string]struct{})
+	}
+	clear(c.groupLabels)
+	for name, value := range labels {
+		if c.keptInAnswer(name) {
+			c.groupLabels[name] = value
+		}
+	}
+	group := canonicalLabelsKey(c.groupLabels)
+	if _, seen := c.groups[group]; seen {
+		return nil
+	}
+	if err := seriesLimitCollecting(c.ctx, len(c.groups), c.limit); err != nil {
+		return err
+	}
+	c.groups[group] = struct{}{}
+	return nil
+}
+
+// keptInAnswer reports a label every level of the fold keeps: it names the answer's series.
+func (c *logfmtIdentityLineCollector) keptInAnswer(name string) bool {
+	if c.prefold != nil && !c.prefold.keeps(name) || c.groupsBy != nil && !c.groupsBy.keeps(name) {
+		return false
+	}
+	for _, level := range c.answerBy {
+		if !level.keeps(name) {
+			return false
+		}
+	}
+	return true
+}
+
+// heldGroupLabels are the labels of a held group's label-order key when the limit is held on the answer's series
+// (holdAnswerLimit reads them); nil otherwise, where the limit counts the groups alone.
+func (c *logfmtIdentityLineCollector) heldGroupLabels(key string) map[string]string {
+	if len(c.answerBy) == 0 {
+		return nil
+	}
+	return labelOrderKeyLabels(key)
 }
 
 // finish answers the pipeline error of the first erroring step, or the series with their samples in time order.
@@ -705,7 +761,7 @@ func (c *logfmtIdentityLineCollector) finishRuns() (map[string]manualSeriesSampl
 	if err != nil {
 		return nil, err
 	}
-	if c.limit > 0 && groups > c.limit {
+	if c.limit > 0 && groups > c.limit && len(c.answerBy) == 0 {
 		if err := seriesLimitCollecting(c.ctx, c.limit, c.limit); err != nil {
 			return nil, err
 		}

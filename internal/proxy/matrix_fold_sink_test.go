@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -463,5 +465,91 @@ func TestSeriesLevelAggregationRepeatedAndMovedWindows(t *testing.T) {
 				t.Fatalf("%d VictoriaLogs stats calls for 7 requests: no cache answered any of them", calls)
 			}
 		})
+	}
+}
+
+// TestMatrixFoldSinkReadsLabelOrderKeys: a busy sum's prefolded groups are kept under their label-order key with no
+// label map (manualSeriesSamples.OrderKey). A level folded over them groups by the labels the key holds; folding them
+// under no label merged every group into one series with no label, the sum of every line.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestMatrixFoldSinkReadsLabelOrderKeys(t *testing.T) {
+	start := time.Unix(1767222000, 0)
+	end := start.Add(2 * time.Minute)
+	series := map[string]manualSeriesSamples{}
+	var names []string
+	for i, labels := range []map[string]string{
+		{"path": "/p0", "user": "u0"}, {"path": "/p0", "user": "u1"}, {"path": "/p1", "user": "u0"},
+	} {
+		var key []byte
+		key, names = appendLabelOrderKey(nil, names, labels)
+		var samples []rangeMetricSample
+		for s := start.Add(-time.Minute); !s.After(end); s = s.Add(10 * time.Second) {
+			samples = append(samples, rangeMetricSample{ts: s.UnixNano(), value: float64(i + 1)})
+		}
+		series[string(key)] = manualSeriesSamples{OrderKey: true, Samples: samples}
+	}
+	fold := &matrixFold{levels: []foldLevel{byFoldLevel([]string{"path", "user"}, "sum"), byFoldLevel([]string{"path"}, "max")}}
+	body, err := buildHitsRangeMetricMatrixStreamed("count_over_time", series, start, end, time.Minute, time.Minute, 1<<20, fold, nil, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := decodeTypedBody(body)
+	if !ok || len(got.series) != 2 {
+		t.Fatalf("want one series per path, got %s", body)
+	}
+	for i, want := range []struct {
+		path string
+		v    float64
+	}{{"/p0", 12}, {"/p1", 18}} {
+		s := got.series[i]
+		if len(s.metric) != 1 || s.metric["path"] != want.path || len(s.points) == 0 || s.points[0].v != want.v {
+			t.Fatalf("series %d: want {path=%q} at %v, got %v %v (%s)", i, want.path, want.v, s.metric, s.points, body)
+		}
+	}
+}
+
+// A sum's groups folded by the levels above it answer byte for byte as when the sum's own level folds them first:
+// each group is a series of its own under that level (a sum of one), so the fold starts at the next level with the
+// labels the sum drops dropped (matrixFold.drops), and holds that level's groups only, not one per group of the sum.
+//
+// conformance: semantics/logfmt-identity-without-busy-nested-range
+func TestMatrixFoldDropsLeavesTheSumsGroups(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	sum := withoutFoldLevel([]string{"app"}, "sum")
+	ran := 0
+	for i := 0; i < 400; i++ {
+		c := generateMatrixFoldCase(rnd)
+		if c.deviation != "" || !slices.Contains([]string{"count_over_time", "rate", "bytes_over_time", "bytes_rate"}, c.fn) {
+			continue
+		}
+		ran++
+		// The sum's groups: each its own line, under the stream label the sum drops.
+		k := 0
+		for key, entry := range c.series {
+			entry.Metric = maps.Clone(entry.Metric)
+			entry.Metric["app"], entry.Metric["id"] = "a", fmt.Sprint(k)
+			c.series[key] = entry
+			k++
+		}
+		whole, wholeErr := buildHitsRangeMetricMatrixStreamed(c.fn, c.series, c.start, c.end, c.step, c.window, 1<<20,
+			&matrixFold{levels: append([]foldLevel{sum}, c.levels...)}, nil, context.Background())
+		fold := &matrixFold{levels: c.levels, drops: &sum}
+		next, nextErr := buildHitsRangeMetricMatrixStreamed(c.fn, c.series, c.start, c.end, c.step, c.window, 1<<20, fold, nil,
+			context.Background())
+		if !bytes.Equal(whole, next) || fmt.Sprint(wholeErr) != fmt.Sprint(nextErr) {
+			t.Fatalf("%s under sum without (app), then %s:\nthe sum's level first: %s %v\nfrom the next level:   %s %v",
+				c.source, c.levelText, whole, wholeErr, next, nextErr)
+		}
+	}
+	if ran < 100 {
+		t.Fatalf("%d cases compared", ran)
+	}
+	sink := newMatrixFoldSink(&matrixFold{levels: []foldLevel{byFoldLevel([]string{"path"}, "max")}, drops: &sum})
+	for k := 0; k < 1000; k++ {
+		sink.add(map[string]string{"app": "a", "id": fmt.Sprint(k), "path": fmt.Sprint(k % 3)}, []typedPoint{{ts: 1, v: 1}})
+	}
+	if len(sink.acc.groups) != 3 {
+		t.Fatalf("the fold holds %d groups, want the answer's 3", len(sink.acc.groups))
 	}
 }

@@ -114,7 +114,7 @@ func metricRequest(fx fleetFixture, by string, from time.Time, name string) proo
 // several buckets: a count folded without a label (VictoriaLogs folds the
 // streams bucket by bucket) and a sum of the status field read from the
 // lines' JSON (sums are the same whatever level split Loki and the proxy give
-// a stream). Every step is older than -query-range-freshness, so every step
+// a stream), and a max over a without aggregation of a bare logfmt count. Every step is older than -query-range-freshness, so every step
 // settles and is kept (quality/query-range-settled-steps). The range differs
 // per tag, so no tag shares a key with another.
 func stepsRequests(fx fleetFixture, from time.Time, tag string, minutes int) []proofRequest {
@@ -127,6 +127,9 @@ func stepsRequests(fx fleetFixture, from time.Time, tag string, minutes int) []p
 	return []proofRequest{
 		build("count_without_env", fmt.Sprintf(`sum without (env) (count_over_time({fleet_probe=%q}[%dm]))`, fx.probe, minutes)),
 		build("unwrap_sum_by_app", fmt.Sprintf(`sum by (app) (sum_over_time({fleet_probe=%q} | json status | unwrap status [%dm]))`, fx.probe, minutes)),
+		// Levels over a bare logfmt identity without keep their folded steps under a route of their own
+		// (logfmt-identity-without-nested, quality/query-range-settled-steps).
+		build("nested_without_max_by_app", fmt.Sprintf(`max by (app) (sum without (env) (count_over_time({fleet_probe=%q} | logfmt [%dm])))`, fx.probe, minutes)),
 	}
 }
 
