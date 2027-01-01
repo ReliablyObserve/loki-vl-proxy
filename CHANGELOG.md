@@ -14,6 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that long to parse (measured on v1.49.0 and v1.56.0); they are written so that it parses them in microseconds and
   select the same lines. Answers do not change. A test now bounds the parse cost of every regexp the proxy sends for
   the plan corpus.
+
+## [2.510.3] - 2027-01-01
+
+### Fixed
+
+- `sum(count_over_time({...} | json | logfmt | drop __error__, __error_details__ | K!="" [1m]))`, its `K="v"`, rate
+  and byte forms now count a logfmt value in backquotes as Loki does. VictoriaLogs strips the backquotes, Loki keeps
+  them as the value, and the native count sent only a line holding an apostrophe to the exact read. Over a stream of
+  `` caller=`` ``, `` caller=`a.go:1` ``, `caller=a.go:1` and other lines, `caller!=""` counted 30 lines a minute where
+  Loki counts 45 and `caller="a.go:1"` 30 where Loki counts 15; over a stream whose caller values are all backquoted,
+  `caller="a.go:1"` answered a series where Loki answers none. A line holding a backquote is now read by the exact
+  evaluator, like one holding an apostrophe, and answers cached before are not served (the mixed parser metric fence
+  is now `@ordered-mixed-parser-metric-v3:`; registry `semantics/logfmt-backquoted-value-native-guards`).
+
+## [2.510.2] - 2027-01-01
+
+### Fixed
+
 - A request now reads the tenant's stream label names once. A cold replica lists them in the background when its first
   request starts, and that listing could land while the request ran. The keys the request made before it landed then
   named one translation and the keys it made after named another, so a nested or missing-range part could keep its
