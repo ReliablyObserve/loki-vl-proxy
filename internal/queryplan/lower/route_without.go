@@ -2,6 +2,7 @@ package lower
 
 import (
 	"slices"
+	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
@@ -74,6 +75,53 @@ func pushable(levels []*queryplan.VectorAgg, rng *queryplan.RangeAgg, log metric
 		}
 	}
 	return !textHas(log, "_msg") && !textHas(log, "unpack_")
+}
+
+// FoldMerge is how two groups of a `without` folded in VictoriaLogs (FoldPushed) combine when their labels are one
+// Loki series. Op is the combination: sum (a count of series adds too) or the extreme. Per, when set, is the range of
+// a rate: the groups' values are their line or byte counts divided by it, and Loki's value is the sum of the counts
+// divided once, so a sum adds the counts back (each value times Per, a whole number) and divides once.
+type FoldMerge struct {
+	Op  logql.VectorOp
+	Per time.Duration
+}
+
+// PushedFoldMerge is the merge of the groups of a `without` folded in VictoriaLogs that write the same labels.
+// VictoriaLogs groups by the stream text with the excluded pairs cut out, but the labels the proxy writes are the
+// stream's translated, with the ones it derives on the read path (service_name from app when the stream holds none):
+// two streams that differ only in such a label are two groups and one Loki series. For one `without` level of sum,
+// count, max or min over a count, a byte sum or their rates, Loki's value for the series is the groups' values
+// combined. ok is false for avg (a mean of means is not the mean), for a `without` under further levels (VictoriaLogs
+// folds the groups again before the answer shows them) and for any other range function.
+func PushedFoldMerge(root queryplan.Node) (FoldMerge, bool) {
+	va, ok := root.(*queryplan.VectorAgg)
+	if !ok || va.By == nil || !va.By.Without {
+		return FoldMerge{}, false
+	}
+	rng, ok := va.In.(*queryplan.RangeAgg)
+	if !ok {
+		return FoldMerge{}, false
+	}
+	var m FoldMerge
+	switch rng.Op {
+	case logql.RangeCountOverTime, logql.RangeBytesOverTime:
+	case logql.RangeRate, logql.RangeBytesRate:
+		m.Per = rng.Range
+	default:
+		return FoldMerge{}, false
+	}
+	switch va.Op {
+	case logql.VectorSum:
+		m.Op = logql.VectorSum
+	case logql.VectorCount:
+		// A count of series: the groups' counts add, whatever the function.
+		return FoldMerge{Op: logql.VectorSum}, true
+	case logql.VectorMax, logql.VectorMin:
+		return FoldMerge{Op: va.Op}, true
+	default:
+		return FoldMerge{}, false
+	}
+	return m, true
 }
 
 // cuttable reports whether the buckets of a sliding window can be read with the labels cut: a single `sum without`

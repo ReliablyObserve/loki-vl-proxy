@@ -483,6 +483,12 @@ func engineRound(t *testing.T, queries []metricQuery, cells []lokiCell, build fu
 		if len(reqs) == 0 {
 			continue
 		}
+		if c.req.drilldown {
+			// The cell's request is Drilldown's: Loki answers it with Drilldown's tag, as the primary recording does.
+			for k := range reqs {
+				reqs[k].QueryTags = metricDrilldownTags
+			}
+		}
 		if _, ok := byQuery[c.q]; !ok {
 			order = append(order, c.q)
 		}

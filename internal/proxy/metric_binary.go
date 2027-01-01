@@ -21,6 +21,7 @@ import (
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -284,6 +285,9 @@ func (p *Proxy) proxyStatsQueryRangeDirectAnchored(w http.ResponseWriter, r *htt
 	default:
 		p.writeErr(w, r.Context(), err)
 		return
+	}
+	if m, ok := ctx.Value(pushedFoldMergeKey{}).(lower.FoldMerge); ok {
+		body = p.mergePushedFoldSeries(body, m, r.FormValue("query"))
 	}
 
 	// Single parse pass: filter points to the requested end time AND translate

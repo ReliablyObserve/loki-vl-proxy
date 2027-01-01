@@ -2,10 +2,12 @@ package proxy
 
 import (
 	"context"
+	"net/http"
 	"regexp/syntax"
 	"strings"
 	"unicode/utf8"
 
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -27,9 +29,10 @@ import (
 //   - the line holds the key as a word and one of: the line opens with `{` (Loki's decoder reads a JSON line its own
 //     way); the unpacked value is empty on a line that holds a control character or a quoted value followed by another
 //     character than a space (Loki reads on where VictoriaLogs stops); the unpacked value holds a quote, an
-//     apostrophe, `=`, a backslash or a control character; the line holds an apostrophe (VictoriaLogs unquotes 'x',
-//     Loki does not); the key's word appears twice (Loki keeps the first non-empty value, VictoriaLogs the last); a
-//     quoted value after `=` is never closed (Loki stops there, VictoriaLogs reads on from the next space).
+//     apostrophe, `=`, a backslash or a control character; the line holds an apostrophe or a backquote
+//     (VictoriaLogs unquotes 'x' and `x`, Loki does not); the key's word appears twice (Loki keeps the first
+//     non-empty value, VictoriaLogs the last); a quoted value after `=` is never closed (Loki stops there,
+//     VictoriaLogs reads on from the next space).
 //
 // The guards are held to Loki's recorded answers for every line of the table over VictoriaLogs v1.49 and v1.54
 // (TestLogfmtFilterClassGuardsMatchRecordedLoki): every line the class calls clean has Loki's keep and value.
@@ -183,7 +186,8 @@ func logfmtDirtyGuards(c logfmtFilterClass) (line, word []logfmtGuard) {
 			presenceMsg(logsql.FieldOpRegexp, logfmtQuotedThenText),
 		}}},
 		{name: "value text", filter: logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `[\x00-\x1f"'=\\]`}},
-		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, `'`)},
+		// VictoriaLogs' unpack_logfmt unquotes a value in apostrophes or backquotes, Loki's decoder keeps them.
+		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, "['`]")},
 		{name: "duplicate word", filter: logsql.Sequence{Field: "_msg", Parts: []string{c.key, c.key}}},
 		{name: "open quote", filter: logsql.AnyOf{
 			presenceMsg(logsql.FieldOpRegexp, logfmtOpenQuote), presenceMsg(logsql.FieldOpRegexp, logfmtOpenEscapedQuote),
@@ -251,10 +255,10 @@ func (c logfmtFilterClass) rowQuery(base string) string {
 }
 
 // logfmtFilterClassFor admits a plan to the class for this request: the backend and the label mapping must read the
-// key under its own name, and a request that keeps the busiest series of an over-limit answer (Drilldown) ranks a
-// merged answer the class does not.
+// key under its own name. A Logs Drilldown request is admitted too: the class's answer meets the series limit once
+// its raw rows are in (finishOrderedJSONStats), as the request's limit mode keeps or fails it.
 func (p *Proxy) logfmtFilterClassFor(ctx context.Context, plan *orderedJSONMetricPlan, instant bool) (logfmtFilterClass, bool) {
-	if instant || p.labelTranslator == nil || len(p.labelTranslator.vlToLoki) != 0 || p.jsonLineKeysActive() || requestKeepsPartialSeries(ctx) {
+	if instant || p.labelTranslator == nil || len(p.labelTranslator.vlToLoki) != 0 || p.jsonLineKeysActive() {
 		return logfmtFilterClass{}, false
 	}
 	stored := p.storedPushdownFields(p.labelsFor(ctx), plan.unpackKeys())
@@ -267,6 +271,48 @@ func (p *Proxy) logfmtFilterClassFor(ctx context.Context, plan *orderedJSONMetri
 		return logfmtFilterClass{}, false
 	}
 	return class, true
+}
+
+// logfmtFilterDrilldownResponseVersion fences the Logs Drilldown range answers of a logfmt sum grouped by
+// detected_level, which the bare native count gave for the class's shape before such a request took the class's route
+// (semantics/logfmt-filter-native-guards). It is on the range sites only (the class answers no instant request),
+// through the response key on the exact and compatibility caches and their copies on cache peers.
+const logfmtFilterDrilldownResponseVersion = "@logfmt-filter-drilldown-v1:"
+
+// logfmtFilterDrilldownFence is the fence of a Logs Drilldown range request whose parsed tree holds a sum grouped by
+// detected_level over a range over `| logfmt` without `| json` (the class's shape, also inside a transform, a ranking
+// or a binary operation). It fires on more than the changed answers (a Drilldown logfmt volume outside the class's
+// shape), which costs such a request one cold miss; other clients' keys and the instant sites' keys do not change.
+func logfmtFilterDrilldownFence(r *http.Request, query string, logfmtWord bool, site responseKeySite) string {
+	if !logfmtWord || site != responseKeyCompatQueryRange && site != responseKeyInnerQueryRange || r == nil || !isGrafanaDrilldownRequest(r) ||
+		!strings.Contains(query, detectedLevelLabel) {
+		return ""
+	}
+	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && holdsLogfmtLevelVolume(expr) {
+		return logfmtFilterDrilldownResponseVersion
+	}
+	return ""
+}
+
+// holdsLogfmtLevelVolume reports whether the tree holds a sum by detected_level (not without) of a range aggregation
+// over a log query with a logfmt parser and no json parser, under vector aggregations, binary operations and typed
+// calls (label_replace).
+func holdsLogfmtLevelVolume(expr logqlpkg.Expr) bool {
+	switch n := expr.(type) {
+	case *logqlpkg.VectorAggregation:
+		if n.Op == logqlpkg.VectorSum && n.Grouping != nil && !n.Grouping.Without && containsString(n.Grouping.Labels, detectedLevelLabel) {
+			if ra, ok := n.Inner.(*logqlpkg.RangeAggregation); ok {
+				lq, ok := ra.Inner.(*logqlpkg.LogQuery)
+				return ok && pipelineHasParserStageOf(lq.Pipeline, false, true) && !pipelineHasParserStageOf(lq.Pipeline, true, false)
+			}
+		}
+		return holdsLogfmtLevelVolume(n.Inner)
+	case *logqlpkg.BinOpExpr:
+		return holdsLogfmtLevelVolume(n.Left) || holdsLogfmtLevelVolume(n.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return n.Typed && n.Inner != nil && holdsLogfmtLevelVolume(n.Inner)
+	}
+	return false
 }
 
 // counted is the counted condition of the class's stats: the clean rows that pass the filter.

@@ -255,8 +255,11 @@ func (p *Proxy) handleOrderedJSONMetric(w http.ResponseWriter, r *http.Request, 
 
 func (p *Proxy) serveOrderedJSONMetric(w http.ResponseWriter, r *http.Request, requestStart time.Time, query string, isRange bool, plan *orderedJSONMetricPlan, recordRequest bool) bool {
 	if plan.parser != "json" {
-		// Drilldown keeps its per-field coalescing and residual-chunk routes.
-		return isRange && !isGrafanaDrilldownRequest(r) && p.serveLevelVolumeStatsBuckets(w, r, requestStart, query, plan)
+		// Drilldown keeps its per-field coalescing and residual-chunk routes, but not for a logs volume of the logfmt
+		// filter class's shape: the native count reads the key and the level with VictoriaLogs' unpack_logfmt, which reads
+		// a quote that never closes and a repeated key unlike Loki (semantics/logfmt-filter-native-guards). Such a request
+		// takes Explore's route: the class where it admits the plan, the parse-risk probe where it does not.
+		return isRange && (!isGrafanaDrilldownRequest(r) || plan.logfmtFilterPlanShape()) && p.serveLevelVolumeStatsBuckets(w, r, requestStart, query, plan)
 	}
 	if isRange && !outerSeriesFolded(r.Context()) && plan.isNativeDrilldownHistogram(r) && p.orderedJSONNativeGroupingIsExact(p.labelsFor(r.Context()), plan) {
 		return false
@@ -5189,15 +5192,27 @@ func unstoredLevelProbe(base string) string {
 
 // probeUnstoredLevel sends a logfmt-class request that holds one row without a stored level (or with a stored
 // detected_level) straight to the chain: found in a millisecond, where the guarded stored read would count every row
-// first to learn it.
+// first to learn it. A window found without such a row is remembered like the parse-risk probes' windows
+// (coveredWindowProbe), so a refresh of a moved window probes only the part the remembered one does not cover and
+// the part younger than -parse-risk-probe-settle: an unmatched probe reads every row of what it covers, the whole
+// window on every refresh before. The probe only saves the guarded read's first attempt; a row it misses (one written
+// late into a remembered part) is still found by that read (storedLevelSeries), which then takes the chain.
 func (p *Proxy) probeUnstoredLevel(ctx context.Context, plan *orderedJSONMetricPlan, storedLevel bool, base, query string, windowStart, end time.Time) {
 	if plan.logfmtGuard == nil || !storedLevel || p.orderedJSONLevelNeedsChain(ctx, storedLevel, base, query) {
 		return
 	}
-	if unstored, err := p.statsPushdownRiskExists(ctx, unstoredLevelProbe(base), windowStart, end); err == nil && unstored {
+	key := unstoredLevelProbeKeyPrefix + getOrgID(ctx) + ":" + base + riskRestriction(ctx)
+	_, unstored, err := p.coveredWindowProbe(ctx, key, windowStart, end, func(from, to time.Time, acc string) (string, bool, error) {
+		found, err := p.statsPushdownRiskExists(ctx, unstoredLevelProbe(base), from, to)
+		return acc, found, err
+	})
+	if err == nil && unstored {
 		p.markLevelNeedsChain(ctx, base)
 	}
 }
+
+// unstoredLevelProbeKeyPrefix versions the remembered windows of probeUnstoredLevel (local cache only).
+const unstoredLevelProbeKeyPrefix = "unstored-level:v1:"
 
 // logfmtLegacyProbe is the full parse-risk probe a logfmt-class request runs beside its stats.
 type logfmtLegacyProbe struct {
@@ -5261,15 +5276,62 @@ func (p *Proxy) strictUnparsedLineKnown(ctx context.Context, plan *orderedJSONMe
 
 // startClassLegacyProbe starts the logfmt class's full parse-risk probe, read as the plan without the class; it is
 // nil for any other plan.
+//
+// It is nil for a Logs Drilldown request: the probe keeps the route Explore's requests took before the class (the row
+// evaluator for a window whose lines the two parsers read differently), and a Drilldown request had no such route,
+// only the bare native count. Its route is the class's alone, decided by the rows the guarded stats mark, whichever
+// call answers first; waiting for the probe only added its scan of the whole window to a clean one.
+//
+// It is also nil while the probe is remembered undecided over a window as long (classLegacyProbeUndecided): a probe
+// the grace ends gives no verdict and its window is read by the class's guarded stats, so running it again only scans
+// the window again (a verdict that never came is not remembered). The class's stats answer such a window whatever its
+// rows hold (a row the parsers read differently is read by the row evaluator), so leaving the probe out changes the
+// cost only.
 func (p *Proxy) startClassLegacyProbe(ctx context.Context, running *sync.WaitGroup, plan *orderedJSONMetricPlan, probeBase string, plain, extracted, extractedKeys []string, stored map[string]string, storedLevel bool, windowStart, end time.Time) (*logfmtLegacyProbe, bool) {
-	if plan.logfmtGuard == nil {
+	if plan.logfmtGuard == nil || requestKeepsPartialSeries(ctx) {
+		return nil, false
+	}
+	window := end.Sub(windowStart)
+	undecidedKey := p.windowProbeKey(ctx, classLegacyUndecidedKeyPrefix+getOrgID(ctx)+":"+probeBase+riskRestriction(ctx))
+	if !deterministicProbes(ctx) && p.classLegacyProbeUndecided(ctx, undecidedKey, window) {
 		return nil, false
 	}
 	classless := *plan
 	classless.logfmtGuard = nil
-	return startLogfmtLegacyProbe(ctx, running, logfmtLegacyProbeHeadFor(end.Sub(windowStart)), func(ctx context.Context) (bool, error) {
-		return p.pushdownParseRisk(ctx, &classless, probeBase, plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, nil)
+	lp, risky := startLogfmtLegacyProbe(ctx, running, logfmtLegacyProbeHeadFor(window), func(probeCtx context.Context) (bool, error) {
+		risky, err := p.pushdownParseRisk(probeCtx, &classless, probeBase, plain, extracted, extractedKeys, stored, storedLevel, windowStart, end, nil)
+		if err != nil && errors.Is(probeCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			// The grace ended it, not the request.
+			p.markClassLegacyProbeUndecided(undecidedKey, window)
+		}
+		return risky, err
 	})
+	return lp, risky
+}
+
+// classLegacyUndecidedKeyPrefix versions the remembered undecided windows of the class's full parse-risk probe (local
+// cache only).
+const classLegacyUndecidedKeyPrefix = "logfmt-legacy-undecided:v1:"
+
+// classLegacyProbeUndecided reports a full parse-risk probe of the class the grace ended, under key, over a window no
+// longer than window: a probe over this one would take as long or longer. The entry lives for the parse-risk probe
+// cache TTL, so the probe is tried again once it expires.
+func (p *Proxy) classLegacyProbeUndecided(ctx context.Context, key string, window time.Duration) bool {
+	if p.cache == nil {
+		return false
+	}
+	raw, _, ok := p.cacheGetWithTTL(ctx, p.cache, key)
+	if !ok {
+		return false
+	}
+	undecided, err := strconv.ParseInt(string(raw), 10, 64)
+	return err == nil && window >= time.Duration(undecided)
+}
+
+func (p *Proxy) markClassLegacyProbeUndecided(key string, window time.Duration) {
+	if p.cache != nil && p.parseRiskProbeCacheTTL > 0 {
+		p.cache.SetLocalOnlyWithTTL(key, []byte(strconv.FormatInt(int64(window), 10)), p.parseRiskProbeCacheTTL)
+	}
 }
 
 func (lp *logfmtLegacyProbe) cancelProbe() {

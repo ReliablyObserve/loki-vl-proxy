@@ -1,0 +1,53 @@
+id: semantics/without-pushdown-derived-label-nested
+title: An avg without, and a without under further levels, folded by VictoriaLogs miscount streams that differ only in a label the proxy derives
+pending: true
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The rest of semantics/without-pushdown-derived-label-merge. VictoriaLogs
+  folds a `without` over a window equal to the step by the _stream text
+  with the excluded pairs cut out, finer than Loki's series where streams
+  differ only in a label the proxy derives (service_name from app). For one
+  level of sum, count, max or min the answer's groups are combined. They
+  cannot be for:
+
+  - `avg without (pod) (...)`: a mean of the groups' means is not the mean
+    (two series of one label set, 3 against Loki's 2 on the directed data);
+  - a `without` under further levels, e.g.
+    `min by (app) (avg without (pod) (count_over_time({...}[1m])))` or
+    `count by () (sum without (pod) (...))`: VictoriaLogs folds the groups
+    again before the answer shows them (count 2 against Loki's 3).
+
+  Options, not measured yet: fold these in the proxy from the per-stream
+  rows (lower.FoldRows, exact, more VictoriaLogs bytes per request);
+  push only the innermost level down and fold the levels above in the proxy
+  (exact for sum, max, min and count inner levels); have VictoriaLogs fold by
+  the derived service_name as a column of its own.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'min by (app) (avg without (pod) (count_over_time({env="production", instrumentation!="otel", app!="otel-collector"}[5m])))'
+    start: 'now-1h'
+    end: 'now'
+    step: '300'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: numeric
+  fields: [data.result]
+  expect: |
+    Loki's values where streams of one app differ only in service_name.
+gap:
+  status: open
+  impact: explore-visible
+  visual: none
+  visual_reason: 'values of the series differ; seen only with streams that differ in a derived label'
+  effort: M
+  area: 'internal/queryplan/lower/route_without.go pushable; internal/translator/without_pushdown.go PushDownWithout'
+  loki: 'the outer levels and avg read the series of the without level, one per label set'
+  proxy: 'VictoriaLogs folds by the cut stream text, two groups where Loki has one series'
+  planned_test: 'TestWithoutPushdownStreamsWithADerivedLabel (internal/proxy) once fixed'
+  clusters: []
