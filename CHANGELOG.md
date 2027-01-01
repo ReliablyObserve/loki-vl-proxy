@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   misses. Those steps are read folded at once, beside their own bound count, without the witness and the handlers'
   answer that decide a window's route, since only steps read that way merge with the ones it holds; its answers and
   steps are kept under a key of their own, so no step kept before this change is read.
+- A `sum`, `count`, `max` or `min without (...)` over `count_over_time`, `bytes_over_time`, `rate` or `bytes_rate` with
+  a range equal to the step returns one series per label set when streams differ only in `service_name`, which the
+  proxy derives from `app` for a stream that has none. It returned two series with the same labels whose values added
+  up to Loki's. Cached answers from before are not reused.
 
 ### Performance
 

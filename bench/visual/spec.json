@@ -2752,6 +2752,7 @@
    "query": "sum without (pod) (count_over_time({service_name=\"payment-service\"}[$__auto]))",
    "covers": [
     "semantics/unwrap-sum-without-collapses",
+    "semantics/without-pushdown-derived-label-merge",
     "metric-series-identity",
     "loki_api_v1_query_range"
    ]

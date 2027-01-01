@@ -281,6 +281,54 @@ func TestWithoutPushdownDirectedStreams(t *testing.T) {
 	}
 }
 
+// Two streams whose stored labels differ only in a label the proxy derives on
+// the read path are one Loki series once the excluded label is gone: a stream
+// pushed with service_name and one without it, whose service_name Loki derives
+// from app at ingest (the 2026-12-30 daily report, registry
+// quality/stats-tumbling-relabel-one-parse: two series with Loki's labels whose
+// values added up to Loki's). VictoriaLogs keeps their cut _stream texts apart,
+// so the groups it folds are finer than Loki's series. One `without` level of
+// sum, count, max or min combines the groups that write one label set
+// (lower.PushedFoldMerge), for both functions, on the folded route and on the
+// proxy's. An avg, and a `without` under further levels, VictoriaLogs folds
+// again before the answer shows the groups: those stay open
+// (semantics/without-pushdown-derived-label-nested).
+//
+// conformance: semantics/without-pushdown-derived-label-merge, quality/stats-tumbling-relabel-one-parse, metric-series-identity
+func TestWithoutPushdownStreamsWithADerivedLabel(t *testing.T) {
+	streams := []wpStream{
+		{map[string]string{"app": "uw", "pod": "a", "zone": "x"}, `{app="uw",pod="a",zone="x"}`},
+		{map[string]string{"app": "uw", "pod": "b", "service_name": "uw", "zone": "x"}, `{app="uw",pod="b",service_name="uw",zone="x"}`},
+		{map[string]string{"app": "uw", "pod": "c", "service_name": "uw", "zone": "x"}, `{app="uw",pod="c",service_name="uw",zone="x"}`},
+		{map[string]string{"app": "uw", "pod": "d", "zone": "y"}, `{app="uw",pod="d",zone="y"}`},
+	}
+	base := int64(1_800_000_000) * 1e9
+	for _, fn := range []string{"count_over_time", "rate"} {
+		for _, op := range []string{"sum", "min", "max", "count"} {
+			for _, excluded := range [][]string{{"pod"}, {"pod", "zone"}} {
+				s := nvScenario{fn: fn, window: time.Minute, step: time.Minute, levels: []nvLevel{nvWithout(op, excluded...)}}
+				s.start = base - base%int64(time.Minute)
+				s.end = s.start + int64(2*time.Minute)
+				for i, st := range streams {
+					for k := 0; k <= i+1; k++ { // counts differ per stream
+						s.rows = append(s.rows, vlemu.Row{TS: s.start + int64(k)*1e9 + int64(i)*7e8 + 1, Stream: st.text, Msg: "x=1"})
+					}
+					if i != 1 { // a window one of the colliding streams has no line in
+						s.rows = append(s.rows, vlemu.Row{TS: s.start + int64(time.Minute) + int64(i)*3e8 + 1, Stream: st.text, Msg: "x=1"})
+					}
+				}
+				want := wpReference(s, streams)
+				for _, off := range []bool{false, true} {
+					got, queries := wpRun(t, s, off)
+					if diff := wpEqual(want, got); diff != "" {
+						t.Errorf("%s pushdownOff=%v: %s\n%v", s.query(), off, diff, queries)
+					}
+				}
+			}
+		}
+	}
+}
+
 // Only a range query whose window is the step is answered by VictoriaLogs'
 // buckets, so only it is folded there: a sliding window is evaluated by the
 // proxy from the series rows, and an instant query asks for the rows too.

@@ -1,0 +1,81 @@
+id: semantics/without-pushdown-derived-label-merge
+title: A sum, count, max or min without folded by VictoriaLogs answers one series for streams that differ only in a label the proxy derives (fixed)
+pending: true
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The 2026-12-30 daily report (VictoriaLogs v1.49.0 and v1.56.0, case
+  quality/stats-tumbling-relabel-one-parse) showed
+  `sum without (pod) (count_over_time({env="production", instrumentation!="otel", app!="otel-collector"}[1m]))`
+  at a 60 s step over 24h with two series of Loki's labels where Loki has
+  one: 361 points and a single point, the two values at the shared step
+  adding up to Loki's (3 + 3 against 6, 3 + 2 against 5). The proxy answered
+  so on its first, uncached request.
+
+  Cause: a `without` over a window equal to the step is folded by
+  VictoriaLogs (lower.FoldPushed, translator.PushDownWithout): the excluded
+  pairs are cut out of the _stream text and the streams that then share the
+  text, level and detected_level are combined. The labels the answer gets
+  are the stream's translated, with the ones the proxy derives on the read
+  path: a stream with no service_name gets it from app. One stream pushed
+  with service_name and one without it (the stack's log generator and the
+  e2e fixture write payment-service both ways) are two groups in
+  VictoriaLogs and one series in Loki, which derives service_name at ingest.
+  The label order of the two copies differs because the translation writes
+  labels in map order; it plays no part.
+
+  Fixed for one `without` level of sum, count, max or min over
+  count_over_time, bytes_over_time, rate or bytes_rate
+  (lower.PushedFoldMerge): the groups of the answer that write the same
+  labels are combined before the answer is translated, a point both hold by
+  the sum (sum, count) or the extreme (max, min); a sum of rates adds the
+  groups' counts and divides once, as Loki does. The tumbling relabel and the
+  bucket and response caches see Loki's series; the bucket cache keeps
+  VictoriaLogs' answer, so a moved window still reads only its new buckets.
+  An answer without two such groups is read once for its metrics and left as
+  it is. Response cache entries written before carry a fence
+  (@without-pushed-merge-v1:).
+
+  Still open: avg and a `without` under further levels
+  (semantics/without-pushdown-derived-label-nested); the last digits of a
+  sum of rates for a series VictoriaLogs answers as a single group of several
+  streams, with nothing to merge (semantics/sum-of-rate-divides-the-summed-count-once,
+  the same with no derived label); the series limit counts VictoriaLogs'
+  groups before the merge, so an answer at the limit can be refused with
+  fewer series, as main refuses it.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum without (pod) (count_over_time({env="production", instrumentation!="otel", app!="otel-collector"}[1m]))'
+    start: 'now-24h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: numeric
+  fields: [data.result]
+  expect: |
+    One series per label set without pod, with Loki's counts at every step.
+gap:
+  status: fixed
+  fixed_by: "#2586"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a duplicate series of the same labels: Grafana draws two lines of one legend; proven by data against the Loki engine and the stack row'
+  effort: S
+  area: 'internal/queryplan/lower/route_without.go PushedFoldMerge; internal/proxy/without_pushed_merge.go mergePushedFoldSeries (from proxyStatsQueryRangeDirectAnchored)'
+  loki: 'a series is its label set: the streams that keep the same labels once pod is dropped are one series, their samples summed (max, min) per step'
+  proxy: 'two series of one label set when the streams differ only in service_name, derived from app on the read path'
+  planned_test: 'TestWithoutPushedMergeMatchesRecordedLoki, TestWithoutPushedMergeReadsOnlyTheDelta, TestMergePushedFoldSeries, TestWithoutPushdownStreamsWithADerivedLabel, BenchmarkMergePushedFoldSeries, BenchmarkTumblingRelabelWarm (internal/proxy); TestPushedFoldMerge (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads (fence); TestFleetPeerCacheProof base_count_without_env_tumbling (test/e2e-fleet, RF1 and RF2)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

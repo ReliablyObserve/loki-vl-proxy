@@ -410,6 +410,8 @@ func fenceWants(query string) map[string]bool {
 			}
 		}
 		want["count-stdvar-series"] = lower.WritesCountVarianceSeries(plan)
+		// A single without level over a range aggregation whose VictoriaLogs groups the answer combines.
+		_, want["without-pushed-merge"] = lower.PushedFoldMerge(plan.Root)
 		// Levels over a busy logfmt identity without (semantics/logfmt-identity-without-busy-nested-range).
 		want["nested-identity-without"] = lower.NestedWithoutOverLogfmtIdentity(plan)
 		// A listed logfmt read the row evaluator answers (Loki's parser over the list: keys sanitized, invalid UTF-8 empty).
@@ -436,6 +438,9 @@ func fenceWants(query string) map[string]bool {
 				want["unwrap-dynamic-identity"] = want["unwrap-dynamic-identity"] || dynamicIdentityAnswer(plan)
 				want["unwrap-root-sum-series"] = want["unwrap-root-sum-series"] || refRootSumIdentity(plan.Root)
 				want["count-stdvar-series"] = want["count-stdvar-series"] || lower.WritesCountVarianceSeries(plan)
+				if _, ok := lower.PushedFoldMerge(plan.Root); ok {
+					want["without-pushed-merge"] = true
+				}
 				want["nested-identity-without"] = want["nested-identity-without"] || lower.NestedWithoutOverLogfmtIdentity(plan)
 			}
 		}
@@ -943,6 +948,12 @@ func fenceFires(name, query string) bool {
 			return ""
 		},
 		"binary-empty-without": func() string { return emptyWithoutOperandResponseKeyVersion(query) },
+		"without-pushed-merge": func() string {
+			if strings.Contains(responseKeyFences(r, query, responseKeyCompatQueryRange), pushedFoldMergeResponseVersion) {
+				return pushedFoldMergeResponseVersion
+			}
+			return ""
+		},
 		"nested-identity-without": func() string {
 			return nestedIdentityWithoutResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 		},
@@ -1202,6 +1213,15 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"binary-empty-without", `count without () (count_over_time({a="b"}[5m])) / 2`, false},
 		{"binary-empty-without", `sum without (pod) (count_over_time({a="b"}[5m])) / 2`, false},
 		{"binary-empty-without", `sum by (a) (sum without () (count_over_time({a="b"}[5m]))) / 2`, false},
+		{"without-pushed-merge", `sum without (pod) (count_over_time({a="b"}[1m]))`, true},
+		{"without-pushed-merge", `SUM WITHOUT (pod) (RATE({a="b"}[1m]))`, true},
+		{"without-pushed-merge", "max w\u0130thout (pod) (bytes_over_time({a=\"b\"}[1m]))", true},
+		{"without-pushed-merge", "Count(count_over_time({a=\"b\"} |= \"x\" [1m])) Without#c\n(pod, zone)", true},
+		{"without-pushed-merge", `min(count_over_time({a="b"}[1m])) without (pod)`, true},
+		{"without-pushed-merge", `avg without (pod) (count_over_time({a="b"}[1m]))`, false},
+		{"without-pushed-merge", `sum by (app) (sum without (pod) (count_over_time({a="b"}[1m])))`, false},
+		{"without-pushed-merge", `sum without (pod) (count_over_time({a="b"}[1m])) / 2`, false},
+		{"without-pushed-merge", `sum by (pod) (count_over_time({a="b"}[1m]))`, false},
 		{"extraction-list-windows", `sum(stdvar_over_time({a="b"} | logfmt n | unwrap n [5m]))`, true},
 		{"extraction-list-windows", `SUM BY (x) (MAX_OVER_TIME({a="b"} | JSON n, m | UNWRAP n [5m]))`, true},
 		{"extraction-list-windows", "avg(avg_over_t\u0130me({a=\"b\"} | logfmt n, m | unwrap n [1m]))", true},
