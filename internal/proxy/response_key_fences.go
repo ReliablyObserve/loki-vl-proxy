@@ -169,6 +169,8 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	// stream level screen reads the word without in every spelling the parser reads, and the plan decides.
 	b.add(pushedFoldMergeFence(query, streamLevel))
 	b.add(logRangeAnswerFence(r, query, site))
+	// The logfmt filter class's answers to every client but Logs Drilldown (semantics/logfmt-filter-native-guards).
+	b.add(logfmtFilterGuardsFence(r, query, logfmtWord, site))
 	return b.String()
 }
 
