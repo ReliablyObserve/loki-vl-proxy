@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.510.2] - 2027-01-01
+
 ### Fixed
 
 - `sum(count_over_time({...} | json | logfmt | drop __error__, __error_details__ | K!="" [1m]))`, its `K="v"`, rate
