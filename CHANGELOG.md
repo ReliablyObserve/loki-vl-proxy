@@ -14,6 +14,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that long to parse (measured on v1.49.0 and v1.56.0); they are written so that it parses them in microseconds and
   select the same lines. Answers do not change. A test now bounds the parse cost of every regexp the proxy sends for
   the plan corpus.
+- A request now reads the tenant's stream label names once. A cold replica lists them in the background when its first
+  request starts, and that listing could land while the request ran. The keys the request made before it landed then
+  named one translation and the keys it made after named another, so a nested or missing-range part could keep its
+  answers under keys the request itself did not use. Which entries a later request found depended on that timing,
+  and so did the reads it sent to VictoriaLogs. Every key and translation of one request now reads the names its first
+  read saw; the next request reads the names the listing stored. The key format is unchanged (registry
+  `semantics/stream-label-names-one-read-per-request`). This also ends the flaky failures of the recorded
+  `TestNestedBusyWithoutMatchesLoki` replay, which sometimes sent VictoriaLogs a read it had never recorded.
+
+## [2.510.1] - 2027-01-01
+
+### Fixed
+
+- Explore no longer reuses a cached logs volume over `| logfmt` with a key filter (`K!=""`,
+  `K="v"`, `K=~"re"`) that was cached before the backquoted-value fix of #2595. Such an
+  answer could count a line like ``caller=`a.go:1` `` that Loki does not count. These
+  requests now read the window again once after the upgrade.
+
+## [2.510.0] - 2027-01-01
+
+### Fixed
+- A `sum`, `count`, `max` or `min without (...)` over `count_over_time`, `bytes_over_time`, `rate` or `bytes_rate` with
+  a range equal to the step returns one series per label set when streams differ only in `service_name`, which the
+  proxy derives from `app` for a stream that has none. It returned two series with the same labels whose values added
+  up to Loki's. Cached answers from before are not reused.
+
+## [2.509.0] - 2027-01-01
+
+### Fixed
+
+- Logs Drilldown's level volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
+  `K=~"re"`) now matches Loki on lines VictoriaLogs reads differently. A quoted value
+  that never closes, such as `caller="a.go:1 level=error`, no longer counts the line
+  under the level after the quote, and a repeated key no longer reads its last value.
+  A value in backquotes, such as ``caller=`a.go:1` ``, is read with its backquotes, as
+  Loki reads it, in Explore as well. These requests now take the route Explore already used, and their series limit
+  applies as the configured Drilldown limit mode says. Answers cached for these
+  Drilldown requests before the fix are not reused.
+
+### Performance
+
+- A refresh of a logs volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
+  `K=~"re"`), in Explore or Logs Drilldown, no longer reads its whole window again to
+  learn whether every row stores its level. A window found to have no row without a
+  stored level is remembered like the parse-risk probes' windows
+  (`-parse-risk-probe-cache-ttl`), so a moved window checks only its new part and the
+  part younger than `-parse-risk-probe-settle`. Answers are unchanged: a row the check
+  misses is still found by the stored-level read, which then reads the level from the line.
+  A Logs Drilldown request of this shape sends no line-spelling check: its count marks the
+  lines the two parsers read differently itself, so it never waits for the check. An Explore
+  request whose check runs out of time (150 ms) no longer runs it again on every request: it
+  is left out for windows as long for `-parse-risk-probe-cache-ttl`.
+
+## [2.508.0] - 2026-12-31
+
+### Fixed
+
 - An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
   `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
   range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the

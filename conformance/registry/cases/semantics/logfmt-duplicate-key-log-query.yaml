@@ -1,0 +1,52 @@
+id: semantics/logfmt-duplicate-key-log-query
+title: "A log query over `| logfmt` with a filter on a key keeps the lines Loki's reader keeps: a repeated key's first value, no pair after a quote that never closes"
+proves:
+  - parser-logfmt
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: drilldown
+why: |
+  Found with the Logs Drilldown proof of semantics/logfmt-filter-native-guards. Drilldown's logs panel of a
+  service with a field filter sends `{...} | json | logfmt | drop __error__, __error_details__ | caller="a.go:1"`.
+  Over the case's lines (test/casefixtures, logfmt-filter-guards), Loki keeps
+  `level=info msg=dup caller=a.go:1 caller=z.go:9` under caller="a.go:1" (its logfmt reader keeps a repeated
+  key's first value), 240 lines an hour where the proxy answers 120: the proxy reads the last value, drops the
+  line under caller="a.go:1" and keeps it under caller="z.go:9", where Loki keeps none. The logs volume of the same
+  page counts the line as Loki does (semantics/logfmt-filter-native-guards); the log query does not.
+
+  The same differential shows the open quote's line too: under `caller!=""` the proxy keeps
+  `level=info msg=open caller="a.go:1 level=error` with caller `"a.go:1` and level error, read after the quote;
+  Loki reads no pair from the quote on and drops the line. The plain `| logfmt` spelling answers as Drilldown's
+  spelling does.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="logfmt-filter-guards"} | json | logfmt | drop __error__, __error_details__ | caller="a.go:1"'
+    start: now-15m
+    end: now
+    limit: "1000"
+    direction: backward
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore
+compare:
+  mode: exact
+  fields: [status, streams, entries]
+  expect: |
+    Loki's entries and stream labels: under caller="a.go:1" the clean line and the line that writes the key twice;
+    under caller="z.go:9" none; under caller!="" no line whose quote never closes before the key. Recorded Loki
+    3.7.10 answers (process oracle) and VictoriaLogs v1.49.0 and v1.56.0 answers (serve oracle):
+    TestLogfmtDuplicateKeyLogQueriesAgainstLoki (internal/querycorpus), which lists the differing runs in
+    logfmtDuplicateKeyLogOpen and fails when one starts to match.
+gap:
+  status: open
+  impact: drilldown-visible
+  effort: M
+  area: 'a log query over `| logfmt` (alone or after `| json`) with a label filter on a key a line writes twice or after a quote that never closes'
+  loki: 'the first value of a repeated key; no pair after a quote that never closes, so the key is missing'
+  proxy: 'VictoriaLogs unpack_logfmt''s reading: the last value of a repeated key; a key after an open quote read with the quote in its value'
+  planned_test: 'TestLogfmtDuplicateKeyLogQueriesAgainstLoki'
+  clusters: []
+  visual: none
+  visual_reason: 'seen on the Drilldown logs panel of the field filter (half of Loki''s lines); the visual entry comes with the fix'

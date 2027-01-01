@@ -190,6 +190,10 @@ The exhaustive parity helper previously sent millisecond integers that Loki inte
 - `| drop field=value` matcher-form conditional semantics via proxy post-processing (v1.36.1)
 - structuredMetadata vs parsedFields classification fix using `_msg` JSON content comparison (v1.36.0)
 - implicit many-to-one binary matching rejection and bare-parser `unwrap duration()`/`bytes()` conversion (v1.68.0)
+- a `sum`, `count`, `max` or `min without (...)` over a count, byte sum or rate at a range equal to the step, where stored
+  streams differ only in the `service_name` the proxy derives from `app`: one series per label set, as Loki answers
+  (`semantics/without-pushdown-derived-label-merge`); an `avg without` and a `without` under further levels stay open
+  (`semantics/without-pushdown-derived-label-nested`)
 
 ## Query Families In The Loki Semantics Matrix
 

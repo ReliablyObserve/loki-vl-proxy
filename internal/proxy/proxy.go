@@ -3707,6 +3707,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	if foldWithout && len(withoutLabels) > 0 {
 		if pushed, ok := p.pushDownWithoutFold(r, logqlQuery, logsqlQuery); ok {
 			logsqlQuery, withoutLabels, foldWithout = pushed, nil, false
+			r = withPushedFoldMerge(r, logqlQuery)
 		}
 	}
 	stats, isStats := translator.DecodeStats(logsqlQuery)

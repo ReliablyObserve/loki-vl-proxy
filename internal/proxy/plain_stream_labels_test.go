@@ -97,6 +97,14 @@ func scopedRequest(p *Proxy, target string) *http.Request {
 	return p.withRequestScope(httptest.NewRequest(http.MethodGet, target, nil))
 }
 
+// laterRequest is the context of a request after the one ctx belongs to: the same routing, with its own read of the
+// tenant's stream label names (one request reads them once, streamLabelNamesView).
+func laterRequest(ctx context.Context) context.Context {
+	routing, _ := ctx.Value(requestRoutingKey{}).(requestRouting)
+	routing.streamNames = &streamLabelNamesView{}
+	return context.WithValue(ctx, requestRoutingKey{}, routing)
+}
+
 // A plain name after a parser that is a stream label of the tenant is read
 // from the value stored before the parser, on the buffered, streamed and
 // windowed paths of query_range.
@@ -247,13 +255,12 @@ func TestPlainStreamLabel_RefreshIsSingleFlight(t *testing.T) {
 	srv := httptest.NewServer(b)
 	defer srv.Close()
 	p := streamLabelsProxy(t, srv.URL, "buffered")
-	ctx := scopedRequest(p, "/").Context()
 	var wg sync.WaitGroup
 	for i := 0; i < 50; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			p.translateQueryWithContext(ctx, `{app="col"} | json | level="a"`) //nolint:errcheck
+			p.translateQueryWithContext(scopedRequest(p, "/").Context(), `{app="col"} | json | level="a"`) //nolint:errcheck
 		}()
 	}
 	wg.Wait()
@@ -283,7 +290,7 @@ func TestPlainStreamLabel_StaleNamesServedDuringRefresh(t *testing.T) {
 	}
 	p.streamLabelNames.mu.Unlock()
 	begin := time.Now()
-	got, err := p.translateQueryWithContext(ctx, `{app="col"} | json | level="a"`)
+	got, err := p.translateQueryWithContext(laterRequest(ctx), `{app="col"} | json | level="a"`)
 	if err != nil || !strings.Contains(got, "__lxsv_level") || time.Since(begin) > 200*time.Millisecond {
 		t.Fatalf("stale names must be served at once: %s %v %s", got, err, time.Since(begin))
 	}
@@ -297,7 +304,7 @@ func TestPlainStreamLabel_TemplateReadsName(t *testing.T) {
 	p := streamLabelsProxy(t, srv.URL, "buffered")
 	ctx := scopedRequest(p, "/").Context()
 	warmStreamLabels(t, p, ctx)
-	got, err := p.translateQueryWithContext(ctx, `{app="col"} | json | label_format x="{{.level}}-a" | x="info-a"`)
+	got, err := p.translateQueryWithContext(laterRequest(ctx), `{app="col"} | json | label_format x="{{.level}}-a" | x="info-a"`)
 	if err != nil || !strings.Contains(got, `format "<__lxsv_level>-a" as x`) {
 		t.Fatalf("%s %v", got, err)
 	}
@@ -439,7 +446,7 @@ func TestPlainStreamLabel_TenantMapReloadForgetsNames(t *testing.T) {
 	p.ReloadTenantMap(map[string]TenantMapping{"team-a": {AccountID: "7", ProjectID: "0"}})
 	before := routed()
 	warmStreamLabels(t, p, before)
-	if got := p.knownTenantStreamLabelNames(before); len(got) == 0 {
+	if got := p.knownTenantStreamLabelNames(laterRequest(before)); len(got) == 0 {
 		t.Fatal("names not listed")
 	}
 
@@ -472,9 +479,9 @@ func TestPlainStreamLabel_TenantMapReloadForgetsNames(t *testing.T) {
 	b.mu.Lock()
 	b.delay = 0
 	b.mu.Unlock()
-	p.tenantStreamLabelNames(before)
+	p.tenantStreamLabelNames(laterRequest(before))
 	p.streamLabelNames.wg.Wait()
-	if got := p.knownTenantStreamLabelNames(before); len(got) == 0 {
+	if got := p.knownTenantStreamLabelNames(laterRequest(before)); len(got) == 0 {
 		t.Fatal("the earlier routing's own refresh stored nothing")
 	}
 	if got := p.knownTenantStreamLabelNames(latest); got != nil {
@@ -533,5 +540,54 @@ func TestBareLevelCountCold(t *testing.T) {
 				t.Errorf("%s site=%d fence=%t", test.q, site, got)
 			}
 		}
+	}
+}
+
+// One request reads the tenant's stream label names once: the listing its first read starts may land while it runs,
+// and every later key and translation of the request still reads what the first one did, so a cold replica keeps a
+// request's steps and answers under the keys of the translation it made. Read apart, the steps' key read after the
+// listing landed named another translation than the response key read before it, and which of a request's keys held
+// the names depended on when the listing landed (TestNestedBusyWithoutMatchesLoki asked VictoriaLogs for a window it
+// never recorded). A later request reads the names the listing stored.
+//
+// conformance: semantics/stream-label-names-one-read-per-request
+func TestStreamLabelNames_OneReadPerRequest(t *testing.T) {
+	const query = `sum(count_over_time({app="col"} | json | level="a" [1m]))`
+	b := &plainLabelsBackend{names: []string{"app", "level"}}
+	srv := httptest.NewServer(b)
+	defer srv.Close()
+	p := streamLabelsProxy(t, srv.URL, "buffered")
+	target := "/loki/api/v1/query_range?" + url.Values{"query": {query}, "start": {"1700000000000000000"}, "end": {"1700003600000000000"}, "step": {"60"}}.Encode()
+	r := scopedRequest(p, target)
+
+	names := p.plainStreamLabelNames(r.Context(), query) // cold: starts the listing
+	key := p.queryStepsBaseKey(r, query)
+	text, err := p.translateQueryWithContext(r.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRefreshDone(t, p)
+	if listed, fresh := knownStreamLabelNames(p); !fresh || strings.Join(listed, ",") != "app,level" {
+		t.Fatalf("the listing stored %v (fresh %v)", listed, fresh)
+	}
+	if got := p.plainStreamLabelNames(r.Context(), query); strings.Join(got, ",") != strings.Join(names, ",") {
+		t.Errorf("the request read %v, then %v after the listing landed", names, got)
+	}
+	if got := p.queryStepsBaseKey(r, query); got != key {
+		t.Errorf("the request's steps key changed when the listing landed:\n%q\n%q", key, got)
+	}
+	if got, _ := p.translateQueryWithContext(r.Context(), query); got != text {
+		t.Errorf("the request's translation changed when the listing landed:\n%s\n%s", text, got)
+	}
+	// The listing is not lost: the next request reads the names, and its keys and translation name them.
+	next := scopedRequest(p, target)
+	if got := p.plainStreamLabelNames(next.Context(), query); strings.Join(got, ",") != "level" {
+		t.Errorf("the next request read %v, want level", got)
+	}
+	if p.queryStepsBaseKey(next, query) == key {
+		t.Error("the next request's steps key names no stream label")
+	}
+	if got, _ := p.translateQueryWithContext(next.Context(), query); !strings.Contains(got, "__lxsv_level") {
+		t.Errorf("the next request's filter must read the stream label: %s", got)
 	}
 }

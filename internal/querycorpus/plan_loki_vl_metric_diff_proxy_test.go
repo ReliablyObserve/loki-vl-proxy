@@ -382,6 +382,9 @@ type metricHandlerRun struct {
 	stepsReused int
 }
 
+// metricDrilldownTags is the X-Query-Tags of a request sent as Grafana Logs Drilldown sends it (metricRequest.drilldown).
+const metricDrilldownTags = "Source=grafana-lokiexplore-app"
+
 // runMetricHandler serves a request from a fresh proxy of the profile (every cache cold) in front of front.
 func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *metricFront) metricHandlerRun {
 	if front.upstream != "" {
@@ -490,7 +493,7 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		req := httptest.NewRequest(http.MethodGet, path+"?"+form.Encode(), nil)
 		req.Header.Set("X-Scope-OrgID", "0")
 		if mr.drilldown {
-			req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
+			req.Header.Set("X-Query-Tags", metricDrilldownTags)
 		}
 		if !front.racingProbes {
 			req = req.WithContext(proxy.WithDeterministicProbes(req.Context()))
@@ -515,12 +518,19 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	for _, e := range mr.earlier {
 		mux.ServeHTTP(httptest.NewRecorder(), newRequestOf(e))
 		p.WaitOffRequestPathStores()
+		// The first request of a fresh proxy starts the listing of the tenant's stream label names in the background;
+		// the panel's next refresh, seconds later on the stack, reads the names it stored. A request reads the names
+		// once, at its first read, so without this wait the next request's keys would depend on whether the listing
+		// had landed when it started. synctest.Wait returns once every goroutine of the bubble is blocked, without
+		// moving the clock.
+		synctest.Wait()
 	}
 	if mr.prior != nil {
 		prior := httptest.NewRecorder()
 		mux.ServeHTTP(prior, newRequestOf(mr.prior))
 		priorStatus = prior.Code
 		p.WaitOffRequestPathStores()
+		synctest.Wait() // as after an earlier request
 		reusedBefore = cacheReuseCount(mux)
 		stepsBefore = queryStepsReuseCount(mux)
 		front.mu.Lock()
@@ -594,18 +604,20 @@ func queryStepsReuseCount(mux http.Handler) int {
 // warmStreamLabelNames sends req once, which starts the proxy's background listing of the tenant's stream label names,
 // and waits until the listing stored them (its refresh outcome in loki_vl_proxy_internal_operation_total): the next
 // request is translated with the names, as on a proxy that has run for a while.
+//
+// It runs in the replay's synctest bubble and waits with synctest.Wait: the listing blocks on no timer, so it has
+// ended once every goroutine of the bubble is blocked. A poll that slept between its checks moved the bubble's clock
+// whenever the listing had not landed at the first check (a busy machine), and the next requests' windows with it.
 func warmStreamLabelNames(t *testing.T, mux http.Handler, req *http.Request) {
 	t.Helper()
 	mux.ServeHTTP(httptest.NewRecorder(), req)
+	synctest.Wait()
 	const refreshed = `loki_vl_proxy_internal_operation_total{operation="stream_label_names",outcome="refresh"}`
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-		if strings.Contains(rec.Body.String(), refreshed) {
-			return
-		}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), refreshed) {
+		t.Fatal("the proxy did not list the tenant's stream label names")
 	}
-	t.Fatal("the proxy did not list the tenant's stream label names")
 }
 
 // uniqueSorted is the set of lines, sorted.

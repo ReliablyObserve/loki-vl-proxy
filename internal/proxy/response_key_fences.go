@@ -82,6 +82,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(bareJSONMetricFence(r, query, jsonWord))
 	b.add(sentParserFlagsFence(r, logfmtWord))
 	b.add(logfmtFirstWinsFence(r, logfmtWord))
+	b.add(logfmtFilterDrilldownFence(r, query, logfmtWord, site))
 	if site == responseKeyInnerQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
 	}
@@ -162,9 +163,14 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
-	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
+	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide).
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
+	// The pushed without merge fence (semantics/without-pushdown-derived-label-merge) ends the metric chains: the
+	// stream level screen reads the word without in every spelling the parser reads, and the plan decides.
+	b.add(pushedFoldMergeFence(query, streamLevel))
 	b.add(logRangeAnswerFence(r, query, site))
+	// The logfmt filter class's answers to every client but Logs Drilldown (semantics/logfmt-filter-native-guards).
+	b.add(logfmtFilterGuardsFence(r, query, logfmtWord, site))
 	return b.String()
 }
 
