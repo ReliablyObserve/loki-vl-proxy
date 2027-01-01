@@ -27,7 +27,7 @@ import (
 //     value followed by another character than a space;
 //   - the unpacked value holds a quote, an apostrophe, `=`, a backslash or a control character, or opens an object
 //     or an array;
-//   - the line holds an apostrophe (VictoriaLogs' logfmt unquotes 'x', Loki's does not);
+//   - the line holds an apostrophe or a backquote (VictoriaLogs' logfmt unquotes 'x' and `x`, Loki's keeps both);
 //   - the key's word appears twice (a duplicate key: Loki's logfmt keeps the first non-empty value, VictoriaLogs the
 //     last);
 //   - the line is JSON and holds NaN or Inf in any case, or a number that opens with `+` or `.` (Loki's JSON parser
@@ -215,7 +215,7 @@ func presenceDirtyGuards(key string) (line, word []presenceGuard) {
 			logsql.FieldFilter{Field: value, Op: logsql.FieldOpExactPrefix, Value: "["},
 			logsql.FieldFilter{Field: value, Op: logsql.FieldOpExactPrefix, Value: "{"},
 		}},
-		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, `'`)},
+		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, "['`]")},
 		{name: "duplicate word", filter: logsql.Sequence{Parts: []string{key, key}}},
 		{name: "JSON hazard", filter: logsql.AllOf{presenceJSONLine(), hazards}},
 		// A logfmt value whose quote never closes: Loki's logfmt stops there, VictoriaLogs' reads the value up to the

@@ -1131,6 +1131,10 @@
     "semantics/log-volume-numeric-filter-keeps-unconvertible-line | compare:exact",
     "semantics/log-volume-numeric-filter-keeps-unconvertible-line | gap:fixed",
     "semantics/log-volume-numeric-filter-keeps-unconvertible-line | query",
+    "semantics/logfmt-backquoted-value-native-guards | compare:exact",
+    "semantics/logfmt-backquoted-value-native-guards | gap:fixed",
+    "semantics/logfmt-backquoted-value-native-guards | perf",
+    "semantics/logfmt-backquoted-value-native-guards | query",
     "semantics/logfmt-count-by-level-windows | compare:exact",
     "semantics/logfmt-count-by-level-windows | gap:fixed",
     "semantics/logfmt-count-by-level-windows | perf",
@@ -3545,6 +3549,7 @@
     "internal/proxy/ordered_json_value_restriction_line_keys_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_value_restriction_oracle_test.go | semantics/parsed-value-restriction",
     "internal/proxy/ordered_json_vector_cache_test.go | cache-response-key-versions",
+    "internal/proxy/ordered_json_vector_cache_test.go | semantics/logfmt-backquoted-value-native-guards",
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/logfmt-existence-filter-ungrouped-sum",
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/pipeline-error-text-parity",
     "internal/proxy/ordered_json_vector_cache_test.go | semantics/two-parsers-keep-one",
@@ -5726,7 +5731,7 @@
       "any": 67,
       "api": 135,
       "drilldown": 92,
-      "explore": 445,
+      "explore": 446,
       "grafana-datasource": 5,
       "operator": 34
     },
@@ -5753,10 +5758,10 @@
       "pipeline_error": 19,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 195,
+    "shape_covers_distinct": 196,
     "shapes_path_only": 12,
     "unwired_items": 209,
-    "wired_items": 732
+    "wired_items": 733
   },
   "gates": [
     "A/B shape selection",
