@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -248,8 +249,9 @@ func (st *streamLabelNamesState) mentionedNames(query string) map[string]bool {
 // and must not change what the proxy asks VictoriaLogs or records. It reads and keeps the request's names as
 // tenantStreamLabelNames does (streamLabelNamesView).
 func (p *Proxy) knownTenantStreamLabelNames(ctx context.Context) []string {
-	key := p.streamLabelNamesKey(ctx)
-	view := p.routingForContext(ctx).streamNames
+	routing := p.routingForContext(ctx)
+	key := streamLabelNamesKey{namespace: routing.namespace, org: getOrgID(ctx)}
+	view := routing.streamNames
 	if names, ok := view.load(key); ok {
 		return names
 	}
@@ -260,7 +262,7 @@ func (p *Proxy) knownTenantStreamLabelNames(ctx context.Context) []string {
 		names = e.names
 	}
 	st.mu.Unlock()
-	return p.keepStreamLabelNames(ctx, key, names)
+	return p.keepStreamLabelNames(view, key, names)
 }
 
 // streamLabelNamesKey is the entry of a tenant. The names only change the
@@ -280,9 +282,12 @@ func (p *Proxy) streamLabelNamesKey(ctx context.Context) streamLabelNamesKey {
 // named different translations: a cold replica kept the steps and answers of one request under both, and which ones
 // held the names depended on when the listing landed (semantics/logfmt-identity-without-busy-nested-range).
 type streamLabelNamesView struct {
-	mu    sync.Mutex
+	pin atomic.Pointer[streamLabelNamesPin]
+}
+
+// streamLabelNamesPin is the names a request read first, for the tenant entry it read them from.
+type streamLabelNamesPin struct {
 	key   streamLabelNamesKey
-	set   bool
 	names []string
 }
 
@@ -291,9 +296,10 @@ func (v *streamLabelNamesView) load(key streamLabelNamesKey) ([]string, bool) {
 	if v == nil {
 		return nil, false
 	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.names, v.set && v.key == key
+	if pin := v.pin.Load(); pin != nil && pin.key == key {
+		return pin.names, true
+	}
+	return nil, false
 }
 
 // keep stores names as the request's names for key unless it read them already, and returns the names it holds and
@@ -302,18 +308,20 @@ func (v *streamLabelNamesView) keep(key streamLabelNamesKey, names []string) ([]
 	if v == nil {
 		return names, false
 	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.set && v.key == key {
-		return v.names, false
+	for {
+		cur := v.pin.Load()
+		if cur != nil && cur.key == key {
+			return cur.names, false
+		}
+		if v.pin.CompareAndSwap(cur, &streamLabelNamesPin{key: key, names: names}) {
+			return names, true
+		}
 	}
-	v.key, v.set, v.names = key, true, names
-	return names, true
 }
 
 // keepStreamLabelNames is the request's names for key, names when this is its first read.
-func (p *Proxy) keepStreamLabelNames(ctx context.Context, key streamLabelNamesKey, names []string) []string {
-	names, first := p.routingForContext(ctx).streamNames.keep(key, names)
+func (p *Proxy) keepStreamLabelNames(view *streamLabelNamesView, key streamLabelNamesKey, names []string) []string {
+	names, first := view.keep(key, names)
 	if first && p.streamLabelNames.afterFirstRead != nil {
 		p.streamLabelNames.afterFirstRead()
 	}
@@ -327,8 +335,9 @@ func (p *Proxy) keepStreamLabelNames(ctx context.Context, key streamLabelNamesKe
 // knownTenantStreamLabelNames). Each read still starts a refresh when one is due.
 // It never blocks on VictoriaLogs.
 func (p *Proxy) tenantStreamLabelNames(ctx context.Context) []string {
-	key := p.streamLabelNamesKey(ctx)
-	return p.keepStreamLabelNames(ctx, key, p.liveTenantStreamLabelNames(ctx, key))
+	routing := p.routingForContext(ctx)
+	key := streamLabelNamesKey{namespace: routing.namespace, org: getOrgID(ctx)}
+	return p.keepStreamLabelNames(routing.streamNames, key, p.liveTenantStreamLabelNames(ctx, key))
 }
 
 // liveTenantStreamLabelNames is tenantStreamLabelNames as the replica knows them now: it starts a refresh when one is
