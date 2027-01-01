@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.510.0] - 2027-01-01
+
+### Fixed
+- A `sum`, `count`, `max` or `min without (...)` over `count_over_time`, `bytes_over_time`, `rate` or `bytes_rate` with
+  a range equal to the step returns one series per label set when streams differ only in `service_name`, which the
+  proxy derives from `app` for a stream that has none. It returned two series with the same labels whose values added
+  up to Loki's. Cached answers from before are not reused.
+
+## [2.509.0] - 2027-01-01
+
 ### Fixed
 
 - Logs Drilldown's level volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
@@ -17,20 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Loki reads it, in Explore as well. These requests now take the route Explore already used, and their series limit
   applies as the configured Drilldown limit mode says. Answers cached for these
   Drilldown requests before the fix are not reused.
-- An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
-  `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
-  range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the
-  total of every line. The inner `without` is read as for a lone `without` aggregation, and each `sum`, `count`, `min`,
-  `max` or `avg` above it folds that answer again as it is built, as Loki does. The series limit counts the answer's
-  own series, as Loki counts them, not the inner aggregation's. A moved window of such a query whose levels add no
-  fractions (counts, sums of counts, `max`, `min`) reuses the steps it already folded and evaluates only the steps it
-  misses. Those steps are read folded at once, beside their own bound count, without the witness and the handlers'
-  answer that decide a window's route, since only steps read that way merge with the ones it holds; its answers and
-  steps are kept under a key of their own, so no step kept before this change is read.
-- A `sum`, `count`, `max` or `min without (...)` over `count_over_time`, `bytes_over_time`, `rate` or `bytes_rate` with
-  a range equal to the step returns one series per label set when streams differ only in `service_name`, which the
-  proxy derives from `app` for a stream that has none. It returned two series with the same labels whose values added
-  up to Loki's. Cached answers from before are not reused.
 
 ### Performance
 
@@ -45,6 +41,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines the two parsers read differently itself, so it never waits for the check. An Explore
   request whose check runs out of time (150 ms) no longer runs it again on every request: it
   is left out for windows as long for `-parse-risk-probe-cache-ttl`.
+
+## [2.508.0] - 2026-12-31
+
+### Fixed
+
+- An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
+  `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
+  range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the
+  total of every line. The inner `without` is read as for a lone `without` aggregation, and each `sum`, `count`, `min`,
+  `max` or `avg` above it folds that answer again as it is built, as Loki does. The series limit counts the answer's
+  own series, as Loki counts them, not the inner aggregation's. A moved window of such a query whose levels add no
+  fractions (counts, sums of counts, `max`, `min`) reuses the steps it already folded and evaluates only the steps it
+  misses. Those steps are read folded at once, beside their own bound count, without the witness and the handlers'
+  answer that decide a window's route, since only steps read that way merge with the ones it holds; its answers and
+  steps are kept under a key of their own, so no step kept before this change is read.
 
 ## [2.507.0] - 2026-12-31
 
