@@ -5346,7 +5346,6 @@
      "name": "LF1 count by detected_level, logfmt, presence filter",
      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method!=\"\" [5m]))",
      "covers": [
-      "semantics/logfmt-backquoted-value-native-guards",
       "semantics/logfmt-filter-native-guards",
       "loki_api_v1_query_range"
      ]
@@ -5355,7 +5354,6 @@
      "name": "LF2 count by detected_level, logfmt, equality filter",
      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method=\"card\" [5m]))",
      "covers": [
-      "semantics/logfmt-backquoted-value-native-guards",
       "semantics/logfmt-filter-native-guards",
       "loki_api_v1_query_range"
      ]
@@ -5364,7 +5362,6 @@
      "name": "LF3 count by detected_level, logfmt, regexp filter",
      "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method=~\"ca.*\" [5m]))",
      "covers": [
-      "semantics/logfmt-backquoted-value-native-guards",
       "semantics/logfmt-filter-native-guards",
       "loki_api_v1_query_range"
      ]

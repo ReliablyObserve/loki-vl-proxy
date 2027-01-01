@@ -359,6 +359,28 @@ func TestOrderedMixedParserTransformedBinaryOldCopies(t *testing.T) {
 
 func testOrderedMixedParserOldCopies(t *testing.T, q string) {
 	t.Helper()
+	testOrderedMixedParserCopiesUnder(t, q, "")
+}
+
+// TestPresenceClassV2CopiesNotServed: the presence class's answers cached before it read a backquoted logfmt value
+// raw sit under the v2 fence, and none of them is served (semantics/logfmt-backquoted-value-native-guards).
+//
+// conformance: semantics/logfmt-backquoted-value-native-guards, cache-response-key-versions
+func TestPresenceClassV2CopiesNotServed(t *testing.T) {
+	for _, q := range []string{
+		`sum(count_over_time({app="api"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
+		`sum by () (rate({app="api"} | json | logfmt | drop __error__, __error_details__ | caller="a.go:1" [1m]))`,
+		`sum(bytes_over_time({app="api"} | json | logfmt | drop __error__, __error_details__ | caller!="" [1m]))`,
+		`sum by () (bytes_rate({app="api"} | json | logfmt | drop __error__, __error_details__ | caller="a.go:1" [1m]))`,
+	} {
+		t.Run(q, func(t *testing.T) { testOrderedMixedParserCopiesUnder(t, q, "@ordered-mixed-parser-metric-v2:") })
+	}
+}
+
+// testOrderedMixedParserCopiesUnder stores a stale answer under the request's key with the mixed parser metric fence
+// replaced by old (none when old is empty) and checks that the request never reads it.
+func testOrderedMixedParserCopiesUnder(t *testing.T, q, old string) {
+	t.Helper()
 	at := time.Unix(1700000400, 0).UTC()
 	for _, endpoint := range []string{"query", "query_range"} {
 		t.Run(endpoint, func(t *testing.T) {
@@ -384,7 +406,7 @@ func testOrderedMixedParserOldCopies(t *testing.T, q string) {
 				t.Fatalf("unfenced original request: %s", key)
 			}
 			stale := []byte(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"stale":"true"},"value":[1700000400,"999"]}]}}`)
-			p.compatCache.SetLocalOnlyWithTTL(strings.Replace(key, mixedParserMetricResponseVersion, "", 1), stale, 5*time.Minute)
+			p.compatCache.SetLocalOnlyWithTTL(strings.Replace(key, mixedParserMetricResponseVersion, old, 1), stale, 5*time.Minute)
 			cold := doCompatProxyRequest(p, target, withHeader(headers, vlCallOriginHeader, "cold"))
 			if cold.Code != 200 || origins.made("cold") == 0 || bytes.Contains(cold.Body.Bytes(), []byte("stale")) {
 				t.Fatalf("original cache entry reused: %d %s", cold.Code, cold.Body)

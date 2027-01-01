@@ -1,5 +1,5 @@
 id: semantics/logfmt-backquoted-value-native-guards
-title: A logfmt value in backquotes is read raw by the native presence and label-filter classes, so `| json | logfmt | K!=""` and `| logfmt | K="v"` count it as Loki does
+title: The presence class reads a logfmt value in backquotes raw, so `sum(count_over_time({...} | json | logfmt | drop __error__, __error_details__ | K!="" [1m]))` and its `K="v"` form count it as Loki does
 proves:
   - parser-logfmt
   - parser-error-and-label-collision
@@ -8,12 +8,12 @@ consumer: explore
 why: |
   VictoriaLogs' unpack_logfmt strips backquotes around a value, as it strips
   single quotes; Loki's logfmt parser keeps both as text. The presence class
-  (`| json | logfmt | drop __error__, __error_details__ | K!=""` or `K="v"`,
-  ungrouped) and the logfmt label-filter class (`| logfmt | K!=""`, `K="v"`,
-  `K=~"re"`, by detected_level) count clean rows natively and send the rows
-  the two parsers can read differently to the exact evaluator. Their "single
-  quote" guard marked a line holding an apostrophe only, so a backquoted value
-  was counted from VictoriaLogs' reading:
+  (`| json | logfmt | drop __error__, __error_details__ | K!=""` or `K="v"`
+  under an ungrouped sum of count_over_time, rate, bytes_over_time or
+  bytes_rate) counts clean rows natively and sends the rows the two parsers
+  can read differently to the exact evaluator. Its "single quote" guard
+  marked a line holding an apostrophe only, so a backquoted value was counted
+  from VictoriaLogs' reading:
 
   - caller=`` (empty backquotes): Loki's value is the two backquotes, kept by
     caller!=""; VictoriaLogs reads an empty value, so the native count left
@@ -28,12 +28,16 @@ why: |
   counts 15 under caller="a.go:1"; over a stream whose caller values are all
   backquoted, caller="a.go:1" answered a series where Loki answers none.
 
-  Both guards now mark a line that holds an apostrophe or a backquote
-  ("['`]"), so the evaluator reads those rows. Confirmed on VictoriaLogs
-  v1.49.0 and v1.56.0. The other logfmt routes that read VictoriaLogs'
-  unpack and decide from it were checked for the same apostrophe-only guard:
-  the listed logfmt unwrap stats flag `=` followed by either quote, and the
-  listed projection and the grammar probe keep both out of a safe value.
+  The guard now marks a line that holds an apostrophe or a backquote
+  ("['`]"), so the evaluator reads those rows. Answers cached before the fix
+  are not served: the mixed parser metric fence is now
+  `@ordered-mixed-parser-metric-v3:`. The logfmt label-filter class (`sum by
+  (detected_level)` over `| logfmt | K!=""`) shares the guard; its change
+  comes with semantics/logfmt-filter-native-guards. The other logfmt routes
+  that read VictoriaLogs' unpack and decide from it were checked for the same
+  apostrophe-only guard: the listed logfmt unwrap stats flag `=` followed by
+  either quote, and the listed projection and the grammar probe keep both
+  out of a safe value.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -44,11 +48,6 @@ request:
     step: "60"
   headers:
     X-Scope-OrgID: "0"
-corpus:
-  dimensions:
-    shapes:
-      - query: 'sum(rate({app="mixed-ungrouped-filter"} | json | logfmt | drop __error__, __error_details__ | caller="handler1.go:1" [1m]))'
-      - query: 'sum by (detected_level) (count_over_time({app="logfmt-filter-guards"} | logfmt | caller!="" [1m]))'
 compare:
   mode: exact
   fields: [status, series_labels, values]
@@ -57,17 +56,19 @@ compare:
     K!="" (its backquotes are the value) and never equals the unquoted text.
     Held to Loki's engine over VictoriaLogs v1.49.0 and v1.56.0 by
     TestMixedParserForwardOrderSumsMatchLoki (the forward-order-backquote
-    stream), and line by line by TestPresenceClassGuardsMatchRecordedLoki and
-    TestLogfmtFilterClassGuardsMatchRecordedLoki over the forward-order table.
+    and forward-order-backquote-only streams), and line by line by
+    TestPresenceClassGuardsMatchRecordedLoki over the forward-order table. An
+    answer cached under the v2 fence is not served
+    (TestPresenceClassV2CopiesNotServed).
 gap:
   status: fixed
   fixed_by: 'this branch (fix/presence-class-backquote); the PR number once it is opened'
   impact: explore-visible
   effort: S
-  area: 'internal/proxy/ordered_json_presence_class.go presenceDirtyGuards; internal/proxy/logfmt_filter_class.go logfmtDirtyGuards'
+  area: 'internal/proxy/ordered_json_presence_class.go presenceDirtyGuards; internal/proxy/response_key_fences.go mixedParserMetricResponseVersion'
   loki: 'Loki''s logfmt keeps backquotes and single quotes as part of the value'
-  proxy: 'the native counts read VictoriaLogs'' unquoted value for a backquoted logfmt value (an empty value for caller=``, a.go:1 for caller=`a.go:1`)'
-  planned_test: 'TestMixedParserForwardOrderSumsMatchLoki, TestPresenceClassGuardsMatchRecordedLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki (internal/proxy)'
+  proxy: 'the native count read VictoriaLogs'' unquoted value for a backquoted logfmt value (an empty value for caller=``, a.go:1 for caller=`a.go:1`)'
+  planned_test: 'TestMixedParserForwardOrderSumsMatchLoki, TestPresenceClassGuardsMatchRecordedLoki, TestPresenceClassV2CopiesNotServed (internal/proxy)'
   clusters: []
   visual: none
   visual_reason: 'the fix changes counts on lines with backquoted values, which the bench seed does not hold; the series and values are held to Loki by the oracle tests'

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -93,7 +94,19 @@ var mixedForwardOrderLines = []string{
 line" caller=v`, `x="a` + "\n" + `b caller=v`,
 	`caller=x\`, `\caller=x`, `caller\=x`, `{"caller":"x"}\`, `{"a":"\"","caller":"x"}`, `a="\\" caller=x`, `a="\\\"" caller=x`,
 	`caller=x\" y`, `a="b\" caller=x "`, `a="b\\" caller=x`, `caller="x`, `caller="x\"`, `caller="`, `caller=""x`, `caller='x'`, `caller=x{`, "caller=x\ty", "a=1\tcaller=x",
+}
+
+// mixedForwardOrderBackquoteLines are the table's lines with backquotes: VictoriaLogs' unpack_logfmt strips them
+// around a value, Loki's logfmt keeps them. They follow mixedForwardOrderLines in the presence class's table
+// (forwardOrderPresenceLines).
+var mixedForwardOrderBackquoteLines = []string{
 	"caller=``", "caller=`a.go:1`", "caller=`a b`", "caller=`x` y=1", "msg=`a b` caller=x", "caller=a`b", "caller=`x", "caller=\"`x`\"", `{"caller":"` + "`x`" + `"}`,
+}
+
+// forwardOrderPresenceLines are the lines of the presence class's table: the forward-order lines, then the
+// backquoted ones.
+func forwardOrderPresenceLines() []string {
+	return append(slices.Clone(mixedForwardOrderLines), mixedForwardOrderBackquoteLines...)
 }
 
 // mixedForwardOrderPipelines are the pipelines of the table: the labels after both parsers, and the presence and
@@ -112,7 +125,7 @@ func mixedForwardOrderCases() []oraclerun.ProcessCase {
 	var cases []oraclerun.ProcessCase
 	for qi, pipeline := range mixedForwardOrderPipelines {
 		query := `{app="e"} ` + pipeline
-		for li, line := range mixedForwardOrderLines {
+		for li, line := range forwardOrderPresenceLines() {
 			cases = append(cases, oraclerun.ProcessCase{ID: fmt.Sprintf("%d/%d", qi, li), Query: query, Labels: map[string]string{"app": "e"}, Line: line})
 		}
 		for li, line := range []string{`caller=x`, `{"caller":"x"}`, `level=1`, `{"a":"b"}`, `caller=`} {
@@ -206,7 +219,7 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	stream := oraclerun.EngineStream{Labels: map[string]string{"app": "forward-order"}}
 	var store oraclerun.ServeDataSet
-	for i, line := range mixedForwardOrderLines {
+	for i, line := range forwardOrderPresenceLines() {
 		ts := s0.Add(time.Duration(i) * time.Second)
 		stream.Entries = append(stream.Entries, oraclerun.EngineEntry{TS: ts.UnixNano(), Line: line})
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: ts.UnixNano(), Stream: [][2]string{{"app", "forward-order"}}, Fields: [][2]string{{"_msg", line}}})

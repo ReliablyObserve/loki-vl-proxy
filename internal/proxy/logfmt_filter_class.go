@@ -27,10 +27,9 @@ import (
 //   - the line holds the key as a word and one of: the line opens with `{` (Loki's decoder reads a JSON line its own
 //     way); the unpacked value is empty on a line that holds a control character or a quoted value followed by another
 //     character than a space (Loki reads on where VictoriaLogs stops); the unpacked value holds a quote, an
-//     apostrophe, `=`, a backslash or a control character; the line holds an apostrophe or a backquote (VictoriaLogs
-//     unquotes 'x' and `x`, Loki keeps both); the key's word appears twice (Loki keeps the first non-empty value,
-//     VictoriaLogs the last); a quoted value after `=` is never closed (Loki stops there, VictoriaLogs reads on from
-//     the next space).
+//     apostrophe, `=`, a backslash or a control character; the line holds an apostrophe (VictoriaLogs unquotes 'x',
+//     Loki does not); the key's word appears twice (Loki keeps the first non-empty value, VictoriaLogs the last); a
+//     quoted value after `=` is never closed (Loki stops there, VictoriaLogs reads on from the next space).
 //
 // The guards are held to Loki's recorded answers for every line of the table over VictoriaLogs v1.49 and v1.54
 // (TestLogfmtFilterClassGuardsMatchRecordedLoki): every line the class calls clean has Loki's keep and value.
@@ -184,7 +183,7 @@ func logfmtDirtyGuards(c logfmtFilterClass) (line, word []logfmtGuard) {
 			presenceMsg(logsql.FieldOpRegexp, logfmtQuotedThenText),
 		}}},
 		{name: "value text", filter: logsql.FieldFilter{Field: value, Op: logsql.FieldOpRegexp, Value: `[\x00-\x1f"'=\\]`}},
-		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, "['`]")},
+		{name: "single quote", filter: presenceMsg(logsql.FieldOpRegexp, `'`)},
 		{name: "duplicate word", filter: logsql.Sequence{Field: "_msg", Parts: []string{c.key, c.key}}},
 		{name: "open quote", filter: logsql.AnyOf{
 			presenceMsg(logsql.FieldOpRegexp, logfmtOpenQuote), presenceMsg(logsql.FieldOpRegexp, logfmtOpenEscapedQuote),
