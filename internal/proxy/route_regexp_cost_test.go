@@ -289,6 +289,9 @@ func TestRouteRegexpParseCostOnVictoriaLogs(t *testing.T) {
 			return best
 		}
 		base := fastest(query(routeRegexp{"filter", "ab.c"}), 30)
+		for _, p := range [][2]string{{`(^|[^0-9.])0[0-9]`, translate.UnwrapLeadingZeroRegexp}, {`[^0-9.]`, translate.UnwrapNotANumberRegexp}} {
+			t.Logf("%s: %q adds %v, its spelling %q adds %v", v.version, p[0], fastest(query(routeRegexp{"filter", p[0]}), 20)-base, p[1], fastest(query(routeRegexp{"filter", p[1]}), 20)-base)
+		}
 		worst, over := time.Duration(0), 0
 		for _, re := range sortedRouteRegexps(seen) {
 			parsed, err := syntax.Parse(re.pattern, syntax.Perl)

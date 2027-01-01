@@ -5,7 +5,7 @@ package logsql
 //
 // A negated class that holds the ASCII letters and is closed under case folding takes about a millisecond to print
 // (the fold-closed check reads it rune by rune), and VictoriaLogs prints every filter regexp several times while it
-// simplifies it on each query parse: one such class costs it 4 to 7 ms per query (v1.49.0, v1.56.0). The regexps of
+// simplifies it on each query parse: one such class costs it about 3.5 to 6 ms per query (v1.49.0, v1.56.0). The regexps of
 // the replace_regexp and extract_regexp pipes are compiled as written and do not pay it.
 const FoldBreak = `\x{212A}`
 

@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A range function over `unwrap duration()`, `unwrap duration_seconds()` or `unwrap bytes()` costs VictoriaLogs
-  4 to 7 ms less per query it sends. Two conditions of the value conversion held a regexp that VictoriaLogs takes
+  about 3.5 to 6 ms less per query it sends. Two conditions of the value conversion held a regexp that VictoriaLogs takes
   that long to parse (measured on v1.49.0 and v1.56.0); they are written so that it parses them in microseconds and
   select the same lines. Answers do not change. A test now bounds the parse cost of every regexp the proxy sends for
   the plan corpus.
