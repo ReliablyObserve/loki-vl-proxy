@@ -33,7 +33,8 @@ why: |
   evaluator wrote the key over the error before).
 
   Answers cached before the fix are not served: the mixed parser metric fence
-  is `@ordered-mixed-parser-metric-v2:` and the ungrouped sum now carries it.
+  is `@ordered-mixed-parser-metric-v2:` and the ungrouped sum now carries it
+  (v3 since semantics/logfmt-backquoted-value-native-guards).
 
   The presence class (ordered_json_presence_class.go) answers the forward
   order natively: `count_over_time`, `rate`, `bytes_over_time` and

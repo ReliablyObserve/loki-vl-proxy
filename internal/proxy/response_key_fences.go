@@ -284,8 +284,9 @@ func labelFilterHoldsIP(e *logqlpkg.LabelFilterExpr) bool {
 // mixedParserMetricResponseVersion fences the answers of a metric the mixed json and logfmt evaluator owns
 // (mixedMetricStages). v2: an ungrouped sum with a label filter after both parsers is one of them (it dropped one
 // parser before), and a line's key that sanitizes to __error__ no longer stands in for the parsers' error
-// (semantics/two-parsers-keep-one).
-const mixedParserMetricResponseVersion = "@ordered-mixed-parser-metric-v2:"
+// (semantics/two-parsers-keep-one). v3: the presence class reads a line holding a backquote raw, as it reads one
+// holding an apostrophe (semantics/logfmt-backquoted-value-native-guards).
+const mixedParserMetricResponseVersion = "@ordered-mixed-parser-metric-v3:"
 
 // v3 excludes successful replies that missed a JSON error behind a window-phase filter.
 const orderedJSONEvaluatorResponseVersion = "@ordered-json-evaluator-v3:"
