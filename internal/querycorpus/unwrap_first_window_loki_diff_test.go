@@ -18,7 +18,7 @@ import (
 // names one failing line of that window, and Loki picks it at random when the window holds several. Real Loki
 // (the engine oracle, test/oracle/loki, which asks every request again and records the first failing step and each
 // series it names, as its HTTP error writer puts the answer on the wire) and real VictoriaLogs (the serve oracle,
-// v1.56.0 and v1.49.0) answer the same data. The answers are replayed through the proxy's query and query_range
+// v1.57.0 and v1.49.0) answer the same data. The answers are replayed through the proxy's query and query_range
 // handlers with the query plan's lowering on and off.
 //
 //   - Data: one stream per control, valid `amount=<n> id=<id> msg=paid` lines every 20 seconds from 22:40 to 00:00,

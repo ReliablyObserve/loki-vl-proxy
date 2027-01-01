@@ -176,7 +176,7 @@ func logfmtIdentityTable() []logfmtIdentityRow {
 
 const logfmtIdentityVLRecordingPath = "testdata/logfmt-identity-screen-vl.json.gz"
 
-// TestLogfmtIdentityScreenMatchesLoki holds the logfmt series identity to Loki: over VictoriaLogs v1.49 and v1.56
+// TestLogfmtIdentityScreenMatchesLoki holds the logfmt series identity to Loki: over VictoriaLogs v1.49 and v1.57
 // (test/oracle/vl serve), every row of a hostile line table that the screen leaves clean (lower.LogfmtIdentityDirty)
 // is named, from its canonical value alone, with the labels Loki's `{...} | logfmt` gives the line (recorded with the
 // pipeline oracle): stream labels, the stored detected_level, the parsed keys sanitized, `_extracted` beside a stream
@@ -227,7 +227,7 @@ func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 		logsql.PipeCopy{Pairs: [][2]string{{"i", "__lvp_i"}}},
 		logsql.PipeFields{Labels: []string{"__lvp_i", lower.LogfmtIdentityDirtyField, dynamicSeriesHashLabel, "_msg", lower.LogfmtIdentityStreamField, "level", detectedLevelLabel}},
 		logsql.PipeRename{Pairs: [][2]string{{lower.LogfmtIdentityStreamField, "_stream"}}})
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			var backend *oraclerun.VLServer
 			if live {

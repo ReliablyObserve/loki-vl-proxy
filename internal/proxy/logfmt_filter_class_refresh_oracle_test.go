@@ -103,7 +103,7 @@ func unstoredLevelMissAnswer(status int, body []byte) string {
 // The first request, whose filter does not count that row, finds the window clean (the front hides the row from
 // the check) and remembers it; the second, whose filter counts it, asks no check for the remembered window, and its
 // stored-level read finds the row and reads the level from the line. Fresh proxies answer both requests first, as a
-// control. Loki's engine and VictoriaLogs v1.49.0 and v1.56.0 answer; LVP_RUN_ORACLES=1 runs them.
+// control. Loki's engine and VictoriaLogs v1.49.0 and v1.57.0 answer; LVP_RUN_ORACLES=1 runs them.
 //
 // conformance: semantics/logfmt-filter-native-guards
 func TestUnstoredLevelProbeMissMatchesLoki(t *testing.T) {
@@ -135,7 +135,7 @@ func TestUnstoredLevelProbeMissMatchesLoki(t *testing.T) {
 	if !strings.Contains(loki[1], "detected_level=warn") {
 		t.Fatalf("Loki's answer to %q has no series of the row without a stored level: %s", queries[1], loki[1])
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{{Rows: rows}})
 			if err != nil {
@@ -230,7 +230,7 @@ func (f *slowLegacyProbeFront) take() int {
 // TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: a Logs Drilldown request of the logfmt class sends no full
 // parse-risk probe; an Explore request sends it, and one its grace ends is not sent again for a window as long. The
 // answers, over lines the two parsers read differently (a repeated key, a quote that never closes, an empty value),
-// equal Loki's whether the probe ran or not. Loki's engine and VictoriaLogs v1.49.0 and v1.56.0 answer;
+// equal Loki's whether the probe ran or not. Loki's engine and VictoriaLogs v1.49.0 and v1.57.0 answer;
 // LVP_RUN_ORACLES=1 runs them.
 //
 // conformance: semantics/logfmt-filter-native-guards
@@ -280,7 +280,7 @@ func TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki(t *testing.T) {
 			t.Fatalf("Loki answers %q with %s", queries[i], loki[i])
 		}
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
 			if err != nil {

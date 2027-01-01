@@ -49,7 +49,7 @@ type leadWindowCall struct {
 }
 
 // between is the rows VictoriaLogs reads for [start, end): the end left out, as
-// VictoriaLogs (v1.49.0 and v1.56.0, measured) leaves it out.
+// VictoriaLogs (v1.49.0 and v1.57.0, measured) leaves it out.
 func (f *leadWindowFakeVL) between(start, end int64) []int64 {
 	lo := sort.Search(len(f.rows), func(i int) bool { return f.rows[i] >= start })
 	hi := sort.Search(len(f.rows), func(i int) bool { return f.rows[i] >= end })

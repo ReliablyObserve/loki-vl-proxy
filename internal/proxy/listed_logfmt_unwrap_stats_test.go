@@ -107,7 +107,7 @@ func listedStatsEval(t testing.TB, pipes []logsql.Pipe, line string, stored map[
 	return row[listedStatsHazard]
 }
 
-// vlLogfmtModel is VictoriaLogs' unpack_logfmt of a line (v1.49 to v1.56), as its source reads: a key ends at '=' or
+// vlLogfmtModel is VictoriaLogs' unpack_logfmt of a line (v1.49 to v1.57), as its source reads: a key ends at '=' or
 // a space and is trimmed of spaces; a value starting with '"' or '`' is read as a Go quoted string, with "'" as a
 // single-quoted one, and the line ends unless a space follows it; a value that is not one reads to the next space.
 // The last pair of a key wins. TestVLLogfmtModelMatchesVictoriaLogs holds it to real VictoriaLogs.
@@ -181,7 +181,7 @@ func vlQuoted(s string) (value, rest string, ok bool) {
 }
 
 // TestVLLogfmtModelMatchesVictoriaLogs: the model reads every line of the hostile table as VictoriaLogs v1.49 and
-// v1.56 read it (`unpack_logfmt fields (amount, msg, a)`, recorded from both, which answer alike).
+// v1.57 read it (`unpack_logfmt fields (amount, msg, a)`, recorded from both, which answer alike).
 func TestVLLogfmtModelMatchesVictoriaLogs(t *testing.T) {
 	for _, row := range vlLogfmtRecorded {
 		got := vlLogfmtModel(row[0])
@@ -433,7 +433,7 @@ func TestListedStatsOneReadAndFallback(t *testing.T) {
 	}
 }
 
-// vlLogfmtRecorded are lines of the hostile table and what VictoriaLogs v1.49 and v1.56 unpack from them (amount,
+// vlLogfmtRecorded are lines of the hostile table and what VictoriaLogs v1.49 and v1.57 unpack from them (amount,
 // msg, a), recorded from both with `unpack_logfmt fields (amount, msg, a)`.
 var vlLogfmtRecorded = [][4]string{
 	{"level=info msg=\"payment processed\" amount=12.5 tx=1", "12.5", "payment processed", ""},

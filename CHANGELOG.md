@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- VictoriaLogs v1.57.0 replaces v1.56.0 as the newest tested release and the pull-request CI pin: the tested versions
+  are now v1.49.0 and v1.57.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
+  examples and benchmark pins run `victoriametrics/victoria-logs:v1.57.0`, and the VictoriaLogs parse, store and
+  clone round-trip oracle builds against v1.57.0. No proxy request depends on a v1.57.0 feature, so answers on
+  v1.49.0 through v1.56.0 do not change. The recorded VictoriaLogs answers the oracle tests replay are recorded again
+  on v1.57.0, and those tests compare v1.49.0 with v1.57.0.
+  From VictoriaLogs v1.57.0: `/delete/stop_task` takes only `POST` (what the proxy sends); the delete endpoints refuse
+  a browser request from another origin, which matters only if `-forward-headers` names `Origin`; a cluster below
+  v1.56.0 upgrades to v1.56.0 first.
+
 ## [2.510.2] - 2027-01-01
 
 ### Fixed

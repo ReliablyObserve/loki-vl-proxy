@@ -11,7 +11,7 @@ import (
 // The Loki differential of an unwrap conversion error after an extraction list (`| logfmt duration_ms`,
 // `| logfmt d="duration_ms"`, `| json duration_ms`): a range function over a label the list extracts, over data that
 // holds a value the conversion rejects. Real Loki (the engine oracle, test/oracle/loki, which records an error as its
-// HTTP writer puts it on the wire) and real VictoriaLogs (the serve oracle, test/oracle/vl, v1.56.0 and v1.49.0) over
+// HTTP writer puts it on the wire) and real VictoriaLogs (the serve oracle, test/oracle/vl, v1.57.0 and v1.49.0) over
 // the same data, through the proxy's real query and query_range handlers, with the query plan's lowering on and off.
 //
 //   - Data: the metric differential's generator (buildMetricFixture): the catalogue lines of the selector, plus per

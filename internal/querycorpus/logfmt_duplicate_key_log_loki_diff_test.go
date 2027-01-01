@@ -21,7 +21,7 @@ import (
 //     the repeated key, and the presence filter.
 //   - Requests: Explore's logs request over the last 10 minutes (backward, limit 1000).
 //
-// Real Loki (the process oracle over every line of the window) and real VictoriaLogs v1.49.0 and v1.56.0 (the serve
+// Real Loki (the process oracle over every line of the window) and real VictoriaLogs v1.49.0 and v1.57.0 (the serve
 // oracle) over the same data, through the proxy's real handlers. A run that differs from Loki must be listed in
 // logfmtDuplicateKeyLogOpen, and a listed run that matches fails too, so the list only shrinks.
 // LVP_RUN_ORACLES=1 records the answers again.

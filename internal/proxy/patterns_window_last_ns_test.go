@@ -22,7 +22,7 @@ import (
 // conformance: semantics/query-range-window-last-nanosecond
 
 // The recording of TestPatternsWindowsCountTheLastNanosecond: real
-// VictoriaLogs' (v1.56.0) answer to every read the /patterns flows send, by
+// VictoriaLogs' (v1.57.0) answer to every read the /patterns flows send, by
 // path and form. LVP_RUN_ORACLES=1 LVP_RECORD_VL_ORACLE=1 records it again.
 const patternsLastNsRecordingPath = "testdata/patterns_window_last_ns_vl.json.gz"
 
@@ -69,7 +69,7 @@ func TestPatternsWindowsCountTheLastNanosecond(t *testing.T) {
 	} else {
 		recorded = readPatternsLastNsRecording(t)
 	}
-	front := vlReplayFront(t, "v1.56.0", upstream, recorded, &mu)
+	front := vlReplayFront(t, "v1.57.0", upstream, recorded, &mu)
 	srv := httptest.NewServer(front)
 	defer srv.Close()
 

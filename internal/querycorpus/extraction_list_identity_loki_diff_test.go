@@ -16,7 +16,7 @@ import (
 
 // The Loki differential of the series a range function reads after a parser that names the keys it extracts
 // (`| logfmt amount, route`, `| json amount`): real Loki (the engine oracle, test/oracle/loki) and real VictoriaLogs
-// (the serve oracle, test/oracle/vl, v1.56.0 and v1.49.0) over the same data, through the proxy's real query and
+// (the serve oracle, test/oracle/vl, v1.57.0 and v1.49.0) over the same data, through the proxy's real query and
 // query_range handlers, as the metric differential runs them (plan_loki_vl_metric_diff_test.go).
 //
 // A Loki series after an extraction list is the stream plus the labels the list extracts that the line holds (an
@@ -248,7 +248,7 @@ var namedLineSecond = map[string]namedLinePair{
 	"step>range": {"r6-80", "r6-87"},
 }
 
-// On the second recording the two versions' rows of the first window differ at
+// On the second recording the v1.49.0 rows and the newer releases' rows of the first window differ at
 // 900s: each names a line of Loki's first failing window (22:55, 23:00].
 var namedLineSecondV156 = map[string]namedLinePair{
 	"instant":    namedLineSecond["instant"],
@@ -321,8 +321,8 @@ func checkExtractionNamedLines(t *testing.T, mq metricQuery, original *metricRec
 		rec      *metricRecord
 		profiles map[string]map[string]namedLinePair
 	}{
-		{extractionListAnswersPath, original, map[string]map[string]namedLinePair{"v1.49.0": namedLineOriginal, "v1.54.0": namedLineOriginal, "v1.56.0": namedLineOriginal}},
-		{namedLineSecondPath, readMetricAnswersFrom(t, namedLineSecondPath)[mq.q], map[string]map[string]namedLinePair{"v1.49.0": namedLineSecond, "v1.56.0": namedLineSecondV156}},
+		{extractionListAnswersPath, original, map[string]map[string]namedLinePair{"v1.49.0": namedLineOriginal, "v1.54.0": namedLineOriginal, "v1.56.0": namedLineOriginal, "v1.57.0": namedLineOriginal}},
+		{namedLineSecondPath, readMetricAnswersFrom(t, namedLineSecondPath)[mq.q], map[string]map[string]namedLinePair{"v1.49.0": namedLineSecond, "v1.56.0": namedLineSecondV156, "v1.57.0": namedLineSecondV156}},
 	} {
 		rec := observation.rec
 		if rec == nil || rec.Inputs != "9dc6f709df9bc1ee" || rec.Inputs != mq.inputsHash() || len(rec.VL) != len(observation.profiles) || len(rec.Loki) != 4 || len(mq.reqs) != 4 {

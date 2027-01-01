@@ -13,7 +13,7 @@ import (
 // aggregation over avg, stddev, stdvar, first or last over time of a label a bare json or logfmt parser extracts,
 // over data that holds a value the conversion rejects. Real Loki (the engine oracle, test/oracle/loki, which also
 // records the error as Loki's HTTP error writer puts it on the wire) and real VictoriaLogs (the serve oracle,
-// test/oracle/vl, v1.56.0 and v1.49.0) over the same data, through the proxy's real query and query_range handlers,
+// test/oracle/vl, v1.57.0 and v1.49.0) over the same data, through the proxy's real query and query_range handlers,
 // with the query plan's lowering on and off.
 //
 //   - Data: the metric differential's generator (buildMetricFixture): the catalogue lines of the selector, plus per

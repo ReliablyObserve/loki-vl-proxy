@@ -172,7 +172,7 @@ const (
 )
 
 // The same requests answer what Loki answers (its recorded engine answers) on the shipped settings, against
-// VictoriaLogs v1.49.0 and v1.56.0 (recorded, replayed; LVP_RUN_ORACLES=1 records them again). A request that differs
+// VictoriaLogs v1.49.0 and v1.57.0 (recorded, replayed; LVP_RUN_ORACLES=1 records them again). A request that differs
 // is listed under the registry case it belongs to (parserProbeDropKnown); the list only shrinks: a listed request that
 // answers as Loki fails until it is dropped. LVP_PARSER_PROBE_DROP_DIFF=<file> writes the differences.
 //
@@ -192,7 +192,7 @@ func TestParserProbeDropMatchesRecordedLoki(t *testing.T) {
 	if !recording {
 		recorded = readVLAnswers(t, parserProbeDropVLAnswers)
 	}
-	versions := []struct{ version, modfile string }{{"v1.56.0", ""}, {"v1.49.0", "go.v1.49.0.mod"}}
+	versions := []struct{ version, modfile string }{{"v1.57.0", ""}, {"v1.49.0", "go.v1.49.0.mod"}}
 	if testing.Short() && !recording {
 		versions = versions[:1]
 	}

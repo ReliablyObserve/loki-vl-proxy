@@ -241,7 +241,7 @@ func TestListedProjectionMatchesTheWholeRows(t *testing.T) {
 						t.Fatal(err)
 					}
 					p.client.Transport = fake
-					p.storeBackendVersion("v1.56.0", "v1.56.0")
+					p.storeBackendVersion("v1.57.0", "v1.57.0")
 					params := url.Values{"query": {tc.query}}
 					path := "/loki/api/v1/query_range?"
 					if instant {
@@ -316,7 +316,7 @@ func TestListedProjectionSkipsAShortRead(t *testing.T) {
 					t.Fatal(err)
 				}
 				p.client.Transport = fake
-				p.storeBackendVersion("v1.56.0", "v1.56.0")
+				p.storeBackendVersion("v1.57.0", "v1.57.0")
 				params := url.Values{"query": {query}}
 				rec := httptest.NewRecorder()
 				if tc.from.IsZero() {

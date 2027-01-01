@@ -222,7 +222,7 @@ func reduceLogfmtRoute(status int, body []byte, errText string) string {
 }
 
 // TestLogfmtIdentityRouteMatchesLoki holds the identity route (logfmt_identity_route.go) to Loki's engine over the
-// same rows on VictoriaLogs v1.49.0 and v1.56.0, instant and at steps under, equal to and above the range: the whole
+// same rows on VictoriaLogs v1.49.0 and v1.57.0, instant and at steps under, equal to and above the range: the whole
 // answer, with clean and marked lines of one series summed, lines on the bucket edges, a key named __error__ (Loki's
 // pipeline error), more key sets than the series limit (Loki's 400), more marked groups than one exact read names,
 // more marked groups than the capped reads name (one read of the whole window), marked groups of lines too long for a
@@ -268,7 +268,7 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 		t.Fatal(err)
 	}
 	strictLines := logfmtRouteStrictLines(t)
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
 			if err != nil {

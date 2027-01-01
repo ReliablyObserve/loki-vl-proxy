@@ -34,7 +34,7 @@ import (
 //     same hour read by a proxy that answered the hour five steps earlier first (a dashboard's refresh, with the
 //     extent cache on).
 //
-// Real Loki (the engine oracle) and real VictoriaLogs v1.49.0 and v1.56.0 (the serve oracle) over the same data,
+// Real Loki (the engine oracle) and real VictoriaLogs v1.49.0 and v1.57.0 (the serve oracle) over the same data,
 // through the proxy's real handlers. Every run must be Loki's answer. LVP_RUN_ORACLES=1 records the answers again.
 //
 // conformance: semantics/logfmt-filter-native-guards, parser-logfmt, loki_api_v1_query_range

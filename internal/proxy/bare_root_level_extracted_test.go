@@ -27,7 +27,7 @@ func rootSeriesLabelSets(t *testing.T, s dynWindowScenario, lowering bool) []str
 
 func rootSeriesLabelSetsWithProbe(t *testing.T, s dynWindowScenario, lowering, spellingProbe bool) []string {
 	t.Helper()
-	emu := &vlemu.Emulator{T: t, Rows: s.rows, Field: "amount", Version: "v1.56.0"}
+	emu := &vlemu.Emulator{T: t, Rows: s.rows, Field: "amount", Version: "v1.57.0"}
 	backend := httptest.NewServer(emu.Handler())
 	defer backend.Close()
 	c := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}

@@ -143,7 +143,7 @@ func regexpExactTexts(t *testing.T, prof diffProfile, q string) (plan, sent stri
 	if err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
-	// Supply the pin through the production observed-header path, so the v1.56 capture exercises newline-only mode.
+	// Supply the pin through the production observed-header path, so the v1.57 capture exercises newline-only mode.
 	sent = diffSentText(runDiffHandler(t, prof, q, nil, false).sent)
 	if sent == "" {
 		t.Fatalf("%s: the handler of %s sent nothing", q, prof.name)
@@ -156,17 +156,17 @@ func TestRegexpGuardObservedAndUnknownReceipts(t *testing.T) {
 	profiles := diffProfiles()
 	var known diffProfile
 	for _, profile := range profiles {
-		if profile.version == "v1.56.0" {
+		if profile.version == "v1.57.0" {
 			known = profile
 		}
 	}
 	if known.version == "" {
-		t.Fatal("this receipt control needs the v1.56 profile")
+		t.Fatal("this receipt control needs the v1.57 profile")
 	}
 	const q = `{app="a"} |~ ".+timeout.+"`
 	plan, sent := regexpExactTexts(t, known, q)
 	if want := logsql.GuardRegexpNewlines(plan); sent != want {
-		t.Fatalf("observed v1.56 must select newline-only guard: %s; want %s", sent, want)
+		t.Fatalf("observed v1.57 must select newline-only guard: %s; want %s", sent, want)
 	}
 	unknown := known
 	unknown.name, unknown.version = "unknown version receipt", ""
