@@ -149,7 +149,7 @@ func TestStreamLabelRefresh_SlowListingStillStoresNames(t *testing.T) {
 	// The answer: a filter on a stream label after a parser reads the stream
 	// label's value, as Loki does (semantics/plain-name-after-parser-reads-stream-label);
 	// with the names unknown it read the parsed value.
-	got, err := p.translateQueryWithContext(ctx, `{app="col"} | json | level="a"`)
+	got, err := p.translateQueryWithContext(laterRequest(ctx), `{app="col"} | json | level="a"`)
 	if err != nil || !strings.Contains(got, "__lxsv_level") {
 		t.Errorf("after a slow listing the filter must read the stream label: %s %v", got, err)
 	}
@@ -170,8 +170,8 @@ func TestStreamLabelRefresh_OneCallPerRefresh(t *testing.T) {
 	q := "/loki/api/v1/labels?start=" + strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10) + "&end=" + strconv.FormatInt(now.UnixNano(), 10)
 	w := httptest.NewRecorder()
 	p.handleLabels(w, httptest.NewRequest(http.MethodGet, q, nil))
-	ctx := scopedRequest(p, "/").Context()
 	for i := 0; i < 2; i++ {
+		ctx := scopedRequest(p, "/").Context() // a request of its own: one request reads the names once
 		listed, other := b.listed.Load(), b.other.Load()
 		p.streamLabelNames.mu.Lock()
 		for _, e := range p.streamLabelNames.byKey {

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A request now reads the tenant's stream label names once. A cold replica lists them in the background when its first
+  request starts, and that listing could land while the request ran. The keys the request made before it landed then
+  named one translation and the keys it made after named another, so a nested or missing-range part could keep its
+  answers under keys the request itself did not use. Which entries a later request found depended on that timing,
+  and so did the reads it sent to VictoriaLogs. Every key and translation of one request now reads the names its first
+  read saw; the next request reads the names the listing stored. The key format is unchanged (registry
+  `semantics/stream-label-names-one-read-per-request`). This also ends the flaky failures of the recorded
+  `TestNestedBusyWithoutMatchesLoki` replay, which sometimes sent VictoriaLogs a read it had never recorded.
+
 ## [2.510.1] - 2027-01-01
 
 ### Fixed
