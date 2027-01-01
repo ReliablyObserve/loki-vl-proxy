@@ -1,0 +1,71 @@
+id: semantics/stream-label-names-one-read-per-request
+title: One request reads the tenant's stream label names once, so its keys and translation never change when the listing lands while it runs
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: any
+why: |
+  A filter or grouping on a stream label after a parser reads the stream
+  label's value once the proxy knows the tenant's stream label names
+  (semantics/plain-name-after-parser-reads-stream-label), and the names are
+  part of the response key and of the settled steps' key (the key names the
+  translation). A cold replica learns them from a listing that its first
+  request starts in the background
+  (semantics/stream-label-names-refresh-background), and no query waits for
+  it.
+
+  One request read the names at every key and translation it made. When the
+  listing landed while the request ran, the keys read before it named the
+  translation without the names and the keys read after it named the one with
+  them. A nested request (the leaf of an aggregation over a `without`) or a
+  missing range of the settled steps could then keep its steps and answers
+  under the named keys while the request's own response and steps keys were
+  the unnamed ones. Which of them held the names depended on when the listing
+  landed. The next request found or missed those entries by that timing alone,
+  so it sent VictoriaLogs a different set of reads. The recorded Loki
+  differential of semantics/logfmt-identity-without-busy-nested-range
+  (TestNestedBusyWithoutMatchesLoki) failed now and then on a read it never
+  recorded: a field listing of a moved window's fresh tail, or a level probe.
+
+  A request now reads the names once, at its first read (by either reader,
+  tenantStreamLabelNames or knownTenantStreamLabelNames), and every key and
+  translation of the request reads those names: its nested requests and
+  missing ranges share the request's routing. Each read still starts a
+  refresh when one is due. A later request reads the names the listing
+  stored. The key format is unchanged.
+
+  The replay harness of the recorded differentials waits with synctest.Wait
+  after each request of a chain (and after the request that starts the
+  listing), so the next request starts once the listing has landed, as on the
+  stack where a panel's next refresh comes seconds later. Its wait for the
+  listing polled /metrics with a sleep, which moved the bubble's clock, and
+  the next requests' windows, whenever the listing had not landed at the
+  first check.
+request:
+  scope: internal
+  entry: (*Proxy).tenantStreamLabelNames
+  setup: |
+    TestStreamLabelNames_OneReadPerRequest (internal/proxy): a fake
+    VictoriaLogs lists the names app and level; a request reads the names
+    cold (the listing starts), the listing lands, and the same request reads
+    them, its steps key and its translation again; then a new request.
+    TestStreamLabelNames_ListingLandingMidRequest (internal/proxy): a cold
+    query_range on the buffered and windowed paths, once with the listing
+    held until after the response and once with it landing right after the
+    request's first read of the names; the reads sent to VictoriaLogs are
+    compared.
+compare:
+  mode: exact
+  expect: |
+    The request reads the same names (none), the same steps key and the same
+    translation before and after the listing landed; the next request reads
+    level, its steps key names it and its filter reads the stream label
+    (__lxsv_level). Without the per-request read the same request read
+    [level] after the listing landed and its steps key and translation
+    changed. A cold request sends VictoriaLogs the same reads whether the
+    listing lands after it or during it (a log filter after a parser, a
+    `sum without` and a `max` over a `sum without` of a bare logfmt count);
+    without the single read every one of them differed. TestNestedBusyWithoutMatchesLoki
+    replays its recorded reads unchanged (no answer recorded again), also
+    with the listing forced to land right after a request's first read or
+    delayed.

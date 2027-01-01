@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `caller="a.go:1"` answered a series where Loki answers none. A line holding a backquote is now read by the exact
   evaluator, like one holding an apostrophe, and answers cached before are not served (the mixed parser metric fence
   is now `@ordered-mixed-parser-metric-v3:`; registry `semantics/logfmt-backquoted-value-native-guards`).
+- A request now reads the tenant's stream label names once. A cold replica lists them in the background when its first
+  request starts, and that listing could land while the request ran. The keys the request made before it landed then
+  named one translation and the keys it made after named another, so a nested or missing-range part could keep its
+  answers under keys the request itself did not use. Which entries a later request found depended on that timing,
+  and so did the reads it sent to VictoriaLogs. Every key and translation of one request now reads the names its first
+  read saw; the next request reads the names the listing stored. The key format is unchanged (registry
+  `semantics/stream-label-names-one-read-per-request`). This also ends the flaky failures of the recorded
+  `TestNestedBusyWithoutMatchesLoki` replay, which sometimes sent VictoriaLogs a read it had never recorded.
 
 ## [2.510.1] - 2027-01-01
 

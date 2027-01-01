@@ -45,6 +45,9 @@ func BenchmarkTenantStreamLabelNames(b *testing.B) {
 		e.names, e.fresh, e.tried = []string{"app", "level"}, time.Now().Add(time.Hour), time.Now().Add(time.Hour)
 	}
 	p.streamLabelNames.mu.Unlock()
+	// A request reads the names it first read (streamLabelNamesView): the reads below are of a request that starts
+	// after the names are known.
+	ctx = p.withRequestScope(r).Context()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
