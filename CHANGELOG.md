@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.510.2] - 2027-01-01
+
 ### Fixed
 
 - A request now reads the tenant's stream label names once. A cold replica lists them in the background when its first
