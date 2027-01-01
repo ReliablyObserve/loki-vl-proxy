@@ -1690,6 +1690,7 @@
     "semantics/stream-grouped-sum-skips-parsers | gap:fixed",
     "semantics/stream-grouped-sum-skips-parsers | perf",
     "semantics/stream-grouped-sum-skips-parsers | query",
+    "semantics/stream-label-names-one-read-per-request | compare:exact",
     "semantics/stream-label-names-refresh-background | compare:exact",
     "semantics/stream-label-names-renamed | compare:observed",
     "semantics/stream-label-names-renamed | gap:fixed",
@@ -3695,6 +3696,7 @@
     "internal/proxy/plain_stream_labels_test.go | loki_api_v1_query_range",
     "internal/proxy/plain_stream_labels_test.go | semantics/logfmt-count-by-level-windows",
     "internal/proxy/plain_stream_labels_test.go | semantics/plain-name-after-parser-reads-stream-label",
+    "internal/proxy/plain_stream_labels_test.go | semantics/stream-label-names-one-read-per-request",
     "internal/proxy/plan_defect_test.go | loki_api_v1_tail",
     "internal/proxy/plan_defect_test.go | semantics/error-layer-backend-failure-status",
     "internal/proxy/plan_defect_test.go | semantics/error-layer-backend-text",
@@ -4045,6 +4047,7 @@
     "internal/proxy/stream_label_names_concurrency_test.go | semantics/stream-label-names-renamed",
     "internal/proxy/stream_label_names_cost_test.go | quality/query-range-settled-steps",
     "internal/proxy/stream_label_names_cost_test.go | semantics/stream-label-names-renamed",
+    "internal/proxy/stream_label_names_landing_test.go | semantics/stream-label-names-one-read-per-request",
     "internal/proxy/stream_label_names_loki_replay_test.go | semantics/stream-label-names-renamed",
     "internal/proxy/stream_label_names_test.go | loki_api_v1_detected_labels",
     "internal/proxy/stream_label_names_test.go | loki_api_v1_labels",
@@ -5720,7 +5723,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 66,
+      "any": 67,
       "api": 135,
       "drilldown": 92,
       "explore": 445,
@@ -5728,7 +5731,7 @@
       "operator": 34
     },
     "claiming_tests": {
-      "go": 1369,
+      "go": 1370,
       "playwright": 3
     },
     "page_kinds": {
@@ -5753,7 +5756,7 @@
     "shape_covers_distinct": 195,
     "shapes_path_only": 12,
     "unwired_items": 209,
-    "wired_items": 731
+    "wired_items": 732
   },
   "gates": [
     "A/B shape selection",
