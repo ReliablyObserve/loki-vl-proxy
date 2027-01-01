@@ -415,6 +415,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `semantics/line-format-template-functions` — A line_format template runs every function Loki accepts, __line__ and __timestamp__ included, with Loki's answers (fixed for a line_forma... | this change | 0 | 0 |
 | `semantics/line-format-template-functions-on-victorialogs` — A template that calls a function and whose output the answer reads runs on the proxy, with Loki's answers (fixed for the shapes the proxy... | this change | 0 | 0 |
 | `semantics/log-volume-numeric-filter-keeps-unconvertible-line` — Grafana's logs volume over a numeric filter after a parser keeps the line whose value Loki cannot convert, as Loki does (fixed) | #2015 | 0 | 0 |
+| `semantics/logfmt-backquoted-value-native-guards` — The presence class reads a logfmt value in backquotes raw, so `sum(count_over_time({...} \| json \| logfmt \| drop __error__, __error_det... | #2606 | 0 | 0 |
 | `semantics/logfmt-count-by-level-windows` — A bare logfmt count grouped by level keeps the stream's level at every window | #2324 | 0 | 0 |
 | `semantics/logfmt-duplicate-key-first-wins` — A sum by labels over a bare `\| logfmt` reads a key a line writes twice as Loki does: its first non-empty value | PR number pending (commit on branch fix/logfmt-duplicate-key-first-wins) | 0 | 0 |
 | `semantics/logfmt-existence-filter-ungrouped-sum` — An ungrouped sum over `\| logfmt \| key!=""` retains parsed fields (fixed) | #968 | 0 | 0 |
