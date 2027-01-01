@@ -294,6 +294,26 @@ func logfmtFilterDrilldownFence(r *http.Request, query string, logfmtWord bool, 
 	return ""
 }
 
+// logfmtFilterGuardsResponseVersion fences the range answers of the class's shape for every request but a Logs
+// Drilldown one (which has its own fence). The class's guards marked only an apostrophe value as read differently, so
+// where the full parse-risk probe ran out of time the stats counted a backquoted value VictoriaLogs unquotes and Loki
+// keeps (semantics/logfmt-filter-native-guards). It is on the range sites only, last on their chains.
+const logfmtFilterGuardsResponseVersion = "@logfmt-filter-guards-v1:"
+
+// logfmtFilterGuardsFence is the fence of a range request other than Logs Drilldown's whose parsed tree holds the
+// class's shape (holdsLogfmtLevelVolume). Like the Drilldown fence it fires on more than the changed answers, which
+// costs such a request one cold miss.
+func logfmtFilterGuardsFence(r *http.Request, query string, logfmtWord bool, site responseKeySite) string {
+	if !logfmtWord || site != responseKeyCompatQueryRange && site != responseKeyInnerQueryRange || r != nil && isGrafanaDrilldownRequest(r) ||
+		!strings.Contains(query, detectedLevelLabel) {
+		return ""
+	}
+	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && holdsLogfmtLevelVolume(expr) {
+		return logfmtFilterGuardsResponseVersion
+	}
+	return ""
+}
+
 // holdsLogfmtLevelVolume reports whether the tree holds a sum by detected_level (not without) of a range aggregation
 // over a log query with a logfmt parser and no json parser, under vector aggregations, binary operations and typed
 // calls (label_replace).
