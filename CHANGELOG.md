@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a browser request from another origin, which matters only if `-forward-headers` names `Origin`; a cluster below
   v1.56.0 upgrades to v1.56.0 first.
 
+## [2.510.3] - 2027-01-01
+
 ### Fixed
 
 - `sum(count_over_time({...} | json | logfmt | drop __error__, __error_details__ | K!="" [1m]))`, its `K="v"`, rate
