@@ -1,0 +1,60 @@
+id: quality/unwrap-gate-regexp-parse-cost
+title: "The unwrap duration() and bytes() conversions hold no regexp that costs VictoriaLogs milliseconds to parse (fixed)"
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A range function over `unwrap duration()`, `unwrap duration_seconds()` or `unwrap bytes()` converts the value in
+  VictoriaLogs with pipes that run only where an `if` condition matches. Two conditions held the negated class [^0-9.]:
+  `__lvp_d:~"(^|[^0-9.])0[0-9]"` (an integer written with a leading zero) and `__lvp_n:~"[^0-9.]"` (a size that is more
+  than a number). The class is closed under case folding, Go's regexp/syntax prints such a class in about a millisecond,
+  and VictoriaLogs prints a filter's regexp several times while it simplifies it on each query parse
+  (quality/probe-regexp-parse-cost). Measured on 2027-01-01 over no data, VictoriaLogs run in process (test/oracle/vl
+  serve, v1.49.0 and v1.56.0, minimum of 60): the leading-zero condition cost 6.0 and 6.3 ms, the size condition 3.6 ms;
+  the whole stats call 6.3-6.5 ms and 3.9-4.0 ms. A request sends one to three such calls.
+
+  Both are written with logsql.NotInAtEdge: the class leaves out the Kelvin sign (U+212A, which folds to k and K) and a
+  run of the sign is a branch of its own. The two calls parse in 0.22-0.29 ms. The conditions select the same lines:
+  Go's regexp over the edge lines and a fuzz target, and VictoriaLogs' store on v1.49.0 and v1.56.0. The replace_regexp
+  and extract_regexp patterns beside them are compiled as written and are unchanged.
+
+  Held by a test over every regexp of the LogsQL the route-parity run sends (835 on this date): in CI no filter or
+  stream regexp may take more than 200 µs to print, and with the VictoriaLogs oracle none may add more than 2 ms to a
+  query over no data, on either version. Two regexps of the run cost by their own size and are not a matter of
+  spelling: a line filter of 9,000 characters as nine `.{1000}` (5-7 ms), and a 16 KiB extract_regexp (1-2 ms).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (service_name) (rate({service_name="cache-redis"} | logfmt | unwrap duration(ttl) [5m]))'
+    start: now-1h
+    end: now
+    step: "15"
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values, unchanged from the base; the two conditions select the same lines;
+    VictoriaLogs parses the stats call in about 0.3 ms instead of 4-7 ms.
+gap:
+  status: fixed
+  fixed_by: pending
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a latency change: the conditions select the same lines, so every answer and every panel is the base''s'
+  effort: S
+  area: 'internal/translate/unwrap_gate.go UnwrapLeadingZeroRegexp, UnwrapNotANumberRegexp; internal/logsql/regexp_edge.go NotInAtEdge'
+  loki: 'converts the value in Go while it reads the line'
+  proxy: 'two if conditions cost VictoriaLogs 4-7 ms of query parse per unwrap duration() or bytes() call (v1.49.0, v1.56.0)'
+  planned_test: 'proxy TestRouteRegexpsParseCheaply, TestRouteRegexpParseCostOnVictoriaLogs (LVP_RUN_ORACLES=1, v1.49.0 and v1.56.0), TestVLNotInMatchesTheNegatedClass, FuzzVLNotInMatchesTheNegatedClass, TestVLNotInVictoriaLogsSelectsTheSameLines (LVP_RUN_ORACLES=1); bench/ab sets unwrap-duration-seconds, unwrap-validity'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // vlNotInPatterns pairs each probe regexp written with vlNotInRun (or vlNotInRunFast and vlNotInLast) with the [^set]*
@@ -22,6 +24,8 @@ var vlNotInPatterns = []struct{ name, before, after string }{
 	{"whole line", `^[^"]*$`, `^` + vlNotInRun(`"`) + `$`},
 	{"whole line, control bytes", `^[^\x00-\x20="]*$`, `^` + vlNotInRun(`\x00-\x20="`) + `$`},
 	{"between literals", `a[^"\\]*b`, `a` + vlNotInRun(`"\\`) + `b`},
+	{"unwrap duration with a leading zero", `(^|[^0-9.])0[0-9]`, translate.UnwrapLeadingZeroRegexp},
+	{"unwrap size that is more than a number", `[^0-9.]`, translate.UnwrapNotANumberRegexp},
 	{"listed logfmt pair inside an unquoted value", `msg=[^ "]*=`, `msg=` + vlNotInRunFast(` \x22`, "") + `=`},
 	{"listed logfmt quote inside an unquoted value", `=[^ "]*="`, `=` + vlNotInRunFast(` \x22`, "") + `=\x22`},
 }
@@ -41,11 +45,15 @@ var vlNotInLines = []string{
 	`a="b"c`, `a="b" c`, `a="b"`, `a="b"é`, "a=\"b\"\n", `a="b"=`, `a="b\"c"d`, `a="b\"c" d`, `a="b`, `a="b\"c`,
 	`a=\"b`, `a="b" c="d`, `a="" b`, `a=""Z`, `x a="b\\"c`, "a=\"b\xff\"c",
 	"a=\"\u212a\"\u212a", "a=\"b\u212a", `\"` + "\u212a\u212a", `a="\` + "\u212a\" ", "\u212a=\"k\"K",
+	// The unwrap conversions': leading zeros at the start and after other characters, numbers with a point, units, and
+	// the Kelvin sign their edge branch reads as a run.
+	`05`, `x05`, `a 05`, "\n05", `00`, `105`, `1.05`, `.05`, `1.2.3`, `12.5`, `5m`, `1h05m`, `10kb`, `7,5`, `µ05`,
+	"\u212a05", "\u212a\u212a07", `k05`, "\u212a", "5\u212a", "\u212a5", "1\u212a.0",
 	// The listed logfmt flags': a `="` or a `msg=` pair inside an unquoted value, with and without the Kelvin sign.
 	`a=b="c"`, `a=b c="d"`, "a=\u212a=\"c\"", "a=b\u212ac=\"d\"", "a=\u212a \"=\"", `x msg=a=b`, "msg=\u212a=b", `msg="a=b"`,
 }
 
-// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost
+// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost, quality/unwrap-gate-regexp-parse-cost
 func TestVLNotInMatchesTheNegatedClass(t *testing.T) {
 	for _, p := range vlNotInPatterns {
 		before, after := regexp.MustCompile(p.before), regexp.MustCompile(p.after)
@@ -137,7 +145,7 @@ func wideLetterClass(re *syntax.Regexp) bool {
 	return false
 }
 
-// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost
+// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost, quality/unwrap-gate-regexp-parse-cost
 func FuzzVLNotInMatchesTheNegatedClass(f *testing.F) {
 	for _, line := range vlNotInLines {
 		f.Add(line)

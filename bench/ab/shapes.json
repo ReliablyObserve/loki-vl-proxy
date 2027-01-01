@@ -1996,7 +1996,8 @@
       "semantics/unwrap-sample-validity",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range",
-      "quality/query-range-settled-steps"
+      "quality/query-range-settled-steps",
+      "quality/unwrap-gate-regexp-parse-cost"
      ]
     },
     {
@@ -2400,7 +2401,8 @@
      "covers": [
       "semantics/unwrap-duration-seconds",
       "loki_api_v1_query_range",
-      "quality/query-range-settled-steps"
+      "quality/query-range-settled-steps",
+      "quality/unwrap-gate-regexp-parse-cost"
      ]
     },
     {
@@ -2409,7 +2411,8 @@
      "covers": [
       "semantics/unwrap-duration-seconds",
       "loki_api_v1_query_range",
-      "quality/query-range-settled-steps"
+      "quality/query-range-settled-steps",
+      "quality/unwrap-gate-regexp-parse-cost"
      ]
     },
     {

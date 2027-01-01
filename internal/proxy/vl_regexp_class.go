@@ -1,5 +1,7 @@
 package proxy
 
+import "github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+
 // vlNotInRun is a regexp that matches a run of characters outside set, as [^set]* does, written so that VictoriaLogs
 // parses it cheaply. set is the inside of a character class, without ASCII letters.
 //
@@ -14,10 +16,9 @@ func vlNotInRun(set string) string {
 	return `(?:[^` + set + `A-Za-z]*[A-Za-z]*)*`
 }
 
-// vlFoldBreak is the Kelvin sign (U+212A), which case-folds to k and K. A negated class that leaves it out is not
-// closed under case folding, so Go's regexp/syntax prints it in microseconds (the slow print is the fold-closed
-// check of vlNotInRun's comment); the sign itself is matched by a branch of its own.
-const vlFoldBreak = `\x{212A}`
+// vlFoldBreak is the Kelvin sign (logsql.FoldBreak): a negated class that leaves it out prints in microseconds (the
+// slow print is the fold-closed check of vlNotInRun's comment); the sign itself is matched by a branch of its own.
+const vlFoldBreak = logsql.FoldBreak
 
 // vlNotInRunFast matches what (?:[^set]|alt)* matches (with alt empty, [^set]*), written so that VictoriaLogs parses it
 // cheaply, as vlNotInRun is, and matches it about as fast as the [^set] spelling: the wide class keeps every character
@@ -34,10 +35,5 @@ func vlNotInRunFast(set, alt string) string {
 	return class + `*(?:` + sep + class + `*)*`
 }
 
-// vlNotInLast is one character outside set, as [^set] is, for the last item of an unanchored regexp only, written so
-// that VictoriaLogs parses it cheaply (vlFoldBreak). An alternation of a class and one character is merged back into
-// the fold-closed class by the parser, so the sign is a run here: at the end of an unanchored regexp the characters it
-// reads past the first decide nothing.
-func vlNotInLast(set string) string {
-	return `(?:[^` + set + vlFoldBreak + `]|` + vlFoldBreak + `+)`
-}
+// vlNotInLast is logsql.NotInAtEdge, here for the last item of an unanchored regexp.
+func vlNotInLast(set string) string { return logsql.NotInAtEdge(set) }
