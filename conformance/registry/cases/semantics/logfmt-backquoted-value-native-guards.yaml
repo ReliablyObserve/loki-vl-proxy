@@ -62,7 +62,7 @@ compare:
     (TestPresenceClassV2CopiesNotServed).
 gap:
   status: fixed
-  fixed_by: 'this branch (fix/presence-class-backquote); the PR number once it is opened'
+  fixed_by: '#2606'
   impact: explore-visible
   effort: S
   area: 'internal/proxy/ordered_json_presence_class.go presenceDirtyGuards; internal/proxy/response_key_fences.go mixedParserMetricResponseVersion'
