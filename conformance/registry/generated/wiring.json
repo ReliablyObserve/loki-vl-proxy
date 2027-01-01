@@ -3787,6 +3787,10 @@
       "test/e2e-compat/stream_grouped_parsers_test.go",
       "test/e2e-compat/vl_stream_grouped_checks_test.go"
     ],
+    "semantics/stream-label-names-one-read-per-request": [
+      "internal/proxy/plain_stream_labels_test.go",
+      "internal/proxy/stream_label_names_landing_test.go"
+    ],
     "semantics/stream-label-names-refresh-background": [
       "internal/proxy/stream_label_refresh_test.go"
     ],
@@ -4950,7 +4954,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1056,
+  "registry_items": 1057,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7613,7 +7617,8 @@
       "loki_api_v1_query",
       "loki_api_v1_query_range",
       "semantics/logfmt-count-by-level-windows",
-      "semantics/plain-name-after-parser-reads-stream-label"
+      "semantics/plain-name-after-parser-reads-stream-label",
+      "semantics/stream-label-names-one-read-per-request"
     ],
     "internal/proxy/plan_defect_test.go": [
       "loki_api_v1_tail",
@@ -8260,6 +8265,9 @@
     "internal/proxy/stream_label_names_cost_test.go": [
       "quality/query-range-settled-steps",
       "semantics/stream-label-names-renamed"
+    ],
+    "internal/proxy/stream_label_names_landing_test.go": [
+      "semantics/stream-label-names-one-read-per-request"
     ],
     "internal/proxy/stream_label_names_loki_replay_test.go": [
       "semantics/stream-label-names-renamed"
@@ -11184,7 +11192,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1372,
+  "tests_with_markers": 1373,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11397,5 +11405,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 731
+  "wired_items": 732
 }
