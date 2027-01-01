@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.510.1] - 2027-01-01
-
 ### Fixed
 
 - `sum(count_over_time({...} | json | logfmt | drop __error__, __error_details__ | K!="" [1m]))`, its `K="v"`, rate
@@ -19,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `caller="a.go:1"` answered a series where Loki answers none. A line holding a backquote is now read by the exact
   evaluator, like one holding an apostrophe, and answers cached before are not served (the mixed parser metric fence
   is now `@ordered-mixed-parser-metric-v3:`; registry `semantics/logfmt-backquoted-value-native-guards`).
+
+## [2.510.1] - 2027-01-01
+
+### Fixed
+
 - Explore no longer reuses a cached logs volume over `| logfmt` with a key filter (`K!=""`,
   `K="v"`, `K=~"re"`) that was cached before the backquoted-value fix of #2595. Such an
   answer could count a line like ``caller=`a.go:1` `` that Loki does not count. These
