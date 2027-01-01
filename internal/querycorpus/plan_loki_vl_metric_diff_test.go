@@ -902,7 +902,12 @@ func recordLokiAnswers(t *testing.T, queries []metricQuery, choices lokiChoiceSc
 		sets[i].MaxSeries = mq.maxSeries
 		sets[i].IngestNames = mq.fix.IngestNames
 		for _, r := range mq.reqs {
-			sets[i].Requests = append(sets[i].Requests, oraclerun.EngineRequest{ID: strconv.Itoa(i) + "/" + r.kind, Instant: r.instant, Form: r.form.Encode()})
+			// A Drilldown request carries Drilldown's tag to Loki too: it answers a series limit with a partial result.
+			var tags string
+			if r.drilldown {
+				tags = metricDrilldownTags
+			}
+			sets[i].Requests = append(sets[i].Requests, oraclerun.EngineRequest{ID: strconv.Itoa(i) + "/" + r.kind, Instant: r.instant, Form: r.form.Encode(), QueryTags: tags})
 		}
 	}
 	loki, err := oraclerun.LokiEngine(filepath.Join(root, "test", "oracle", "loki"), sets)

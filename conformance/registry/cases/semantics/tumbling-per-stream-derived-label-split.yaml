@@ -1,0 +1,51 @@
+id: semantics/tumbling-per-stream-derived-label-split
+title: A per-stream range aggregation at a window equal to the step answers two series for streams that differ only in a label the proxy derives
+pending: true
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Found next to semantics/without-pushdown-derived-label-merge. Two streams
+  that differ only in service_name, one pushed with it and one without it
+  (the proxy derives service_name from app on the read path), are one stream
+  in Loki, which derives service_name at ingest. A per-stream range
+  aggregation with no vector aggregation above it, e.g.
+  `count_over_time({app="uw"}[1m])` at a 60 s step over
+  `{app="uw",zone="x"}` and `{app="uw",service_name="uw",zone="x"}`, answers
+  two series with the same labels where Loki answers one, whose values add up
+  to Loki's. Measured with the VictoriaLogs emulator on the tumbling read,
+  with and without the `without` push-down; the same query on a sliding
+  window (range 3m, step 1m) answers Loki's single series.
+
+  Options, not measured yet: the same merge of the translated label sets the
+  push-down uses (internal/proxy/without_pushed_merge.go), named by the plan
+  for a bare range aggregation (a count, a byte sum and a sum of rates add;
+  every other range function needs its rows); or reading the tumbling answer
+  through the route the sliding window takes.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'count_over_time({env="production"}[5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '300'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: numeric
+  fields: [data.result]
+  expect: |
+    One series per Loki stream where the stored streams differ only in service_name.
+gap:
+  status: open
+  impact: explore-visible
+  visual: none
+  visual_reason: 'two lines of one legend in Explore; seen only with streams that differ in a derived label'
+  effort: M
+  area: 'internal/proxy/stats_json_stream.go translateStatsQRMetricFJ (the tumbling stats read of a bare range aggregation)'
+  loki: 'one series per stream label set, service_name derived at ingest'
+  proxy: 'one series per stored stream, two of one label set once service_name is derived'
+  planned_test: 'a recorded engine row next to TestWithoutPushedMergeMatchesRecordedLoki (internal/proxy) once fixed'
+  clusters: []

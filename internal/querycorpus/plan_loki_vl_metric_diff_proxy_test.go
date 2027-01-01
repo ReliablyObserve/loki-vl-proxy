@@ -382,6 +382,9 @@ type metricHandlerRun struct {
 	stepsReused int
 }
 
+// metricDrilldownTags is the X-Query-Tags of a request sent as Grafana Logs Drilldown sends it (metricRequest.drilldown).
+const metricDrilldownTags = "Source=grafana-lokiexplore-app"
+
 // runMetricHandler serves a request from a fresh proxy of the profile (every cache cold) in front of front.
 func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *metricFront) metricHandlerRun {
 	if front.upstream != "" {
@@ -490,7 +493,7 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		req := httptest.NewRequest(http.MethodGet, path+"?"+form.Encode(), nil)
 		req.Header.Set("X-Scope-OrgID", "0")
 		if mr.drilldown {
-			req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
+			req.Header.Set("X-Query-Tags", metricDrilldownTags)
 		}
 		if !front.racingProbes {
 			req = req.WithContext(proxy.WithDeterministicProbes(req.Context()))

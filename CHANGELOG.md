@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `caller="a.go:1"` answered a series where Loki answers none. A line holding a backquote is now read by the exact
   evaluator, like one holding an apostrophe, and answers cached before are not served (the mixed parser metric fence
   is now `@ordered-mixed-parser-metric-v3:`; registry `semantics/logfmt-backquoted-value-native-guards`).
+- Logs Drilldown's level volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
+  `K=~"re"`) now matches Loki on lines VictoriaLogs reads differently. A quoted value
+  that never closes, such as `caller="a.go:1 level=error`, no longer counts the line
+  under the level after the quote, and a repeated key no longer reads its last value.
+  A value in backquotes, such as ``caller=`a.go:1` ``, is read with its backquotes, as
+  Loki reads it, in Explore as well. These requests now take the route Explore already used, and their series limit
+  applies as the configured Drilldown limit mode says. Answers cached for these
+  Drilldown requests before the fix are not reused.
 - An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
   `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
   range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the
@@ -27,6 +35,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   misses. Those steps are read folded at once, beside their own bound count, without the witness and the handlers'
   answer that decide a window's route, since only steps read that way merge with the ones it holds; its answers and
   steps are kept under a key of their own, so no step kept before this change is read.
+- A `sum`, `count`, `max` or `min without (...)` over `count_over_time`, `bytes_over_time`, `rate` or `bytes_rate` with
+  a range equal to the step returns one series per label set when streams differ only in `service_name`, which the
+  proxy derives from `app` for a stream that has none. It returned two series with the same labels whose values added
+  up to Loki's. Cached answers from before are not reused.
+
+### Performance
+
+- A refresh of a logs volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
+  `K=~"re"`), in Explore or Logs Drilldown, no longer reads its whole window again to
+  learn whether every row stores its level. A window found to have no row without a
+  stored level is remembered like the parse-risk probes' windows
+  (`-parse-risk-probe-cache-ttl`), so a moved window checks only its new part and the
+  part younger than `-parse-risk-probe-settle`. Answers are unchanged: a row the check
+  misses is still found by the stored-level read, which then reads the level from the line.
+  A Logs Drilldown request of this shape sends no line-spelling check: its count marks the
+  lines the two parsers read differently itself, so it never waits for the check. An Explore
+  request whose check runs out of time (150 ms) no longer runs it again on every request: it
+  is left out for windows as long for `-parse-risk-probe-cache-ttl`.
 
 ## [2.507.0] - 2026-12-31
 
