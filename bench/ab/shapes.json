@@ -5363,6 +5363,36 @@
       "semantics/logfmt-filter-native-guards",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "LF4 drilldown count by detected_level, logfmt, presence filter",
+     "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | method!=\"\" [5m]))",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/logfmt-filter-native-guards",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LF5 drilldown count by detected_level, logfmt, presence filter of a key every line holds, range = step",
+     "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | provider!=\"\" [$__auto]))",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/logfmt-filter-native-guards",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LF6 count by detected_level, logfmt, presence filter of a key every line holds, range = step",
+     "query": "sum by (detected_level) (count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | provider!=\"\" [$__auto]))",
+     "covers": [
+      "semantics/logfmt-filter-native-guards",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },

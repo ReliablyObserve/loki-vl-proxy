@@ -29,6 +29,65 @@ why: |
   finished late. The metric replay also delays these probes under a virtual
   clock and checks the caller presence filter against the recorded Loki
   result on both VictoriaLogs v1.49.0 and v1.56.0, without retrying.
+
+  A Logs Drilldown request (X-Query-Tags Source=grafana-lokiexplore...) of
+  the same query did not reach the class: Drilldown's logfmt metrics kept the
+  native count, which reads the key and the level with VictoriaLogs'
+  unpack_logfmt. For `level=info msg=open caller="a.go:1 level=error` (a
+  quote that never closes) it found the key and the level after the quote,
+  so the line counted under error (4 per minute against Loki's 2); a repeated
+  key read its last value. Loki reads no pair from the open quote on and
+  keeps a repeated key's first value. Explore's request of the same query
+  answered Loki's series. A Drilldown range request of the class's shape now
+  takes Explore's route: the class where it admits the plan, the parse-risk
+  probe where it refuses it (a regexp that reads a space), and the series
+  limit cuts the merged answer as the request's limit mode says. Held by the
+  generated differential TestLogfmtFilterDrilldownMatchesLoki (the case's
+  lines and lines generated around the key from the neighbouring hazards;
+  count, rate, bytes and bytes rate; a regexp the class refuses; three steps;
+  with and without the Drilldown tag; lowering on and off; a series limit row
+  with Explore's 400 and Drilldown's partial answer; VictoriaLogs v1.49.0 and
+  v1.56.0).
+
+  A refresh read its whole window again: before its stats, a request whose
+  rows store their level asks for one row without a stored level, and an
+  unmatched ask reads every row of the window, on every request (on the A/B
+  stack the 24 h Drilldown refresh took 76 ms against the base's 5 ms once it
+  took the class's route; Explore's paid it already, 72-80 ms on both builds). A window found without such
+  a row is remembered like the parse-risk probes' windows, so a moved window
+  asks only its new part and the part younger than the settle horizon
+  (TestUnstoredLevelProbeRemembersACleanWindow). The ask only saves the
+  stored-level read's first attempt: a row it misses is found by that read,
+  which then reads the level from the line. TestUnstoredLevelProbeMissMatchesLoki
+  holds that to Loki's engine on VictoriaLogs v1.49.0 and v1.56.0: a window
+  remembered clean that holds such a row after all answers Loki's counts. The
+  Drilldown differential reads a refresh row per grid (a window five steps
+  later on the proxy that answered the earlier one, its extent cache on)
+  against Loki's answer for its own window.
+
+  A line-spelling check (the class's full parse-risk probe) that cannot finish
+  in its 150 ms grace held every request of a window longer than two hours
+  for the grace before its stats started, and ran again on the next one,
+  since a verdict that never came is not remembered: on the A/B stack the
+  24 h volume over a key every line holds (LF5, LF6) took about 155 ms on
+  every request, the Drilldown refresh against the base's 4 ms, and the 6 h
+  cold one 125-173 ms against the base's 49-68 ms. A Drilldown request now
+  sends no such check: the check keeps the route Explore's requests took
+  before the class (the row evaluator for a window whose lines read
+  differently), which a Drilldown request never had, and its route is the
+  class's alone, decided by the rows the guarded stats mark, whichever call
+  answers first (TestClassLegacyProbeLeavesDrilldownOut). An Explore request
+  still waits for the check, as before; one that ran out of time is
+  remembered for the probe cache TTL and left out for windows as long
+  (TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki: lines the parsers read
+  differently, Loki's engine, VictoriaLogs v1.49.0 and v1.56.0, Drilldown
+  and Explore). Every line spelling the check finds (28 of them: separators,
+  quotes, escapes, repeated keys, values outside printable ASCII, a key's
+  other spellings) is answered as Loki answers it by a Drilldown request that
+  sends no check (TestLogfmtDrilldownProbeSpellingsMatchLoki, the same
+  engines). It found one the guards missed: a value in backquotes, which
+  VictoriaLogs unquotes and Loki does not; the quote guard now marks a line
+  holding a backquote as it marks one holding an apostrophe.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -49,19 +108,21 @@ compare:
   mode: exact
   fields: [status, series_labels, values]
   expect: |
-    HTTP 200 with Loki's series and values, dirty rows included. Unit proof
-    against Loki's own answers: TestLogfmtFilterClassGuardsMatchRecordedLoki.
+    HTTP 200 with Loki's series and values, dirty rows included, with or
+    without the Drilldown tag. Unit proof against Loki's own answers:
+    TestLogfmtFilterClassGuardsMatchRecordedLoki,
+    TestLogfmtFilterDrilldownMatchesLoki.
     Real Loki 3.7.10: TestCompat_Issue1937ShapesLikeLoki (shapes i-ne and i-re).
 gap:
   status: fixed
-  note: 'Reported in issue #2118.'
+  note: 'Reported in issue #2118. First fixed for Explore in #2130; #2595 fixes Logs Drilldown.'
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestCompat_Issue1937ShapesLikeLoki'
-  fixed_by: "#2130"
+  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestClassLegacyProbeLeavesDrilldownOut, TestLogfmtDrilldownProbeSpellingsMatchLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
+  fixed_by: "#2595"
   clusters: []
   visual: none
   visual_reason: 'the answer is the same series and values; the visual proof is the real-Grafana timing table in the pull request'
