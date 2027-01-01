@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A request now reads the tenant's stream label names once. A cold replica lists them in the background when its first
+  request starts, and that listing could land while the request ran. The keys the request made before it landed then
+  named one translation and the keys it made after named another, so a nested or missing-range part could keep its
+  answers under keys the request itself did not use. Which entries a later request found depended on that timing,
+  and so did the reads it sent to VictoriaLogs. Every key and translation of one request now reads the names its first
+  read saw; the next request reads the names the listing stored. The key format is unchanged (registry
+  `semantics/stream-label-names-one-read-per-request`). This also ends the flaky failures of the recorded
+  `TestNestedBusyWithoutMatchesLoki` replay, which sometimes sent VictoriaLogs a read it had never recorded.
 - An aggregation over a `without` aggregation of a bare `| logfmt` count, rate or byte count, such as
   `max by (path) (sum without (pod, tx) (count_over_time({app="gs"} | logfmt [1m])))`, now answers Loki's series on a
   range request whose window holds more than 2,000 distinct lines. Such a window answered one `{}` series with the

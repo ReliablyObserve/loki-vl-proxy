@@ -24,6 +24,9 @@ type requestRouting struct {
 	// aliases memoises the request's label translator view (labelsFor), so every
 	// step of one request reads the same learned aliases.
 	aliases *aliasViewMemo
+	// streamNames holds the tenant's stream label names the request read first (tenantStreamLabelNames), so every
+	// key and translation of one request reads the same names.
+	streamNames *streamLabelNamesView
 }
 
 func (p *Proxy) routingForContext(ctx context.Context) requestRouting {
@@ -50,6 +53,7 @@ func (p *Proxy) withRequestScope(r *http.Request) *http.Request {
 		// A request scoped again (a handler after the middleware) keeps its view; a part of a multi-tenant request
 		// gets its own.
 		routing.aliases = &aliasViewMemo{}
+		routing.streamNames = &streamLabelNamesView{}
 	}
 	r = r.WithContext(context.WithValue(r.Context(), requestRoutingKey{}, routing))
 	r = withOrgID(r)
