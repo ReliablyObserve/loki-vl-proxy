@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.510.2] - 2027-01-01
-
 ### Fixed
 
 - `sum(count_over_time({...} | json | logfmt | drop __error__, __error_details__ | K!="" [1m]))`, its `K="v"`, rate
@@ -19,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `caller="a.go:1"` answered a series where Loki answers none. A line holding a backquote is now read by the exact
   evaluator, like one holding an apostrophe, and answers cached before are not served (the mixed parser metric fence
   is now `@ordered-mixed-parser-metric-v3:`; registry `semantics/logfmt-backquoted-value-native-guards`).
+
+## [2.510.2] - 2027-01-01
+
+### Fixed
+
 - A request now reads the tenant's stream label names once. A cold replica lists them in the background when its first
   request starts, and that listing could land while the request ran. The keys the request made before it landed then
   named one translation and the keys it made after named another, so a nested or missing-range part could keep its
