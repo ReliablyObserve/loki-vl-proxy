@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.510.1] - 2027-01-01
-
 ### Fixed
 
 - A request now reads the tenant's stream label names once. A cold replica lists them in the background when its first
@@ -19,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read saw; the next request reads the names the listing stored. The key format is unchanged (registry
   `semantics/stream-label-names-one-read-per-request`). This also ends the flaky failures of the recorded
   `TestNestedBusyWithoutMatchesLoki` replay, which sometimes sent VictoriaLogs a read it had never recorded.
+
+## [2.510.1] - 2027-01-01
+
+### Fixed
+
 - Explore no longer reuses a cached logs volume over `| logfmt` with a key filter (`K!=""`,
   `K="v"`, `K=~"re"`) that was cached before the backquoted-value fix of #2595. Such an
   answer could count a line like ``caller=`a.go:1` `` that Loki does not count. These
