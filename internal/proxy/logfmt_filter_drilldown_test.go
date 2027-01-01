@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -11,8 +12,8 @@ import (
 const logfmtFilterDrilldownTags = "Source=grafana-lokiexplore-app"
 
 // The fence of the Drilldown class route fires on every Logs Drilldown range request whose compiled plan has the
-// logfmt filter class's shape, whatever the spelling, and on the range sites only: a request without the Drilldown
-// tag, and an instant site, keep their key.
+// logfmt filter class's shape, whatever the spelling, and the guards fence on every other range request of that shape.
+// Each fires on the range sites only and on its own clients only: an instant site keeps its key.
 //
 // conformance: semantics/logfmt-filter-native-guards, cache-response-key-versions
 func FuzzLogfmtFilterDrilldownFence(f *testing.F) {
@@ -36,13 +37,18 @@ func FuzzLogfmtFilterDrilldownFence(f *testing.F) {
 		tagged.Header.Set("X-Query-Tags", logfmtFilterDrilldownTags)
 		plain := httptest.NewRequest("GET", "/", nil)
 		for _, site := range []responseKeySite{responseKeyLogWindowShape, responseKeyCompatQuery} {
-			if strings.Contains(responseKeyFences(tagged, q, site), logfmtFilterDrilldownResponseVersion) {
-				t.Fatalf("%q: the Drilldown fence fires at the instant site %d", q, site)
+			for _, r := range []*http.Request{tagged, plain} {
+				if got := responseKeyFences(r, q, site); strings.Contains(got, logfmtFilterDrilldownResponseVersion) || strings.Contains(got, logfmtFilterGuardsResponseVersion) {
+					t.Fatalf("%q: a logfmt filter class fence fires at the instant site %d", q, site)
+				}
 			}
 		}
 		for _, site := range []responseKeySite{responseKeyCompatQueryRange, responseKeyInnerQueryRange} {
 			if strings.Contains(responseKeyFences(plain, q, site), logfmtFilterDrilldownResponseVersion) {
 				t.Fatalf("%q: the Drilldown fence fires on a request without the Drilldown tag at site %d", q, site)
+			}
+			if strings.Contains(responseKeyFences(tagged, q, site), logfmtFilterGuardsResponseVersion) {
+				t.Fatalf("%q: the guards fence fires on a Drilldown request at site %d", q, site)
 			}
 		}
 		plan, ok := compileOrderedMetric(fenceVariablesResolved(q), true)
@@ -52,6 +58,9 @@ func FuzzLogfmtFilterDrilldownFence(f *testing.F) {
 		for _, site := range []responseKeySite{responseKeyCompatQueryRange, responseKeyInnerQueryRange} {
 			if !strings.Contains(responseKeyFences(tagged, q, site), logfmtFilterDrilldownResponseVersion) {
 				t.Fatalf("%q: the plan has the class's shape, the Drilldown fence does not fire at site %d", q, site)
+			}
+			if !strings.Contains(responseKeyFences(plain, q, site), logfmtFilterGuardsResponseVersion) {
+				t.Fatalf("%q: the plan has the class's shape, the guards fence does not fire at site %d", q, site)
 			}
 		}
 	})

@@ -88,6 +88,16 @@ why: |
   engines). It found one the guards missed: a value in backquotes, which
   VictoriaLogs unquotes and Loki does not; the quote guard now marks a line
   holding a backquote as it marks one holding an apostrophe.
+
+  An Explore request whose check ran out of time was answered by the guarded
+  stats alone, so before that fix it counted a backquoted value Loki keeps,
+  and cached that answer. The range answers of the class's shape are kept
+  under new response keys: a Drilldown request's under the Drilldown fence,
+  every other request's under the guards fence, so no answer cached before the
+  fix is served, on a replica or from a peer
+  (TestLogfmtFilterClassFencesDoNotServeAnOldCachedAnswer,
+  FuzzLogfmtFilterDrilldownFence,
+  TestFleet_LogfmtFilterDrilldownAnswerReachesPeers for both clients).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -121,7 +131,7 @@ gap:
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestClassLegacyProbeLeavesDrilldownOut, TestLogfmtDrilldownProbeSpellingsMatchLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
+  planned_test: 'TestLogfmtFilterClassFencesDoNotServeAnOldCachedAnswer, TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestLogfmtFilterDrilldownMatchesLoki, TestUnstoredLevelProbeRemembersACleanWindow, TestUnstoredLevelProbeMissMatchesLoki, TestSlowLegacyProbeIsNotRepeatedAndMatchesLoki, TestClassLegacyProbeLeavesDrilldownOut, TestLogfmtDrilldownProbeSpellingsMatchLoki, TestFleet_LogfmtFilterDrilldownAnswerReachesPeers, TestCompat_Issue1937ShapesLikeLoki'
   fixed_by: "#2595"
   clusters: []
   visual: none

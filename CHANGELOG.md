@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read saw; the next request reads the names the listing stored. The key format is unchanged (registry
   `semantics/stream-label-names-one-read-per-request`). This also ends the flaky failures of the recorded
   `TestNestedBusyWithoutMatchesLoki` replay, which sometimes sent VictoriaLogs a read it had never recorded.
+- Explore no longer reuses a cached logs volume over `| logfmt` with a key filter (`K!=""`,
+  `K="v"`, `K=~"re"`) that was cached before the backquoted-value fix of #2595. Such an
+  answer could count a line like ``caller=`a.go:1` `` that Loki does not count. These
+  requests now read the window again once after the upgrade.
 - Logs Drilldown's level volume over `| logfmt` with a key filter (`K!=""`, `K="v"`,
   `K=~"re"`) now matches Loki on lines VictoriaLogs reads differently. A quoted value
   that never closes, such as `caller="a.go:1 level=error`, no longer counts the line

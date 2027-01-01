@@ -294,6 +294,10 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// The window bounds fence (semantics/query-range-window-last-nanosecond) ends the range chains.
 			oldCompatRange += windowBoundsResponseKeyVersion(r, query)
 			oldInner += windowBoundsResponseKeyVersion(r, query)
+			// The logfmt filter guards fence (semantics/logfmt-filter-native-guards) follows it on the range chains.
+			guards := logfmtFilterGuardsFence(r, query, containsWord(query, "logfmt", spelledOtherwise(query)), responseKeyInnerQueryRange)
+			oldCompatRange += guards
+			oldInner += guards
 			if got := responseKeyFences(r, query, responseKeyCompatQuery); got != oldCompatQuery {
 				t.Errorf("compat query fences differ for %q (%s): got %q want %q", query, shape.name, got, oldCompatQuery)
 			}
@@ -313,7 +317,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
 				rootSumIdentityResponseVersion,
-				listedLogfmtRowResponseVersion, windowBoundsResponseVersion, lineFilterChainResponseVersion,
+				listedLogfmtRowResponseVersion, windowBoundsResponseVersion, lineFilterChainResponseVersion, logfmtFilterGuardsResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -350,7 +354,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, levelAfterStageResponseVersion,
 		otelLabelAfterParserResponseVersion,
 		orderedLogfmtEvaluatorResponseVersion, storedSpellingResponseVersion, rootSumIdentityResponseVersion,
-		lineFilterChainResponseVersion,
+		lineFilterChainResponseVersion, logfmtFilterGuardsResponseVersion,
 	} {
 		if !fired[f] {
 			t.Errorf("no corpus query fires %s: the differential does not cover it", f)
