@@ -846,10 +846,13 @@ jobs:
           # while it ran, so the branch never starts from an old main. It runs
           # the scripts main has now, which are the ones this run started from
           # or newer. Entries that were reworded after the tag are listed in the
-          # pull request body and in the job summary.
-          if ! python3 scripts/ci/release_metadata.py prepare --version "${VERSION}" \
-              --tests "${TEST_COUNT}" --coverage "${COVERAGE_PCT}" --lines "${CODE_LINES}" \
-              --github-output "$GITHUB_OUTPUT" --body-file "${RUNNER_TEMP}/metadata-body.md"; then
+          # pull request body and in the job summary. The command is standard
+          # library only: it is built from the tree checked out here, with no
+          # module download and without the token in the build's environment.
+          if ! { env -u GH_TOKEN GOPROXY=off GOTOOLCHAIN=local go build -o "${RUNNER_TEMP}/releasebot" ./test/releasebot \
+              && "${RUNNER_TEMP}/releasebot" prepare --version "${VERSION}" \
+                --tests "${TEST_COUNT}" --coverage "${COVERAGE_PCT}" --lines "${CODE_LINES}" \
+                --github-output "$GITHUB_OUTPUT" --body-file "${RUNNER_TEMP}/metadata-body.md"; }; then
             echo "::warning::Unable to push the release metadata branch. Skipping metadata PR automation for this release."
             echo "::warning::Verify RELEASE_PR_TOKEN permissions (contents:write and pull_requests:write) to re-enable metadata sync automation."
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
@@ -914,8 +917,10 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
         run: |
           # The newest metadata branch files every release section main lacks,
-          # so an older open one has nothing left to add.
-          python3 scripts/ci/release_metadata.py refresh || echo "::warning::could not refresh the release metadata pull requests"
+          # so an older open one has nothing left to add. The step above left the
+          # tree on main's tip, so the command is built again from what is there.
+          { env -u GH_TOKEN GOPROXY=off GOTOOLCHAIN=local go build -o "${RUNNER_TEMP}/releasebot" ./test/releasebot \
+            && "${RUNNER_TEMP}/releasebot" refresh; } || echo "::warning::could not refresh the release metadata pull requests"
 
   # A release metadata pull request is generated against the main it was made
   # from. Any later push to main leaves it behind, and branch protection merges
@@ -942,6 +947,12 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: "1.27.5"
+          # No restored cache in a job that holds the bot token.
+          cache: false
+
       - name: Bring the open release metadata pull request up to date with main
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
@@ -951,4 +962,5 @@ jobs:
             echo "RELEASE_PR_TOKEN is not configured; nothing to refresh"
             exit 0
           fi
-          python3 scripts/ci/release_metadata.py refresh
+          env -u GH_TOKEN GOPROXY=off GOTOOLCHAIN=local go build -o "${RUNNER_TEMP}/releasebot" ./test/releasebot
+          "${RUNNER_TEMP}/releasebot" refresh

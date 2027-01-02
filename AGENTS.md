@@ -912,6 +912,10 @@ conflicted whenever either merged.
   on a push, stale owned files are "regeneration pending" while that pull request is open and younger than a day,
   and the conformance job fails when no bot pull request holds them or it is older (the regenerate workflow is red
   on the same age).
+- The bot's pull request, its 24-hour check and the release metadata branch are kept by `test/releasebot`, a
+  standard-library Go command the workflows build without the token (`GOPROXY=off GOTOOLCHAIN=local`). Its runs are
+  held to transcripts of every `git`, `bash` and `gh` call in `test/releasebot/testdata`; a change of behaviour
+  changes a transcript (`RELEASEBOT_RECORD=1` writes them), and the review reads that difference.
 - The generated files a pull request's own tests read stay committed and strict (`generated_files.STRICT`: the
   proxy's error sites, the VictoriaLogs surface, the AST links), and so does
   every file a generator outside the gate writes (`error_registry.py`, the daily report's verified numbers).

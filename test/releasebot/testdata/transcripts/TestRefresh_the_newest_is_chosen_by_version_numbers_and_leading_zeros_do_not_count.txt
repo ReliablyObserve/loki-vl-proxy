@@ -1,0 +1,42 @@
+$ releasebot refresh
+exit 0
+-- stdout
+#101: regenerated release/metadata-v02.062.001 on main 2a7feac4 as 3f270473a232344179154d9bc73397270c0d538c
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--state","open","--limit","100","--json","number,headRefName,author,isCrossRepository"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","origin","release/metadata-v02.062.001:refs/remotes/origin/release/metadata-v02.062.001"]
+["git [GH_TOKEN]","reset","--hard","-q","2a7feac4a966f38a5630ce98195288a5e8d239f3"]
+["bash [GH_TOKEN]","$SCRIPTS/sync_release_metadata.sh","2.62.1","","","","",".","o/r"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","log","-1","--format=%cd","--date=format-local:%Y-%m-%d","v2.62.1"]
+["git [GH_TOKEN]","show","v2.62.0:CHANGELOG.md"]
+["git [GH_TOKEN]","show","v2.62.1:CHANGELOG.md"]
+["git [GH_TOKEN]","diff","--name-only","--","CHANGELOG.md","README.md","docs/observability.md","charts/loki-vl-proxy/Chart.yaml"]
+["git [GH_TOKEN]","show","origin/release/metadata-v02.062.001:README.md"]
+["git [GH_TOKEN]","diff","--name-only","--","CHANGELOG.md","README.md","docs/observability.md","charts/loki-vl-proxy/Chart.yaml"]
+["git [GH_TOKEN]","diff","--quiet","origin/release/metadata-v02.062.001","--","CHANGELOG.md","README.md","docs/observability.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["bash [GH_TOKEN]","$BIN/commit_via_api.sh","o/r","release/metadata-tmp-2.62.1","2a7feac4a966f38a5630ce98195288a5e8d239f3","docs: sync release metadata for v2.62.1","CHANGELOG.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","repos/o/r/git/ref/heads/release/metadata-v02.062.001"]
+["gh [GH_TOKEN]","api","-X","PATCH","repos/o/r/git/refs/heads/release/metadata-v02.062.001","-f","sha=3f270473a232344179154d9bc73397270c0d538c","-F","force=true"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["gh [GH_TOKEN]","pr","view","101","--repo","o/r","--json","state"]
+["gh [GH_TOKEN]","pr","close","100","--repo","o/r","--delete-branch","--comment","Superseded by #101, which files every release section main lacks."]
+["gh [GH_TOKEN]","pr","close","102","--repo","o/r","--delete-branch","--comment","Superseded by #101, which files every release section main lacks."]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/heads/release/metadata-v02.062.001 3f270473a232344179154d9bc73397270c0d538c
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- pull requests
+[{"number":100,"headRefName":"release/metadata-v2.9.0","state":"CLOSED","author":{"login":"szibis"},"isCrossRepository":false},{"number":101,"headRefName":"release/metadata-v02.062.001","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false},{"number":102,"headRefName":"release/metadata-v2.62.0","state":"CLOSED","author":{"login":"szibis"},"isCrossRepository":false}]
+-- closed
+100
+102
+-- working tree
+M CHANGELOG.md
+ M charts/loki-vl-proxy/Chart.yaml

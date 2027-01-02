@@ -1,0 +1,46 @@
+$ releasebot publish-generated --root $ROOT/work --base 2e3a2242e061cd8acdba04d554369ee5572ecc13 --changed-from $ROOT/changed.txt --run-url https://example.invalid/run/1
+exit 0
+-- stdout
+regenerated files committed as b2995967c0da227f8460ad97dfe0827139644491 on bot/regenerate-generated (main 2e3a2242e0)
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/bot/regenerate-generated-next"]
+["bash [GH_TOKEN]","$BIN/commit_via_api.sh","o/r","bot/regenerate-generated-next","2e3a2242e061cd8acdba04d554369ee5572ecc13","docs: regenerate the generated reports on main","conformance/reports/census.md"]
+["gh [GH_TOKEN]","api","repos/o/r/git/ref/heads/bot/regenerate-generated"]
+["gh [GH_TOKEN]","api","-X","POST","repos/o/r/git/refs","-f","ref=refs/heads/bot/regenerate-generated","-f","sha=b2995967c0da227f8460ad97dfe0827139644491"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/bot/regenerate-generated-next"]
+["gh [GH_TOKEN]","pr","create","--repo","o/r","--base","main","--head","bot/regenerate-generated","--title","docs: regenerate the generated reports on main","--body-file","$ROOT/work/.regenerate-body.md"]
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+["gh [GH_TOKEN]","pr","merge","200","--repo","o/r","--auto","--squash"]
+-- origin refs
+refs/heads/bot/regenerate-generated b2995967c0da227f8460ad97dfe0827139644491
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- pull requests
+[{"number":200,"headRefName":"bot/regenerate-generated","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false,"createdAt":"2026-11-03T12:00:00Z"}]
+$ releasebot publish-generated --root $ROOT/work --base 2e3a2242e061cd8acdba04d554369ee5572ecc13 --changed-from $ROOT/changed.txt --run-url https://example.invalid/run/1
+exit 0
+-- stdout
+::warning::bot/regenerate-generated could not be moved; deleting it and creating it again
+regenerated files committed as 80537ee697b8aa60c0bf0c09d75076a04b75c43a on bot/regenerate-generated (main 2e3a2242e0)
+::warning::could not arm auto-merge on #201; enable it by hand
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/bot/regenerate-generated-next"]
+["bash [GH_TOKEN]","$BIN/commit_via_api.sh","o/r","bot/regenerate-generated-next","2e3a2242e061cd8acdba04d554369ee5572ecc13","docs: regenerate the generated reports on main","conformance/reports/census.md"]
+["gh [GH_TOKEN]","api","repos/o/r/git/ref/heads/bot/regenerate-generated"]
+["gh [GH_TOKEN]","api","-X","PATCH","repos/o/r/git/refs/heads/bot/regenerate-generated","-f","sha=80537ee697b8aa60c0bf0c09d75076a04b75c43a","-F","force=true"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/bot/regenerate-generated"]
+["gh [GH_TOKEN]","api","-X","POST","repos/o/r/git/refs","-f","ref=refs/heads/bot/regenerate-generated","-f","sha=80537ee697b8aa60c0bf0c09d75076a04b75c43a"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/bot/regenerate-generated-next"]
+["gh [GH_TOKEN]","pr","create","--repo","o/r","--base","main","--head","bot/regenerate-generated","--title","docs: regenerate the generated reports on main","--body-file","$ROOT/work/.regenerate-body.md"]
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+["gh [GH_TOKEN]","pr","merge","201","--repo","o/r","--auto","--squash"]
+-- origin refs
+refs/heads/bot/regenerate-generated 80537ee697b8aa60c0bf0c09d75076a04b75c43a
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- pull requests
+[{"number":200,"headRefName":"bot/regenerate-generated","state":"CLOSED","author":{"login":"szibis"},"isCrossRepository":false,"createdAt":"2026-11-03T12:00:00Z"},{"number":201,"headRefName":"bot/regenerate-generated","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false,"createdAt":"2026-11-03T12:00:00Z"}]

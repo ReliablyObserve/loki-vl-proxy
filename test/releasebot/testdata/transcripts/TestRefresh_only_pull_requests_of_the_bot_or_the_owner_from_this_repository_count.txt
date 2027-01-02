@@ -1,0 +1,12 @@
+$ releasebot refresh
+exit 0
+-- stdout
+no open release metadata pull request
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--state","open","--limit","100","--json","number,headRefName,author,isCrossRepository"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- pull requests
+[{"number":100,"headRefName":"release/metadata-v2.62.1","state":"OPEN","author":{"login":"someone-else"},"isCrossRepository":false},{"number":101,"headRefName":"release/metadata-v2.62.1","state":"OPEN","author":{"login":"reliablyobserve-bot[bot]"},"isCrossRepository":false},{"number":102,"headRefName":"release/metadata-v2.62.1","state":"OPEN","author":{"login":"szİbis"},"isCrossRepository":false},{"number":103,"headRefName":"release/metadata-v2.62.1","state":"OPEN","author":{"login":"github-actions[bot]"},"isCrossRepository":false},{"number":104,"headRefName":"release/metadata-v2.62.1","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":true},{"number":105,"headRefName":"release/metadata-v2.62.1-rc1","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false},{"number":106,"headRefName":"release/metadata-v2.62","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false},{"number":107,"headRefName":"x/release/metadata-v2.62.1","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false},{"number":108,"headRefName":"release/metadata-tmp-2.62.1","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false}]

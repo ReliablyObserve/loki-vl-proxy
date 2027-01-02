@@ -642,7 +642,7 @@ JOB_MAP = [
         "scripts/ci/tests/**", "scripts/ci/check_changelog_pr.py", "scripts/ci/cancel_conflicted_pr_runs.py",
         "scripts/ci/collect_release_assets.sh", "scripts/ci/commit_via_api.sh",
         "scripts/ci/extract_changelog_section.sh", "scripts/ci/fetch_ghcr_pulls.sh",
-        "scripts/ci/changelog_release.py", "scripts/ci/release_plan.py", "scripts/ci/release_metadata.py",
+        "scripts/ci/changelog_release.py", "scripts/ci/release_plan.py",
         "scripts/ci/scan_release_image.sh",
         "scripts/ci/sync_release_metadata.sh", "scripts/ci/sync_observability_assets.sh",
         "scripts/ci/validate_compose.sh", "scripts/ci/validate_helm_flags.sh",

@@ -1,0 +1,13 @@
+$ releasebot pending-generated --now 2026-12-12T12:00:00Z
+exit 1
+-- stdout
+::error::#1100 has held the regenerated files since 2026-12-11T08:00:00Z, more than 24 hours: approve and merge it (main's generated files are stale until then)
+::error::#1200 has held the regenerated files since 2026-12-11T08:00:00Z, more than 24 hours: approve and merge it (main's generated files are stale until then)
+::error::#1300 has held the regenerated files since 2026-12-11T08:00:00Z, more than 24 hours: approve and merge it (main's generated files are stale until then)
+::error::#1400 has held the regenerated files since 2026-12-11T08:00:00Z, more than 24 hours: approve and merge it (main's generated files are stale until then)
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13

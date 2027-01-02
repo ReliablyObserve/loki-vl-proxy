@@ -1,0 +1,30 @@
+$ releasebot refresh
+exit 1
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--state","open","--limit","100","--json","number,headRefName,author,isCrossRepository"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","origin","release/metadata-v2.99.0:refs/remotes/origin/release/metadata-v2.99.0"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- pull requests
+[{"number":100,"headRefName":"release/metadata-v2.62.1","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false},{"number":101,"headRefName":"release/metadata-v2.99.0","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false}]
+$ releasebot refresh
+exit 1
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--state","open","--limit","100","--json","number,headRefName,author,isCrossRepository"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","origin","release/metadata-v2.99.0:refs/remotes/origin/release/metadata-v2.99.0"]
+["git [GH_TOKEN]","reset","--hard","-q","2a7feac4a966f38a5630ce98195288a5e8d239f3"]
+["bash [GH_TOKEN]","$SCRIPTS/sync_release_metadata.sh","2.99.0","","","","",".","o/r"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/heads/release/metadata-v2.99.0 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- pull requests
+[{"number":100,"headRefName":"release/metadata-v2.62.1","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false},{"number":101,"headRefName":"release/metadata-v2.99.0","state":"OPEN","author":{"login":"szibis"},"isCrossRepository":false}]

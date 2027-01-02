@@ -1,0 +1,16 @@
+$ releasebot publish-generated --root $ROOT/work --base 2e3a2242e061cd8acdba04d554369ee5572ecc13 --changed-from $ROOT/changed.txt --run-url https://example.invalid/run/1
+exit 1
+-- stdout
+::error::RELEASE_PR_TOKEN is not configured: the regenerated files cannot be published (1 changed)
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+$ releasebot publish-generated --root $ROOT/work --base 2e3a2242e061cd8acdba04d554369ee5572ecc13 --changed-from $ROOT/changed.txt --run-url https://example.invalid/run/1
+exit 0
+-- stdout
+nothing to regenerate; RELEASE_PR_TOKEN is not configured, so no bot pull request can be open
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13

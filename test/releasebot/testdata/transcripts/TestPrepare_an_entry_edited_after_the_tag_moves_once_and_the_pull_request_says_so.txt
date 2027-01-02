@@ -1,0 +1,44 @@
+$ releasebot prepare --version 2.62.1 --body-file $ROOT/body.md
+exit 0
+-- stdout
+::warning::v2.62.1: `- A.` was reworded or extended in [Unreleased] after the tag; it is filed with its current text
+release metadata commit e96730570fc359e10243884a48cf90e7f96bbce3 on release/metadata-v2.62.1, on main 2b5d4720 (attempt 1)
+-- calls
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN]","reset","--hard","-q","2b5d4720aec429eb56912b53e9c9688ff41f874d"]
+["bash [GH_TOKEN]","$SCRIPTS/sync_release_metadata.sh","2.62.1","","","","",".","o/r"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","log","-1","--format=%cd","--date=format-local:%Y-%m-%d","v2.62.1"]
+["git [GH_TOKEN]","show","v2.62.0:CHANGELOG.md"]
+["git [GH_TOKEN]","show","v2.62.1:CHANGELOG.md"]
+["git [GH_TOKEN]","diff","--name-only","--","CHANGELOG.md","README.md","docs/observability.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["bash [GH_TOKEN]","$BIN/commit_via_api.sh","o/r","release/metadata-tmp-2.62.1","2b5d4720aec429eb56912b53e9c9688ff41f874d","docs: sync release metadata for v2.62.1","CHANGELOG.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","repos/o/r/git/ref/heads/release/metadata-v2.62.1"]
+["gh [GH_TOKEN]","api","-X","POST","repos/o/r/git/refs","-f","ref=refs/heads/release/metadata-v2.62.1","-f","sha=e96730570fc359e10243884a48cf90e7f96bbce3"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+-- origin refs
+refs/heads/main 2b5d4720aec429eb56912b53e9c9688ff41f874d
+refs/heads/release/metadata-v2.62.1 e96730570fc359e10243884a48cf90e7f96bbce3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- pull requests
+null
+-- working tree
+M CHANGELOG.md
+ M charts/loki-vl-proxy/Chart.yaml
+-- body.md
+Sync release metadata files for v2.62.1 after the automated release:
+
+- CHANGELOG: the entries the tags shipped move into their sections; entries added since stay in Unreleased
+- Helm chart version and appVersion
+- README release badges
+
+Entries that needed a decision (check the CHANGELOG sections before merging):
+
+- v2.62.1: `- A.` was reworded or extended in [Unreleased] after the tag; it is filed with its current text

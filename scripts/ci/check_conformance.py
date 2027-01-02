@@ -61,7 +61,7 @@ after the generators reads fresh data, reports the stale ones without failing, a
 when it ends. --generated strict (the regenerate workflow, or a check by hand) fails on them like on every other
 generated file. The generated files a pull request's own tests read (generated_files.STRICT) fail in both modes.
 
-On a push to main, ci.yaml writes the pending list (--pending-out) and regenerate_generated.py pending fails the run
+On a push to main, ci.yaml writes the pending list (--pending-out) and releasebot pending-generated fails the run
 when it is not empty and no bot pull request holds it, or the bot pull request is older than a day.
 
 Usage:
@@ -304,7 +304,7 @@ def main():
                              "never a failure, and put back at the end; strict: a stale one fails")
     parser.add_argument("--pending-out", metavar="FILE",
                         help="write the owned files that differ from the committed copy here, one per line (main's CI "
-                             "hands them to regenerate_generated.py pending)")
+                             "hands them to releasebot pending-generated)")
     args = parser.parse_args()
     saved = snapshot(generated_files.owned_paths()) if args.generated == "pending" else {}
     try:

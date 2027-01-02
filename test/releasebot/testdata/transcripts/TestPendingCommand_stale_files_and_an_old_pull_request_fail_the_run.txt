@@ -1,0 +1,60 @@
+$ releasebot pending-generated --now 2026-12-12T12:00:00Z --pending-files $ROOT/pending.txt
+exit 1
+-- stdout
+::error::#7 has held the regenerated files since 2026-12-11T08:00:00Z, more than 24 hours: approve and merge it (main's generated files are stale until then)
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+$ releasebot pending-generated --now 2026-12-12T12:00:00Z
+exit 1
+-- stdout
+::error::#7 has held the regenerated files since 2026-12-11T08:00:00Z, more than 24 hours: approve and merge it (main's generated files are stale until then)
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+$ releasebot pending-generated --now 2026-12-12T12:00:00Z --max-age-hours 48
+exit 0
+-- stdout
+no regenerate pull request older than 48 hours
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+$ releasebot pending-generated --now 2026-12-12T12:00:00Z --max-age-hours 1.5
+exit 1
+-- stdout
+::error::#7 has held the regenerated files since 2026-12-11T08:00:00Z, more than 1.5 hours: approve and merge it (main's generated files are stale until then)
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+$ releasebot pending-generated --now 2026-12-12T12:00:00Z --pending-files $ROOT/pending.txt
+exit 1
+-- stdout
+::error::2 generated file(s) are stale on main and no bot/regenerate-generated pull request is open: see the last run of .github/workflows/regenerate-generated.yaml (conformance/reports/census.md, README.md)
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+$ releasebot pending-generated --now 2026-12-12T12:00:00Z
+exit 0
+-- stdout
+no regenerate pull request older than 24 hours
+-- calls
+["gh [GH_TOKEN]","pr","list","--repo","o/r","--base","main","--head","bot/regenerate-generated","--state","open","--json","number,headRefName,author,isCrossRepository,createdAt"]
+-- origin refs
+refs/heads/main 2a7feac4a966f38a5630ce98195288a5e8d239f3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
