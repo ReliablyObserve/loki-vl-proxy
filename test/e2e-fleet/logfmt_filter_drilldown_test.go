@@ -46,8 +46,13 @@ func logfmtFilterAnswerReachesPeers(t *testing.T, rf int, name string, drilldown
 	app := fmt.Sprintf("lf-%s-%d", name, time.Now().UnixNano())
 	s0 := time.Now().UTC().Truncate(time.Hour).Add(-9 * time.Hour)
 	ingestLogfmtFilterFixture(t, app, s0)
-	query := fmt.Sprintf(`sum by (detected_level) (count_over_time({app="%s"} | logfmt | caller!="" [1m]))`, app)
 	from, to := s0.Add(30*time.Minute), s0.Add(90*time.Minute)
+	// The comparison below repeats one query_range until Loki matches, and Loki's results cache can keep an answer it
+	// gave before it held the fixture. So wait for the lines first, without asking that query: on the instant path,
+	// then on the range metric path.
+	waitLokiSourceCount(t, fmt.Sprintf(`{app=%q}`, app), "2h", s0.Add(2*time.Hour), 2*3600)
+	waitLokiRangeCount(t, app, from, to)
+	query := fmt.Sprintf(`sum by (detected_level) (count_over_time({app="%s"} | logfmt | caller!="" [1m]))`, app)
 	params := fleetRange(from, to)
 	params.Set("query", query)
 	params.Set("step", "60")
@@ -134,6 +139,43 @@ func logfmtFilterAnswerReachesPeers(t *testing.T, rf int, name string, drilldown
 		t.Fatal("replica a after every cache was lost: no VictoriaLogs read")
 	}
 	requireSameMatrix(t, "rebuilt against the first answer", rebuilt, first)
+}
+
+// waitLokiRangeCount waits until a range metric query to Loki counts every line of app from from to to, one a
+// second: a young Loki can answer that path with nothing while its instant queries already see the lines. Every poll
+// asks with a matcher of its own, so none reads what the results cache kept for an earlier one.
+func waitLokiRangeCount(t *testing.T, app string, from, to time.Time) {
+	t.Helper()
+	params := fleetRange(from, to)
+	params.Set("step", "60")
+	points := int(to.Sub(from)/time.Minute) + 1
+	started := time.Now()
+	for polls := 1; ; polls++ {
+		params.Set("query", fmt.Sprintf(`sum(count_over_time({app=%q, lvp_poll!="%d"}[1m]))`, app, polls))
+		body := fleetGet(t, fleetLokiURL, "/loki/api/v1/query_range?"+params.Encode())
+		var resp struct {
+			Data struct {
+				Result []struct {
+					Values [][2]any `json:"values"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &resp); err != nil {
+			t.Fatalf("Loki range count: %v: %.200s", err, body)
+		}
+		full := len(resp.Data.Result) == 1 && len(resp.Data.Result[0].Values) == points
+		for i := 0; full && i < points; i++ {
+			full = resp.Data.Result[0].Values[i][1] == "60"
+		}
+		if full {
+			t.Logf("Loki's range path holds the fixture of %s after %v (%d polls)", app, time.Since(started).Round(time.Millisecond), polls)
+			return
+		}
+		if time.Since(started) > 4*time.Minute {
+			t.Fatalf("Loki's range path does not count the fixture after 4m: %.300s", body)
+		}
+		time.Sleep(time.Second)
+	}
 }
 
 // ingestLogfmtFilterFixture writes one stream of the case's seven logfmt lines in turn (test/casefixtures,
