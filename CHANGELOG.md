@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a browser request from another origin, which matters only if `-forward-headers` names `Origin`; a cluster below
   v1.56.0 upgrades to v1.56.0 first.
 
+## [2.511.0] - 2027-01-02
+
 ### Fixed
 
 - A range function over `unwrap duration()`, `unwrap duration_seconds()` or `unwrap bytes()` costs VictoriaLogs
