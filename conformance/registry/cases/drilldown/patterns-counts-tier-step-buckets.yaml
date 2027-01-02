@@ -38,8 +38,7 @@ gap:
   loki: 'recorded answers: line into its 10 s sample, sample into its step'
   proxy: 'line into its sample, then the sample into its step'
   planned_test: 'TestPatternsRangeEndingInsideASampleCountsItWhole and TestPatternsOverCapMatchesLokiHour (internal/proxy)'
-  clusters:
-    - '5b835679'
+  clusters: []
 perf:
   max_ratio: 2.0
   target_ratio: 1.0

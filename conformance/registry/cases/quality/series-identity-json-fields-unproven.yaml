@@ -61,7 +61,6 @@ gap:
     fixture holding the observed label sets; replay every scoped request
   clusters:
     - ce6fc3dc
-    - 8edf16e4
     - 643de547
     - a737633b
     - 53c5154e
@@ -71,7 +70,6 @@ gap:
     - fb384b2c
     - 84d94303
     - c5da6a2f
-    - b0ada84b
     - d98f46c9
     - 4849df33
     - f7bee9e5
@@ -110,4 +108,3 @@ gap:
     - 2ed03140
     - 92fb533f
     - 64d463de
-    - 0e4fb604

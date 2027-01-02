@@ -51,4 +51,3 @@ gap:
   planned_test: 'TestPatternMinerMatchesLokisRecordedPatterns, TestPatternsLokiAnswerDependsOnTheOrderOfTiedLines (internal/proxy, recorded Loki answers); TestDrilldown_Patterns_TextsMatchLokisOnTheSameLines (test/e2e-compat, live)'
   clusters:
     - 7657c66f
-    - '9af83301'
