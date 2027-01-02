@@ -3,6 +3,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,22 @@ func (f *fixture) failing(call, nth string) {
 func (f *fixture) wasRefused(call string) {
 	f.t.Helper()
 	equal(f.t, f.read(filepath.Join(f.dir, "calls.refused")), call+"\n")
+}
+
+// Only git, gh and bash start, each by its bare name; anything else is refused before it runs.
+func TestOnlyGitGhAndBashStart(t *testing.T) {
+	b := &bot{env: os.Environ(), stdout: io.Discard, stderr: io.Discard}
+	for _, program := range []string{"sh", "python3", "/usr/bin/git", "Git", ""} {
+		_, _, _, err := b.command(".", nil, program, "--version")
+		if err == nil || !strings.Contains(err.Error(), "releasebot does not start") {
+			t.Errorf("%q: %v, want a refusal", program, err)
+		}
+	}
+	for _, program := range []string{"git", "bash"} {
+		if _, _, exit, err := b.command(".", nil, program, "--version"); err != nil || exit != 0 {
+			t.Errorf("%q: exit %d, %v", program, exit, err)
+		}
+	}
 }
 
 // A failed call stops the run where it stopped the Python scripts, and a failure they ignored (a branch that cannot be

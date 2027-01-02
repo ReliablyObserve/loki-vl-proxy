@@ -44,9 +44,22 @@ func (b *bot) getenv(name string) string {
 	return value
 }
 
-// process prepares args to run in dir with extra added to the environment. args are never read by a shell.
+// process prepares args to run in dir with extra added to the environment. args[0] is git, gh or bash: each name is
+// written out below, so no value read at run time chooses what starts, and any other is refused. The other args are
+// handed to the program as they are, none of them as shell code: bash is given a script to run first.
 func (b *bot) process(dir string, extra []string, args []string) *exec.Cmd {
-	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec // git, bash and gh with arguments, no shell
+	var cmd *exec.Cmd
+	switch args[0] {
+	case "git":
+		cmd = exec.Command("git")
+	case "gh":
+		cmd = exec.Command("gh")
+	case "bash":
+		cmd = exec.Command("bash")
+	default:
+		return &exec.Cmd{Err: fmt.Errorf("releasebot does not start %q", args[0])}
+	}
+	cmd.Args = append(cmd.Args, args[1:]...)
 	cmd.Dir = dir
 	cmd.Env = append(append([]string{}, b.env...), extra...)
 	return cmd
@@ -107,13 +120,17 @@ func (b *bot) git(args ...string) (string, error) {
 	return b.output(b.repo, nil, append([]string{"git"}, args...)...)
 }
 
-// credentialHelper hands git the token from the environment, so it is in no argument and no stored configuration.
-const credentialHelper = `!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "${GIT_AUTH_TOKEN}"; }; f`
+// helperReading is a git credential helper that answers "get" with what the environment variable named variable
+// holds, so the token is in no argument and no stored configuration.
+func helperReading(variable string) string {
+	return `!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "${` + variable + `}"; }; f`
+}
 
 // gitAsBot is git against the remote with the bot token.
 func (b *bot) gitAsBot(args ...string) (string, error) {
-	full := append([]string{"git", "-c", "credential.helper=", "-c", "credential.helper=" + credentialHelper}, args...)
-	return b.output(b.repo, []string{"GIT_AUTH_TOKEN=" + b.token}, full...)
+	const variable = "GIT_AUTH_TOKEN"
+	full := append([]string{"git", "-c", "credential.helper=", "-c", "credential.helper=" + helperReading(variable)}, args...)
+	return b.output(b.repo, []string{variable + "=" + b.token}, full...)
 }
 
 // ---- gh --------------------------------------------------------------------
