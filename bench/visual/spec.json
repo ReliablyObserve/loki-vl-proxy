@@ -1959,7 +1959,8 @@
    "covers": [
     "semantics/unwrap-duration-seconds",
     "loki_api_v1_query_range",
-    "quality/unwrap-logfmt-narrowed-unpack"
+    "quality/unwrap-logfmt-narrowed-unpack",
+    "quality/unwrap-gate-regexp-parse-cost"
    ],
    "fixes": [
     "semantics/unwrap-duration-seconds"
