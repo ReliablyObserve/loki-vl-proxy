@@ -360,6 +360,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `quality/query-range-settled-steps` — a window-evaluated metric moved by a refresh or a re-run evaluates only the steps it does not hold, with the same answers, headers and 40... | #915 | 0 | 0 |
 | `quality/stats-tumbling-relabel-one-parse` — A range-equals-step answer within the pooled parser's bound is translated and relabelled in one parse, with the same series limit and answer | #1097 | 0 | 0 |
 | `quality/stddev-json-count-pipeline-error-text` — F3 stddev of a json count answers Loki's pipeline error for a series Loki names at its first failing step | #2311 | 0 | 0 |
+| `quality/unwrap-gate-regexp-parse-cost` — The unwrap duration() and bytes() conversions hold no regexp that costs VictoriaLogs milliseconds to parse (fixed) | #2610 | 0 | 0 |
 | `quality/unwrap-logfmt-narrowed-unpack` — An unwrap metric over `\| logfmt` grouped by plain labels unpacks only the labels it reads (fixed) | #1101 | 0 | 0 |
 | `quality/unwrap-query-range-extent-cache` — an unwrap metric moved by a refresh or a re-run of a step or more reads only the VictoriaLogs buckets not read before, with the same answ... | #886 | 0 | 0 |
 | `semantics/absent-over-time-semantics` — absent_over_time is the series valued 1 at the steps without data and nothing at the steps with data, after a parser too (fixed) | #737 | 0 | 0 |

@@ -1086,3 +1086,8 @@ the over-base rule off it equals the Python function byte for byte on 1711 recor
 fails a cold or warm row above 2x Loki with no 50 ms floor that is slower than the base beyond noise and by 10 ms,
 after the shape's re-measure, and in the closing judgement (`final`) a finding no re-measure repeated fails as
 unconfirmed instead of passing silently.
+
+Tests of a shell script or of a workflow step belong in `test/ciworkflows`: they run the script or the step's own text
+with stand-in tools on `PATH`. The two Python modules of the release pull request scope check and of the PR quality
+snapshot collection (64 tests) are there too, each subtest under the name of the test it replaces; the scripts and
+workflows they run did not change.

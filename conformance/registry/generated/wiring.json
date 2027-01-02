@@ -2011,6 +2011,11 @@
     "quality/stddev-json-count-pipeline-error-text": [
       "internal/querycorpus/stddev_json_count_loki_diff_test.go"
     ],
+    "quality/unwrap-gate-regexp-parse-cost": [
+      "internal/proxy/route_regexp_cost_test.go",
+      "internal/proxy/vl_regexp_class_oracle_test.go",
+      "internal/proxy/vl_regexp_class_test.go"
+    ],
     "quality/unwrap-logfmt-narrowed-unpack": [
       "internal/translator/unwrap_logfmt_narrow_test.go",
       "test/e2e-compat/unwrap_logfmt_narrowed_test.go"
@@ -4957,7 +4962,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1058,
+  "registry_items": 1059,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -8031,6 +8036,9 @@
       "status-404",
       "status-405"
     ],
+    "internal/proxy/route_regexp_cost_test.go": [
+      "quality/unwrap-gate-regexp-parse-cost"
+    ],
     "internal/proxy/sanitized_json_key_filter_test.go": [
       "limits/label-values-response-cap",
       "operator-configurable-limits",
@@ -8767,11 +8775,13 @@
     ],
     "internal/proxy/vl_regexp_class_oracle_test.go": [
       "quality/presence-guard-regexp-parse-cost",
-      "quality/probe-regexp-parse-cost"
+      "quality/probe-regexp-parse-cost",
+      "quality/unwrap-gate-regexp-parse-cost"
     ],
     "internal/proxy/vl_regexp_class_test.go": [
       "quality/presence-guard-regexp-parse-cost",
-      "quality/probe-regexp-parse-cost"
+      "quality/probe-regexp-parse-cost",
+      "quality/unwrap-gate-regexp-parse-cost"
     ],
     "internal/proxy/vl_reuse_test.go": [
       "observability-cache-reuse-signals",
@@ -11196,7 +11206,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1373,
+  "tests_with_markers": 1374,
   "unknown_ids": {},
   "unwired_items": [
     "ab-loki-process-deaths",
@@ -11409,5 +11419,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 733
+  "wired_items": 734
 }
