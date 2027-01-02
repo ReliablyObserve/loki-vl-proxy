@@ -266,6 +266,17 @@ func UnwrapGateClassField(field string, stringify bool) string {
 	return field
 }
 
+// The regexps of the two conversion conditions that read a character outside [0-9.]: a duration holding an integer
+// written with a leading zero, and a size that is more than a number. Written with logsql.NotInAtEdge, as [^0-9.] costs
+// VictoriaLogs milliseconds of query parse in an if condition (quality/unwrap-gate-regexp-parse-cost).
+var (
+	UnwrapLeadingZeroRegexp = `(^|` + logsql.NotInAtEdge(`0-9.`) + `)0[0-9]`
+	UnwrapNotANumberRegexp  = logsql.NotInAtEdge(`0-9.`)
+
+	unwrapLeadingZeroQuoted = strconv.Quote(UnwrapLeadingZeroRegexp)
+	unwrapNotANumberQuoted  = strconv.Quote(UnwrapNotANumberRegexp)
+)
+
 func unwrapGateParts(field, conv string, stringify bool) (match, convert string) {
 	q := strconv.Quote(field)
 	// With stringify the value is classified on a text copy: VictoriaLogs keeps a block whose values are all
@@ -289,7 +300,7 @@ func unwrapGateParts(field, conv string, stringify bool) (match, convert string)
 			// time.ParseDuration reads a leading plus, "us", the Greek mu, a leading point
 			// (".5s"), a trailing one ("5.s") and zeros before an integer ("01m"); the math
 			// pipe reads none of them.
-			` | replace_regexp if (__lvp_d:~"(^|[^0-9.])0[0-9]") ("(^|[^0-9.])0+([0-9])","${1}${2}") at __lvp_d` +
+			` | replace_regexp if (__lvp_d:~` + unwrapLeadingZeroQuoted + `) ("(^|[^0-9.])0+([0-9])","${1}${2}") at __lvp_d` +
 			` | replace_regexp if (__lvp_d:~"^[+]") ("^[+]","") at __lvp_d` +
 			` | replace_regexp if (__lvp_d:~"us|μ") ("([0-9.])(?:us|μs)","${1}µs") at __lvp_d` +
 			` | replace_regexp if (__lvp_d:~"[.]") ("(^|[^0-9])[.]([0-9])","${1}0.${2}") at __lvp_d` +
@@ -302,7 +313,7 @@ func unwrapGateParts(field, conv string, stringify bool) (match, convert string)
 		// and trims the spaces around the unit).
 		return match, " | copy " + q + " as __lvp_n" +
 			" | replace_regexp if (__lvp_n:~" + strconv.Quote("[,"+unwrapSpaceClass+"]") + ") (" + strconv.Quote("[,"+unwrapSpaceClass+"]") + `,"") at __lvp_n` +
-			` | extract_regexp if (__lvp_n:~"[^0-9.]") "^(?P<__lvp_q>[0-9.]*)(?i:(?P<__lvp_p>[kmgtpe]?)(?P<__lvp_i>[iİ]?)b?)$" from __lvp_n` +
+			` | extract_regexp if (__lvp_n:~` + unwrapNotANumberQuoted + `) "^(?P<__lvp_q>[0-9.]*)(?i:(?P<__lvp_p>[kmgtpe]?)(?P<__lvp_i>[iİ]?)b?)$" from __lvp_n` +
 			` | format if (__lvp_q:*) "<__lvp_q>" as __lvp_n` +
 			` | format "0" as __lvp_e` +
 			` | format if (__lvp_p:~"(?i)^k$") "1" as __lvp_e` +

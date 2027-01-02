@@ -97,6 +97,10 @@
       "reason": "records oracle answers into a testdata file (a recording command); the committed answers are replayed by the tests that read them"
     },
     {
+      "test": "TestRouteRegexpParseCostOnVictoriaLogs",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
       "test": "TestSeriesListing_UniqMatchesStreams_VictoriaLogsOracle",
       "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
     },
