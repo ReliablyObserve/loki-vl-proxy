@@ -327,7 +327,7 @@ func TestPlanProfileRegexpNormalization(t *testing.T) {
 		`{app="a"} |~ "(?s)x."`,
 		`label_replace(rate({app="a"} |~ "err.r" [5m]), "svc", "$1", "app", "(.*)")`,
 	}
-	for _, version := range []string{"v1.49.0", "v1.56.0"} {
+	for _, version := range []string{"v1.49.0", "v1.57.0"} {
 		for _, keepLine := range []bool{false, true} {
 			prof := planProfile{name: version, caps: logsql.CapabilitiesFor(version), keepLine: keepLine}
 			for _, q := range queries {

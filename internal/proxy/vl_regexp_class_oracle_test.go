@@ -11,7 +11,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// VictoriaLogs itself (test/oracle/vl store, v1.49.0 and v1.56.0) selects the same lines with each probe regexp
+// VictoriaLogs itself (test/oracle/vl store, v1.49.0 and v1.57.0) selects the same lines with each probe regexp
 // written with vlNotInRun as with the [^set]* spelling it replaces, and parses both.
 //
 // conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost, quality/unwrap-gate-regexp-parse-cost
@@ -34,7 +34,7 @@ func TestVLNotInVictoriaLogsSelectsTheSameLines(t *testing.T) {
 	// The listed logfmt quote flag's filter: the plain class, or the whole run on a line with the Kelvin sign
 	// (unquotedPairBeforeQuote), against the [^set]* spelling it replaces.
 	queries = append(queries, `{app="notin"} | filter `+unquotedPairBeforeQuote().String()+` | fields row`)
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		got, err := oraclerun.VLStore(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, rows, queries)
 		if err != nil {
 			t.Fatal(err)

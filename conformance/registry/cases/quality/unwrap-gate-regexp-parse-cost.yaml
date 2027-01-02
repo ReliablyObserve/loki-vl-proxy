@@ -16,7 +16,7 @@ why: |
 
   Both are written with logsql.NotInAtEdge: the class leaves out the Kelvin sign (U+212A, which folds to k and K) and a
   run of the sign is a branch of its own. The two calls parse in 0.22-0.29 ms. The conditions select the same lines:
-  Go's regexp over the edge lines and a fuzz target, and VictoriaLogs' store on v1.49.0 and v1.56.0. The replace_regexp
+  Go's regexp over the edge lines and a fuzz target, and VictoriaLogs' store on v1.49.0 and v1.57.0. The replace_regexp
   and extract_regexp patterns beside them are compiled as written and are unchanged.
 
   Held by a test over every regexp of the LogsQL the route-parity run sends (835 on this date): in CI no filter or
@@ -49,7 +49,7 @@ gap:
   area: 'internal/translate/unwrap_gate.go UnwrapLeadingZeroRegexp, UnwrapNotANumberRegexp; internal/logsql/regexp_edge.go NotInAtEdge'
   loki: 'converts the value in Go while it reads the line'
   proxy: 'two if conditions cost VictoriaLogs about 3.5-6 ms of query parse per unwrap duration() or bytes() call (v1.49.0, v1.56.0)'
-  planned_test: 'proxy TestRouteRegexpsParseCheaply, TestRouteRegexpParseCostOnVictoriaLogs (LVP_RUN_ORACLES=1, v1.49.0 and v1.56.0), TestVLNotInMatchesTheNegatedClass, FuzzVLNotInMatchesTheNegatedClass, TestVLNotInVictoriaLogsSelectsTheSameLines (LVP_RUN_ORACLES=1); bench/ab sets unwrap-duration-seconds, unwrap-validity'
+  planned_test: 'proxy TestRouteRegexpsParseCheaply, TestRouteRegexpParseCostOnVictoriaLogs (LVP_RUN_ORACLES=1, v1.49.0 and v1.57.0), TestVLNotInMatchesTheNegatedClass, FuzzVLNotInMatchesTheNegatedClass, TestVLNotInVictoriaLogsSelectsTheSameLines (LVP_RUN_ORACLES=1); bench/ab sets unwrap-duration-seconds, unwrap-validity'
   clusters: []
 perf:
   max_ratio: 2.0

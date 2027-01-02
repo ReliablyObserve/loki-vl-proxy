@@ -12,7 +12,7 @@ import (
 // (semantics/unwrap-extraction-list-grouped-and-wide): an alias or a list that leaves the unwrapped label out under a
 // vector aggregation, and a list of two keys with an alias. Same data, oracles and requests as
 // TestUnwrapErrorAfterExtractionListMatchesLoki (the metric differential's generator, whose last value of each
-// unwrapped label is one the conversion rejects; Loki's engine and VictoriaLogs v1.56.0 and v1.49.0 through the real
+// unwrapped label is one the conversion rejects; Loki's engine and VictoriaLogs v1.57.0 and v1.49.0 through the real
 // handlers, lowering on and off, instant and the three range kinds).
 //
 // The rows with both the alias and its source key on one line (groupedAliasFirst, groupedSourceFirst) hold which pair

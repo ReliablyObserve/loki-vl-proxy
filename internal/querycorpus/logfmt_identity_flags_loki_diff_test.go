@@ -19,7 +19,7 @@ import (
 // The Loki differential of a log range function over one logfmt parser with its flags (--strict, --keep-empty) past
 // the line read's bound, and of the series limit Loki counts over the steps it evaluates. Real Loki (the engine
 // oracle, test/oracle/loki, with max_query_series at the replay's 500, and its errors as its HTTP error writer puts
-// them on the wire) and real VictoriaLogs (the serve oracle, test/oracle/vl, v1.56.0 and v1.49.0) over the same data,
+// them on the wire) and real VictoriaLogs (the serve oracle, test/oracle/vl, v1.57.0 and v1.49.0) over the same data,
 // through the proxy's real query and query_range handlers, with the query plan's lowering on and off.
 //
 //   - Data (logfmtFlagsFixture), one line every three seconds over the hour and 20 minutes before it, each stream more

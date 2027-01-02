@@ -10,7 +10,7 @@ import (
 )
 
 // keywordFieldVerdicts are VictoriaLogs' own verdicts (its parser, lib/logstorage ParseQuery, on v1.49.0 and
-// v1.56.0) on the field names that are keywords or filter functions of LogsQL, bare and quoted, at every place a
+// v1.57.0) on the field names that are keywords or filter functions of LogsQL, bare and quoted, at every place a
 // filter or a pipe names a field. The grid is the evidence of KeywordFieldName: a bare not, in, contains_all,
 // contains_any, contains_common_case or equals_common_case is rejected wherever a filter names a field; and and or
 // are rejected right after another filter, where they are the operators; options is rejected as the first filter;
@@ -22,7 +22,7 @@ const keywordFieldVerdicts = "testdata/keyword-field-names-vl.jsonl"
 type keywordFieldVerdict struct {
 	Query string `json:"q"`
 	V149  bool   `json:"v1.49.0"`
-	V156  bool   `json:"v1.56.0"`
+	V157  bool   `json:"v1.57.0"`
 }
 
 func readKeywordFieldVerdicts(t *testing.T) []keywordFieldVerdict {
@@ -64,14 +64,14 @@ func TestParseKeywordFieldNamesMatchVictoriaLogs(t *testing.T) {
 		t.Fatalf("%d recorded verdicts", len(rows))
 	}
 	for _, r := range rows {
-		if r.V149 != r.V156 {
-			t.Errorf("%s: VictoriaLogs v1.49.0 accepts=%v, v1.56.0 accepts=%v: the grid is for one reading", r.Query, r.V149, r.V156)
+		if r.V149 != r.V157 {
+			t.Errorf("%s: VictoriaLogs v1.49.0 accepts=%v, v1.57.0 accepts=%v: the grid is for one reading", r.Query, r.V149, r.V157)
 		}
 		_, err := Parse(r.Query)
 		switch {
-		case r.V156 && err != nil:
+		case r.V157 && err != nil:
 			t.Errorf("%s: VictoriaLogs accepts it, the proxy's parser rejects it: %v", r.Query, err)
-		case !r.V156 && err == nil && !looserThanVL.MatchString(r.Query):
+		case !r.V157 && err == nil && !looserThanVL.MatchString(r.Query):
 			t.Errorf("%s: VictoriaLogs rejects it, the proxy's parser accepts it", r.Query)
 		}
 	}

@@ -82,7 +82,7 @@ func TestOrderedMixedStatsShapeKeysMatchRecordedLoki(t *testing.T) {
 	for _, row := range mixedShapeKeyRows(at) {
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: row.ts.UnixNano(), Stream: [][2]string{{"app", "mixed-shape-keys"}}, Fields: [][2]string{{"_msg", row.msg}}})
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {

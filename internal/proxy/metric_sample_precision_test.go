@@ -38,7 +38,7 @@ func TestMetricSamplePrecisionMatchesLoki(t *testing.T) {
 		)
 	}
 	answers := lokiEngineAnswers(t, "metric_sample_precision", []oraclerun.EngineDataSet{set})
-	for _, version := range []string{"v1.49.0", "v1.56.0"} {
+	for _, version := range []string{"v1.49.0", "v1.57.0"} {
 		for _, lowering := range []bool{false, true} {
 			t.Run(version+"/lowering="+strconv.FormatBool(lowering), func(t *testing.T) {
 				emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: version, ParsedFieldsOnUnpack: true}
