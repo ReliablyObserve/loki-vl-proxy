@@ -14,6 +14,12 @@ func (f *fixture) failing(call, nth string) {
 	f.env = append(f.env, "COUNT_FILE="+filepath.Join(f.dir, "calls"), "FAIL_NAMED="+call, "FAIL_NTH="+nth)
 }
 
+// wasRefused holds that the call was reached and made to fail.
+func (f *fixture) wasRefused(call string) {
+	f.t.Helper()
+	equal(f.t, f.read(filepath.Join(f.dir, "calls.refused")), call+"\n")
+}
+
 // A failed call stops the run where it stopped the Python scripts, and a failure they ignored (a branch that cannot be
 // deleted, a pull request that cannot be closed) is still ignored.
 func TestFailedCalls(t *testing.T) {
@@ -41,6 +47,7 @@ func TestFailedCalls(t *testing.T) {
 			f.env = c.env
 			f.failing(c.call, c.nth)
 			exits(t, f.releasebot("refresh"), c.code)
+			f.wasRefused(c.call)
 			f.check()
 		})
 	}
@@ -51,6 +58,7 @@ func TestFailedCalls(t *testing.T) {
 		r := f.prepare()
 		exits(t, r, 0)
 		contains(t, r.stdout, "keeping the branch as pushed")
+		f.wasRefused("git fetch")
 		f.check()
 	})
 	t.Run("a pull request that cannot be opened stops the publication", func(t *testing.T) {
@@ -60,6 +68,7 @@ func TestFailedCalls(t *testing.T) {
 		p.regenerated("census 2\n")
 		exits(t, p.publish([]string{census}), 1)
 		equal(t, p.git(p.work, "status", "--porcelain", "--", ".regenerate-body.md"), "")
+		p.wasRefused("gh pr create")
 		p.check()
 	})
 	t.Run("a pull request that cannot be edited stops the publication", func(t *testing.T) {
@@ -70,6 +79,7 @@ func TestFailedCalls(t *testing.T) {
 		p.failing("gh pr edit", "1")
 		p.regenerated("census 3\n")
 		exits(t, p.publish([]string{census}), 1)
+		p.wasRefused("gh pr edit")
 		p.check()
 	})
 	t.Run("the pull requests that cannot be listed fail the pending check", func(t *testing.T) {
@@ -77,6 +87,7 @@ func TestFailedCalls(t *testing.T) {
 		f := newFixture(t)
 		f.failing("gh pr list", "1")
 		exits(t, f.releasebot("pending-generated"), 1)
+		f.wasRefused("gh pr list")
 		f.check()
 	})
 	t.Run("the bot branch that cannot be deleted is left by the closing run", func(t *testing.T) {
@@ -84,6 +95,7 @@ func TestFailedCalls(t *testing.T) {
 		p := newPublisher(t)
 		p.failing("gh api DELETE", "1")
 		exits(t, p.publish(nil), 0)
+		p.wasRefused("gh api DELETE")
 		p.check()
 	})
 }

@@ -142,7 +142,17 @@ func refused(name string, args []string) bool {
 	if nth == "" {
 		nth = "1"
 	}
-	return fmt.Sprint(strings.Count("\n"+string(made), "\n"+call+"\n")) == nth
+	count := 0
+	for _, line := range strings.Split(string(made), "\n") {
+		if line == call {
+			count++
+		}
+	}
+	if fmt.Sprint(count) != nth {
+		return false
+	}
+	_ = appendText(path+".refused", call+"\n")
+	return true
 }
 
 // recordAndRun appends the call to the trace and then becomes the real program.
