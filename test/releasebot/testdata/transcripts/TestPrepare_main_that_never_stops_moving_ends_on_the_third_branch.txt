@@ -1,0 +1,75 @@
+$ releasebot prepare --version 2.62.1
+exit 0
+-- stdout
+release metadata commit 3f270473a232344179154d9bc73397270c0d538c on release/metadata-v2.62.1, on main 2a7feac4 (attempt 1)
+main moved while the branch was built; regenerating from the new main
+release metadata commit d9977d59b0b05ff5faa3fe0a6339d4d901608daa on release/metadata-v2.62.1, on main 79e65f95 (attempt 2)
+main moved while the branch was built; regenerating from the new main
+release metadata commit a2739bd61249ad89674498d579baa7e6f2003837 on release/metadata-v2.62.1, on main ebb9be3e (attempt 3)
+main moved while the branch was built; regenerating from the new main
+::warning::main kept moving; the refresh job will bring the branch up to date
+-- calls
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN]","reset","--hard","-q","2a7feac4a966f38a5630ce98195288a5e8d239f3"]
+["bash [GH_TOKEN]","$SCRIPTS/sync_release_metadata.sh","2.62.1","","","","",".","o/r"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","log","-1","--format=%cd","--date=format-local:%Y-%m-%d","v2.62.1"]
+["git [GH_TOKEN]","show","v2.62.0:CHANGELOG.md"]
+["git [GH_TOKEN]","show","v2.62.1:CHANGELOG.md"]
+["git [GH_TOKEN]","diff","--name-only","--","CHANGELOG.md","README.md","docs/observability.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["bash [GH_TOKEN]","$BIN/commit_via_api.sh","o/r","release/metadata-tmp-2.62.1","2a7feac4a966f38a5630ce98195288a5e8d239f3","docs: sync release metadata for v2.62.1","CHANGELOG.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","repos/o/r/git/ref/heads/release/metadata-v2.62.1"]
+["gh [GH_TOKEN]","api","-X","POST","repos/o/r/git/refs","-f","ref=refs/heads/release/metadata-v2.62.1","-f","sha=3f270473a232344179154d9bc73397270c0d538c"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN]","reset","--hard","-q","79e65f953864e8d824b6f30eac025e923631d70f"]
+["bash [GH_TOKEN]","$SCRIPTS/sync_release_metadata.sh","2.62.1","","","","",".","o/r"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","log","-1","--format=%cd","--date=format-local:%Y-%m-%d","v2.62.1"]
+["git [GH_TOKEN]","show","v2.62.0:CHANGELOG.md"]
+["git [GH_TOKEN]","show","v2.62.1:CHANGELOG.md"]
+["git [GH_TOKEN]","diff","--name-only","--","CHANGELOG.md","README.md","docs/observability.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["bash [GH_TOKEN]","$BIN/commit_via_api.sh","o/r","release/metadata-tmp-2.62.1","79e65f953864e8d824b6f30eac025e923631d70f","docs: sync release metadata for v2.62.1","CHANGELOG.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","repos/o/r/git/ref/heads/release/metadata-v2.62.1"]
+["gh [GH_TOKEN]","api","-X","PATCH","repos/o/r/git/refs/heads/release/metadata-v2.62.1","-f","sha=d9977d59b0b05ff5faa3fe0a6339d4d901608daa","-F","force=true"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN]","reset","--hard","-q","ebb9be3e970d5efdb6c954dadead9507a361ef20"]
+["bash [GH_TOKEN]","$SCRIPTS/sync_release_metadata.sh","2.62.1","","","","",".","o/r"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","log","-1","--format=%cd","--date=format-local:%Y-%m-%d","v2.62.1"]
+["git [GH_TOKEN]","show","v2.62.0:CHANGELOG.md"]
+["git [GH_TOKEN]","show","v2.62.1:CHANGELOG.md"]
+["git [GH_TOKEN]","diff","--name-only","--","CHANGELOG.md","README.md","docs/observability.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["bash [GH_TOKEN]","$BIN/commit_via_api.sh","o/r","release/metadata-tmp-2.62.1","ebb9be3e970d5efdb6c954dadead9507a361ef20","docs: sync release metadata for v2.62.1","CHANGELOG.md","charts/loki-vl-proxy/Chart.yaml"]
+["gh [GH_TOKEN]","api","repos/o/r/git/ref/heads/release/metadata-v2.62.1"]
+["gh [GH_TOKEN]","api","-X","PATCH","repos/o/r/git/refs/heads/release/metadata-v2.62.1","-f","sha=a2739bd61249ad89674498d579baa7e6f2003837","-F","force=true"]
+["gh [GH_TOKEN]","api","-X","DELETE","repos/o/r/git/refs/heads/release/metadata-tmp-2.62.1"]
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+-- origin refs
+refs/heads/main f34909267cdcc493fc222543624c65d73c2d443b
+refs/heads/release/metadata-v2.62.1 a2739bd61249ad89674498d579baa7e6f2003837
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- pull requests
+null
+-- working tree
+M CHANGELOG.md
+ M charts/loki-vl-proxy/Chart.yaml

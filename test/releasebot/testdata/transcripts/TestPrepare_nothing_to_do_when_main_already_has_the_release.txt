@@ -1,0 +1,20 @@
+$ releasebot prepare --version 2.62.1 --github-output $ROOT/github-output
+exit 0
+-- stdout
+release metadata for v2.62.1 is already on main adfe62af
+-- calls
+["git [GH_TOKEN,GIT_AUTH_TOKEN]","-c","credential.helper=","-c","credential.helper=!f() { test \"$1\" = get \u0026\u0026 printf \"username=x-access-token\\npassword=%s\\n\" \"${GIT_AUTH_TOKEN}\"; }; f","fetch","--force","--tags","origin","main"]
+["git [GH_TOKEN]","rev-parse","origin/main"]
+["git [GH_TOKEN]","reset","--hard","-q","adfe62afb80f5b2f2f45d8ff3c5a1b4ea4a96fe3"]
+["bash [GH_TOKEN]","$SCRIPTS/sync_release_metadata.sh","2.62.1","","","","",".","o/r"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","-c","core.quotepath=false","tag","--list"]
+["git [GH_TOKEN]","diff","--name-only","--","CHANGELOG.md","README.md","docs/observability.md","charts/loki-vl-proxy/Chart.yaml"]
+-- origin refs
+refs/heads/main adfe62afb80f5b2f2f45d8ff3c5a1b4ea4a96fe3
+refs/tags/v2.62.0 688b291221a0aec504bf80d141e37b20f4208489
+refs/tags/v2.62.1 2e3a2242e061cd8acdba04d554369ee5572ecc13
+-- github-output
+has_changes=false
+branch=release/metadata-v2.62.1

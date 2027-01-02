@@ -8,7 +8,7 @@ name: Release
 # attestation or metadata branch. The image is built to an OCI archive and
 # scanned from it, signatures use a throwaway key with no transparency log
 # upload, and the outputs are kept as a run artifact. Every step that publishes
-# carries `if: ${{ !inputs.dry_run }}` (scripts/ci/tests/test_release_pipeline_wiring.py).
+# carries `if: ${{ !inputs.dry_run }}` (test/ciworkflows/release_pipeline_wiring_test.go).
 
 on:
   workflow_dispatch:
@@ -791,9 +791,18 @@ jobs:
             echo "::warning::RELEASE_PR_TOKEN is not configured. The metadata branch is pushed with the job token and no pull request is opened for it."
           fi
           # Generated against the current tip of main, from the entries the tag
-          # shipped (scripts/ci/release_metadata.py), and committed through the
-          # API, which signs it.
-          if ! python3 scripts/ci/release_metadata.py prepare --version "${VERSION}" --github-output "$GITHUB_OUTPUT" --body-file "${RUNNER_TEMP}/metadata-body.md"; then
+          # shipped (test/releasebot), and committed through the API, which signs
+          # it. The checkout is the tag: a tag from before the command was written
+          # in Go holds the script it was released with.
+          prepare() {
+            if [ -d test/releasebot ]; then
+              env -u GH_TOKEN GOPROXY=off GOTOOLCHAIN=local go build -o "${RUNNER_TEMP}/releasebot" ./test/releasebot || return 1
+              "${RUNNER_TEMP}/releasebot" prepare "$@"
+            else
+              python3 scripts/ci/release_metadata.py prepare "$@"
+            fi
+          }
+          if ! prepare --version "${VERSION}" --github-output "$GITHUB_OUTPUT" --body-file "${RUNNER_TEMP}/metadata-body.md"; then
             echo "::warning::Unable to push the release metadata branch. Skipping metadata PR automation for this release."
             echo "::warning::Verify RELEASE_PR_TOKEN permissions (contents:write and pull_requests:write) to re-enable metadata sync automation."
             echo "has_changes=false" >> "$GITHUB_OUTPUT"

@@ -5,9 +5,9 @@ Most generated files hold counts over the whole registry, the evidence and the
 reports (the census, the ranked parity gaps, the quality summary of README.md):
 almost every pull request moves them, so two open pull requests that both
 commit them conflict whenever either merges. Pull requests do not commit them.
-The regenerate bot (.github/workflows/regenerate-generated.yaml,
-scripts/ci/regenerate_generated.py) writes them on main after each merge,
-through one rolling pull request (bot/regenerate-generated).
+The regenerate bot (.github/workflows/regenerate-generated.yaml: scripts/ci/regenerate_generated.py writes
+them, test/releasebot keeps the pull request) brings main back in step after
+each merge, through one rolling pull request (bot/regenerate-generated).
 
 OWNED lists them: a whole file (section None), or the part of a hand-written
 file between `<!-- <section>:start -->` and `<!-- <section>:end -->`. Every

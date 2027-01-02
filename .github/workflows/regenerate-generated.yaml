@@ -69,6 +69,14 @@ jobs:
           go-version: "1.27.5"
           cache: false
 
+      # Built before anything can fail, so the pending check below runs even then. Standard library only: no module
+      # download, and no token in this step.
+      - name: Build the command that keeps the bot pull request
+        env:
+          GOPROXY: "off"
+          GOTOOLCHAIN: local
+        run: go build -o "$RUNNER_TEMP/releasebot" ./test/releasebot
+
       - name: Regenerate (twice, the same bytes both times)
         run: python3 scripts/ci/regenerate_generated.py regenerate --changed-out "$RUNNER_TEMP/changed.txt"
 
@@ -81,17 +89,18 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          python3 scripts/ci/regenerate_generated.py publish --base "$GITHUB_SHA" \
+          "$RUNNER_TEMP/releasebot" publish-generated --base "$GITHUB_SHA" \
             --changed-from "$RUNNER_TEMP/changed.txt" --run-url "$RUN_URL"
 
       - name: Dry run (not main)
         if: github.ref != 'refs/heads/main'
         run: |
-          python3 scripts/ci/regenerate_generated.py publish --dry-run --base "$GITHUB_SHA" \
+          "$RUNNER_TEMP/releasebot" publish-generated --dry-run --base "$GITHUB_SHA" \
             --changed-from "$RUNNER_TEMP/changed.txt"
 
       - name: Regeneration pending for more than a day
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/regenerate_generated.py pending --max-age-hours 24
+        run: |
+          "$RUNNER_TEMP/releasebot" pending-generated --max-age-hours 24
