@@ -19,7 +19,7 @@ import (
 //     payment-service.
 //   - Queries: the filter after the parser, before it, as a regexp, on service_name, and without a filter after the
 //     unwrap.
-//   - Requests: the metric differential's four, with the lowering on; VictoriaLogs v1.56 and v1.49.
+//   - Requests: the metric differential's four, with the lowering on; VictoriaLogs v1.57 and v1.49.
 //
 // The runs that differ from Loki are held in derivedAheadKnown: the test fails when one comes to match Loki (remove it
 // then, and close the case when the list is empty), and every other run must equal Loki. The answers are recorded

@@ -17,11 +17,13 @@ why: |
   9dc6f709df9bc1ee. All pairs below use the order Loki then proxy, with the
   common r6- prefix omitted. The columns are instant, 60s, 300s and 900s.
 
-  Original extraction-list-identity-loki-diff recording, VL 1.49, 1.54 and 1.56:
-  360/346, 80/73, 73/73, 80/80. The last two pairs match in full.
+  Original extraction-list-identity-loki-diff recording, VL 1.49, 1.54, 1.56 and
+  1.57: 360/346, 80/73, 73/73, 80/80. The last two pairs match in full.
   Second extraction-list-named-line-loki-diff recording, VL 1.49 and 1.56:
   360/353, 87/73, 73/73, 80/87 on 1.49 and 80/73 at 900s on 1.56. The 300s
-  pair matches in full.
+  pair matches in full. On 1.57 VictoriaLogs returned other rows of the same
+  limited read: 360/346, 87/73, 73/73, 80/80, the instant and 900s lines being
+  the ones the older releases name on the original recording.
 
   All 20 pairs return 400, and eight complete bodies match. The second
   recording's 300s and 900s pairs named r6-101 (23:02:05.805500 UTC) and

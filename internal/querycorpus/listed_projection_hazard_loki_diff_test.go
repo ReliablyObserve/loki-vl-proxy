@@ -13,7 +13,7 @@ import (
 
 // The Loki differential of the listed logfmt projection (semantics/unwrap-extraction-list-route-open): a range
 // function over a label one logfmt list writes and unwraps, which the proxy answers from the listed keys VictoriaLogs
-// unpacks instead of every line. Real Loki (the engine oracle) and real VictoriaLogs (the serve oracle, v1.56.0 and
+// unpacks instead of every line. Real Loki (the engine oracle) and real VictoriaLogs (the serve oracle, v1.57.0 and
 // v1.49.0) over the same data, through the proxy's real handlers, with the query plan's lowering on and off.
 //
 // The data is the metric differential's generator plus a hazard per line, where VictoriaLogs' logfmt reader and

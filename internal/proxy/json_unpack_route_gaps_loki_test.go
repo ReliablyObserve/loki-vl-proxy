@@ -66,7 +66,7 @@ func compareRouteGapRows(t *testing.T, name string, requests []templatePipelineR
 
 // A count over `| json`, an `or` of line filters and a filter on __error__ answers Loki's counts, range and instant,
 // and fails as Loki does without the error filter (Loki's engine over the same
-// lines, recorded with the engine oracle; VictoriaLogs v1.49.0 and v1.56.0 recorded through the serve oracle and replayed;
+// lines, recorded with the engine oracle; VictoriaLogs v1.49.0 and v1.57.0 recorded through the serve oracle and replayed;
 // LVP_RUN_ORACLES=1 records both again).
 //
 // conformance: semantics/json-or-filter-error-drop-metric, loki_api_v1_query_range, loki_api_v1_query

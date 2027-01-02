@@ -416,7 +416,7 @@ func oracleTranslation(text string, caps logsql.Capabilities) string {
 
 // conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
 func TestTypedQueryPairRegexpProfiles(t *testing.T) {
-	for _, v := range []string{"v1.49.0", "v1.56.0"} {
+	for _, v := range []string{"v1.49.0", "v1.57.0"} {
 		for _, q := range []string{
 			`{app="a"} |~ ".+timeout.+"`,
 			`{app="a"} |~ "error\\b"`,

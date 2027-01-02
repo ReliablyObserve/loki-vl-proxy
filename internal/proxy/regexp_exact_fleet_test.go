@@ -58,7 +58,7 @@ func (b *regexpExactBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // Replicas that send a regexp in different forms share no VictoriaLogs answer for it. One replica sends the inexact
-// regexp (its release, v1.56.0, has the gate on; this VictoriaLogs counts the inexact text as a release before the
+// regexp (its release, v1.57.0, has the gate on; this VictoriaLogs counts the inexact text as a release before the
 // fix does, as it answered a build without the guard), one sends the exact form (v1.55.0, the release before the fix: no other gate differs), and they share their
 // caches (the peer and disk tiers, here one cache). A metric over the affected regexp at windows the first replica
 // did not ask, answered from the same stats buckets, is answered on the second from VictoriaLogs with the exact
@@ -85,7 +85,7 @@ func TestRegexpExactEntriesNotSharedAcrossSentForms(t *testing.T) {
 	}
 	ownCache, ownCompat := cache.New(time.Hour, 10000), cache.New(time.Hour, 1000)
 	t.Cleanup(func() { ownCache.Close(); ownCompat.Close() })
-	writer := newReplica("v1.56.0", shared, compat)
+	writer := newReplica("v1.57.0", shared, compat)
 	reader := newReplica("v1.55.0", shared, compat)
 	fresh := newReplica("v1.55.0", ownCache, ownCompat)
 

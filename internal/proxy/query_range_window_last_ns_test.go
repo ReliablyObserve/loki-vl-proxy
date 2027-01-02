@@ -128,7 +128,7 @@ func windowLastNsProbes() [][2]int64 {
 // In CI the proxy reads the lead-window fake, whose [start, end) reads equal
 // real VictoriaLogs' recorded answers to the boundary probes, and its answers
 // must equal Loki's recorded ones. With LVP_RUN_ORACLES=1 the proxy also reads
-// real VictoriaLogs (v1.49.0 and v1.56.0) and must answer the same.
+// real VictoriaLogs (v1.49.0 and v1.57.0) and must answer the same.
 func TestQueryRangeWindowLastNanosecondMatchesLoki(t *testing.T) {
 	rows := windowLastNsRows()
 	cases := windowLastNsCases(rows)
@@ -157,7 +157,7 @@ func TestQueryRangeWindowLastNanosecondMatchesLoki(t *testing.T) {
 		}
 	}
 	if len(rec.VL) < 2 {
-		t.Fatalf("%d VictoriaLogs versions recorded, want v1.49.0 and v1.56.0", len(rec.VL))
+		t.Fatalf("%d VictoriaLogs versions recorded, want v1.49.0 and v1.57.0", len(rec.VL))
 	}
 
 	check := func(name string, backend string) {
@@ -192,7 +192,7 @@ func TestQueryRangeWindowLastNanosecondMatchesLoki(t *testing.T) {
 	}
 }
 
-var windowLastNsVLVersions = []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}}
+var windowLastNsVLVersions = []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}}
 
 func windowLastNsServeRows(rows []int64) oraclerun.ServeDataSet {
 	var set oraclerun.ServeDataSet

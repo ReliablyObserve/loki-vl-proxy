@@ -416,7 +416,7 @@ func TestLevelChainLocatorUsesTypedPipes(t *testing.T) {
 
 // conformance: severity-detected-level-derivation, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
 func TestPruneGuardedLevelChainProfiles(t *testing.T) {
-	for _, version := range []string{"v1.49.0", "v1.56.0"} {
+	for _, version := range []string{"v1.49.0", "v1.57.0"} {
 		for _, cold := range []bool{false, true} {
 			for _, shared := range []*translate.SharedUnpack{nil, {Keys: []string{"latency", "amount"}}} {
 				srv, fake := newJSONVolumeFakeVL(t, nil)
@@ -692,7 +692,7 @@ func TestLevelChainLocationMemoScopesSharedInputs(t *testing.T) {
 
 // conformance: severity-detected-level-derivation, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
 func TestPruneBeforeSlotReusesWitnessAfterWholeQueryCompaction(t *testing.T) {
-	for _, version := range []string{"v1.49.0", "v1.56.0"} {
+	for _, version := range []string{"v1.49.0", "v1.57.0"} {
 		for _, cold := range []bool{false, true} {
 			srv, fake := newJSONVolumeFakeVL(t, nil)
 			fake.presence = true

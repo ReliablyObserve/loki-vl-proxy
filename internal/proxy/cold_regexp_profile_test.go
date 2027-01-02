@@ -27,7 +27,7 @@ func TestRegexpCompactionPrecedesTranslationAndExtentIdentities(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		for _, lowering := range []bool{false, true} {
 			p := newCompatTestProxy(t, backend.URL)
-			p.setReleaseForTest("v1.56.0")
+			p.setReleaseForTest("v1.57.0")
 			p.queryPlanLowering = lowering
 			if legacy {
 				p.setReleaseForTest("v1.54.0")
@@ -118,7 +118,7 @@ func TestColdRegexpProfilePrecedesTheTranslationCache(t *testing.T) {
 	for _, cold := range []bool{false, true} {
 		t.Run(map[bool]string{false: "hot only", true: "unknown cold engine"}[cold], func(t *testing.T) {
 			p := newCompatTestProxy(t, backend.URL)
-			p.setReleaseForTest("v1.56.0")
+			p.setReleaseForTest("v1.57.0")
 			if cold {
 				p.coldRouter = &ColdRouter{}
 				t.Cleanup(func() { p.coldRouter = nil })
@@ -158,7 +158,7 @@ func TestMappedReservedRegexpProfilesKeepTheirCacheIdentity(t *testing.T) {
 		var texts [2]string
 		for i, cold := range []bool{false, true} {
 			p := newMappingProxy(t, backend.URL, nil, Config{FieldMappings: []FieldMapping{{VLField: "_time", LokiLabel: "event_time"}}})
-			p.setReleaseForTest("v1.56.0")
+			p.setReleaseForTest("v1.57.0")
 			if cold {
 				p.coldRouter = &ColdRouter{}
 				t.Cleanup(func() { p.coldRouter = nil })

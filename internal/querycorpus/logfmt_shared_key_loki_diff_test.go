@@ -26,7 +26,7 @@ import (
 //     conversion rejects (abc); the lines of a query unwrapping the alias hold the key `duration_ms`.
 //   - Queries: both orders of the list, unwrapping either name, at the root and under parser hints (a grouping of the
 //     range function or of the aggregation around it), with and without the rejected value.
-//   - Requests: the metric differential's four, with the plan's lowering on and off; VictoriaLogs v1.56 and v1.49.
+//   - Requests: the metric differential's four, with the plan's lowering on and off; VictoriaLogs v1.57 and v1.49.
 //
 // Each run equals the first-name outcome: the data of a 200, and the status, Content-Type and every byte of the body
 // of an error (its series included). The paired comparison with Loki's answer to the query itself is logged apart.

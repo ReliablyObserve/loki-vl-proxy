@@ -88,7 +88,7 @@ func (f *logfmtProbeCountingFront) take() int {
 // TestLogfmtDrilldownProbeSpellingsMatchLoki: every line spelling the logfmt class's full parse-risk probe finds is
 // answered as Loki answers it by a Logs Drilldown request, which sends no such probe (the class's guards mark the row
 // in the stats scan). The probe's verdict over each window is read from VictoriaLogs too, so the table shows it found
-// the spelling. Loki's engine and VictoriaLogs v1.49.0 and v1.56.0 answer; LVP_RUN_ORACLES=1 runs them.
+// the spelling. Loki's engine and VictoriaLogs v1.49.0 and v1.57.0 answer; LVP_RUN_ORACLES=1 runs them.
 //
 // conformance: semantics/logfmt-filter-native-guards
 func TestLogfmtDrilldownProbeSpellingsMatchLoki(t *testing.T) {
@@ -136,7 +136,7 @@ func TestLogfmtDrilldownProbeSpellingsMatchLoki(t *testing.T) {
 			t.Fatalf("Loki answers %q with %s", requests[i].query, loki[i])
 		}
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
 			if err != nil {

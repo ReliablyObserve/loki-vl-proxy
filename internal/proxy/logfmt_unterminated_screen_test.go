@@ -189,7 +189,7 @@ func openCaseFile(t *testing.T, id string) bool {
 
 // TestLogfmtUnterminatedQuoteScreenCoversEveryDifference holds the unterminated-quote candidates
 // (lower.LogfmtUnterminatedQuoteCandidates) to the two readers over a hostile line table: Loki's `| logfmt` (recorded
-// with the pipeline oracle) and VictoriaLogs' unpack_logfmt (test/oracle/vl serve, v1.49 and v1.56). Every line on
+// with the pipeline oracle) and VictoriaLogs' unpack_logfmt (test/oracle/vl serve, v1.49 and v1.57). Every line on
 // which they give a different label over a name a sum by can group by (an empty value is an absent label), and that
 // holds none of the other classes (logfmtOtherOpenClass, each held by an open registry case: logfmtOtherClassCases), is
 // a line the candidates match: a window the filter finds no line in is read alike by both readers over those names
@@ -220,7 +220,7 @@ func TestLogfmtUnterminatedQuoteScreenCoversEveryDifference(t *testing.T) {
 	const prefix = "p_"
 	unpack := `* | copy i as __n | unpack_logfmt from _msg result_prefix "` + prefix + `"`
 	candidates := logfmtIdentityLineText(logsql.AllOf{logsql.Wildcard{}, lower.LogfmtUnterminatedQuoteCandidates()}, logsql.PipeFields{Labels: []string{"i"}})
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			var backend *oraclerun.VLServer
 			if live {
