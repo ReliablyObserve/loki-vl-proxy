@@ -236,7 +236,7 @@ const (
 	vlRegexpOwnSizeInsts = 4000
 )
 
-// VictoriaLogs itself (test/oracle/vl serve, v1.49.0 and v1.56.0, no data) parses every regexp of the route-parity
+// VictoriaLogs itself (test/oracle/vl serve, v1.49.0 and v1.57.0, no data) parses every regexp of the route-parity
 // run's LogsQL within vlRegexpParseBound, in the place each regexp stands.
 //
 // conformance: quality/unwrap-gate-regexp-parse-cost
@@ -257,7 +257,7 @@ func TestRouteRegexpParseCostOnVictoriaLogs(t *testing.T) {
 		}
 		return `_msg:~` + q + ` | stats count() c`
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.57.0", ""}} {
 		vl, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{{}})
 		if err != nil {
 			t.Fatal(err)
