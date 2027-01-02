@@ -257,6 +257,15 @@ var namedLineSecondV156 = map[string]namedLinePair{
 	"step>range": {"r6-80", "r6-73"},
 }
 
+// v1.57.0 returned other rows of the same read when the second observation was recorded; the lines the proxy then
+// names are the ones v1.56.0 named on the first recording, so the pairs are the first recording's at those grids.
+var namedLineSecondV157 = map[string]namedLinePair{
+	"instant":    namedLineOriginal["instant"],
+	"step=range": namedLineSecond["step=range"],
+	"step<range": namedLineSecond["step<range"],
+	"step>range": namedLineOriginal["step>range"],
+}
+
 // namedLineFirstWindow are the failing lines of Loki's first failing evaluation window (22:55, 23:00] of the range
 // requests: Loki names one of them at random, and the proxy must name one of them too (#2215; it named r6-101 and
 // r6-150, lines of later steps, before the lookup kept the rows of the flagged bucket's first step).
@@ -322,7 +331,7 @@ func checkExtractionNamedLines(t *testing.T, mq metricQuery, original *metricRec
 		profiles map[string]map[string]namedLinePair
 	}{
 		{extractionListAnswersPath, original, map[string]map[string]namedLinePair{"v1.49.0": namedLineOriginal, "v1.54.0": namedLineOriginal, "v1.56.0": namedLineOriginal, "v1.57.0": namedLineOriginal}},
-		{namedLineSecondPath, readMetricAnswersFrom(t, namedLineSecondPath)[mq.q], map[string]map[string]namedLinePair{"v1.49.0": namedLineSecond, "v1.56.0": namedLineSecondV156, "v1.57.0": namedLineSecondV156}},
+		{namedLineSecondPath, readMetricAnswersFrom(t, namedLineSecondPath)[mq.q], map[string]map[string]namedLinePair{"v1.49.0": namedLineSecond, "v1.56.0": namedLineSecondV156, "v1.57.0": namedLineSecondV157}},
 	} {
 		rec := observation.rec
 		if rec == nil || rec.Inputs != "9dc6f709df9bc1ee" || rec.Inputs != mq.inputsHash() || len(rec.VL) != len(observation.profiles) || len(rec.Loki) != 4 || len(mq.reqs) != 4 {
