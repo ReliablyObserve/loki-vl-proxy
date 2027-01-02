@@ -35,4 +35,3 @@ gap:
   planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
   clusters:
     - '67b8b45b'
-    - 'a2e45377'

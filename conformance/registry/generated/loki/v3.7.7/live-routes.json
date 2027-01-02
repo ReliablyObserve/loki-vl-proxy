@@ -12,8 +12,8 @@
     "PUT": 405
   },
   "/api/prom/push": {
-    "DELETE": 404,
-    "GET": 404,
+    "DELETE": 405,
+    "GET": 405,
     "POST": 400,
     "PUT": 405
   },
@@ -132,8 +132,8 @@
     "PUT": 405
   },
   "/loki/api/v1/push": {
-    "DELETE": 404,
-    "GET": 404,
+    "DELETE": 405,
+    "GET": 405,
     "POST": 400,
     "PUT": 405
   },

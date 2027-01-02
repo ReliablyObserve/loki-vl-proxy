@@ -71,7 +71,6 @@ gap:
   note: 'The remaining value-filter and label_format differences reproduce with the existing dual-ingest fixture; they are not asserted as passing.'
   clusters:
     - f0d7d53f
-    - d96f3dba
 perf:
   max_ratio: 2.0
   target_ratio: 1.0
