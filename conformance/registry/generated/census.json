@@ -533,6 +533,10 @@
     "quality/stddev-json-count-pipeline-error-text | compare:exact",
     "quality/stddev-json-count-pipeline-error-text | gap:fixed",
     "quality/stddev-json-count-pipeline-error-text | query",
+    "quality/unwrap-gate-regexp-parse-cost | compare:exact",
+    "quality/unwrap-gate-regexp-parse-cost | gap:fixed",
+    "quality/unwrap-gate-regexp-parse-cost | perf",
+    "quality/unwrap-gate-regexp-parse-cost | query",
     "quality/unwrap-logfmt-narrowed-unpack | compare:exact",
     "quality/unwrap-logfmt-narrowed-unpack | gap:fixed",
     "quality/unwrap-logfmt-narrowed-unpack | perf",
@@ -3915,6 +3919,7 @@
     "internal/proxy/route_gate_test.go | status-400",
     "internal/proxy/route_gate_test.go | status-404",
     "internal/proxy/route_gate_test.go | status-405",
+    "internal/proxy/route_regexp_cost_test.go | quality/unwrap-gate-regexp-parse-cost",
     "internal/proxy/sanitized_json_key_filter_test.go | limits/label-values-response-cap",
     "internal/proxy/sanitized_json_key_filter_test.go | operator-configurable-limits",
     "internal/proxy/sanitized_json_key_filter_test.go | profiles/detected-fields-dotted-json-keys",
@@ -4353,8 +4358,10 @@
     "internal/proxy/vl_refusal_test.go | vl-stats-range-pipe-before-stats",
     "internal/proxy/vl_regexp_class_oracle_test.go | quality/presence-guard-regexp-parse-cost",
     "internal/proxy/vl_regexp_class_oracle_test.go | quality/probe-regexp-parse-cost",
+    "internal/proxy/vl_regexp_class_oracle_test.go | quality/unwrap-gate-regexp-parse-cost",
     "internal/proxy/vl_regexp_class_test.go | quality/presence-guard-regexp-parse-cost",
     "internal/proxy/vl_regexp_class_test.go | quality/probe-regexp-parse-cost",
+    "internal/proxy/vl_regexp_class_test.go | quality/unwrap-gate-regexp-parse-cost",
     "internal/proxy/vl_reuse_test.go | observability-cache-reuse-signals",
     "internal/proxy/vl_reuse_test.go | observability-vl-savings",
     "internal/proxy/volume_segments_test.go | loki_api_v1_index_volume",
@@ -5731,12 +5738,12 @@
       "any": 67,
       "api": 135,
       "drilldown": 92,
-      "explore": 446,
+      "explore": 447,
       "grafana-datasource": 5,
       "operator": 34
     },
     "claiming_tests": {
-      "go": 1370,
+      "go": 1371,
       "playwright": 3
     },
     "page_kinds": {
@@ -5758,10 +5765,10 @@
       "pipeline_error": 19,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 196,
+    "shape_covers_distinct": 197,
     "shapes_path_only": 12,
     "unwired_items": 209,
-    "wired_items": 733
+    "wired_items": 734
   },
   "gates": [
     "A/B shape selection",
